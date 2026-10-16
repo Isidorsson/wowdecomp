@@ -54,6 +54,12 @@ if (WOWDECOMP_DISABLE_SIGNATURE_CHECKS)
     add_compile_definitions(DISABLE_SIGNATURE_CHECKS=1)
 endif ()
 
+# Off by default: preserve the original second moon lighting unless explicitly enabled.
+option(WOWDECOMP_FIX_SECOND_MOON "Fix second moon color and flash lighting" OFF)
+if (WOWDECOMP_FIX_SECOND_MOON)
+    add_compile_definitions(FIX_SECOND_MOON=1)
+endif ()
+
 # Local development only: lets tools drive the client over \\.\pipe\wowdecomp-dev (see WoW/Source/DevRemote.h).
 option(WOWDECOMP_DEV_REMOTE "Run Lua and console commands sent over a local named pipe" OFF)
 if (WOWDECOMP_DEV_REMOTE)
