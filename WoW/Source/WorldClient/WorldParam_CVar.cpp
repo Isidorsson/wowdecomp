@@ -11,6 +11,7 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/World.h"
+#include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -108,6 +109,13 @@ CVar* CWorldParam::cvar_projectedTextures;
 
 // STATIC: 0x00CD85E4
 CVar* CWorldParam::cvar_gxTextureCacheSize;
+
+// Not in the original client: view distance controls (maxFarClip, fogFollowsFarClip, viewdist).
+CVar* CWorldParam::cvar_maxFarClip;
+CVar* CWorldParam::cvar_fogFollowsFarClip;
+
+// Past this the 32-bit client streams more terrain than it can hold.
+static const float MAX_FAR_CLIP_LIMIT = 10000.0f;
 
 // VERIFY: 54f5415a manual
 // OFFSET: 0x004023C0
@@ -430,6 +438,53 @@ bool CWorldParam::FarClipOverrideCallback(CVar* var, const char* oldValue, const
     return true;
 }
 
+// Not in the original client: 0 keeps the per-map cap from ValidateFarClip.
+bool CWorldParam::MaxFarClipCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    float cap = SStrToFloat(value);
+
+    if (cap < 0.0f || cap > MAX_FAR_CLIP_LIMIT) {
+        ConsoleWrite("maxFarClip must be 0 (stock cap) to 10000.", DEFAULT_COLOR);
+
+        return false;
+    }
+
+    World::s_maxFarClipOverride = cap;
+
+    // farclip keeps the requested value even when it was clamped, so re-apply it under the new cap.
+    if (CWorldParam::cvar_farClip) {
+        World::SetFarClip(CWorldParam::cvar_farClip->m_floatValue);
+    }
+
+    return true;
+}
+
+// Not in the original client: "viewdist <yards>" lifts the cap, sets farclip and lets the
+// fog follow it. "viewdist 0" restores the stock cap and Light.dbc fog.
+static int32_t ConsoleCommand_ViewDist(const char* command, const char* arguments) {
+    if (!arguments || !*arguments) {
+        ConsoleWrite("Usage: viewdist <yards>, or viewdist 0 for stock.", DEFAULT_COLOR);
+
+        return 1;
+    }
+
+    float distance = SStrToFloat(arguments);
+
+    if (distance <= 0.0f) {
+        CWorldParam::cvar_maxFarClip->Set("0", true, false, false, true);
+        CWorldParam::cvar_fogFollowsFarClip->Set("0", true, false, false, true);
+
+        return 1;
+    }
+
+    char value[32];
+    SStrPrintf(value, sizeof(value), "%f", distance);
+    CWorldParam::cvar_maxFarClip->Set(value, true, false, false, true);
+    CWorldParam::cvar_farClip->Set(value, true, false, false, true);
+    CWorldParam::cvar_fogFollowsFarClip->Set("1", true, false, false, true);
+
+    return 1;
+}
+
 // VERIFY: 82f0dd4a auto
 // OFFSET: 0x0078DC60
 bool CWorldParam::EnvironmentDetailCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
@@ -653,6 +708,10 @@ void CWorldParam::Initialize() {
     CWorldParam::cvar_projectedTextures = CVar::Register("projectedTextures", "Projected Textures", 1, "0", CWorldParam::ProjectedTexturesCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_gxTextureCacheSize = CVar::Register("gxTextureCacheSize", "GX Texture Cache Size", 1, "0", CWorldParam::GxTextureCacheSizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CVar::Register("spellEffectLevel", "Video Option: Spell Effects", 1, "9", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    // Registered after farclip: the callback re-applies it under the restored cap.
+    CWorldParam::cvar_maxFarClip = CVar::Register("maxFarClip", "Far clip cap in yards, 0 = stock per-map cap", 1, "0", CWorldParam::MaxFarClipCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    CWorldParam::cvar_fogFollowsFarClip = CVar::Register("fogFollowsFarClip", "End the fog at the far clip instead of the zone fog distance", 1, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    ConsoleCommandRegister("viewdist", ConsoleCommand_ViewDist, CATEGORY_GRAPHICS, "<yards>, 0 = stock");
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 

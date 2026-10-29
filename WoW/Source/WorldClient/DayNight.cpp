@@ -2146,7 +2146,11 @@ void DayNight::UpdateFog() {
         info.m_fog.m_start = end * s_overrideFogStart;
         info.m_fog.m_density = s_overrideFogRate;
     } else {
-        if (info.m_bands.m_fogEnd < end) {
+        // Not in the original client: fogFollowsFarClip ends the fog at the far clip
+        // instead of the zone's Light.dbc fog end, so a larger farclip pushes it out.
+        bool followFarClip = CWorldParam::cvar_fogFollowsFarClip && CWorldParam::cvar_fogFollowsFarClip->m_intValue;
+
+        if (!followFarClip && info.m_bands.m_fogEnd < end) {
             end = info.m_bands.m_fogEnd;
         }
 

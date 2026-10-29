@@ -307,6 +307,9 @@ float World::s_prevFarClip;
 // STATIC: 0x00CD7748
 float World::s_farClip;
 
+// Not in the original client: replaces the per-map far clip cap when above zero (maxFarClip CVar).
+float World::s_maxFarClipOverride;
+
 // STATIC: 0x00ADEEE0
 int32_t World::s_texCacheDirty = 1;
 
@@ -1331,6 +1334,10 @@ float World::ValidateFarClip(float farClip, int32_t mapID) {
         }
     } else if (OsGetPhysicalMemory() <= 0x40000000) {
         maxFarClip = 2375.0f / 3.0f;
+    }
+
+    if (World::s_maxFarClipOverride > 0.0f) {
+        maxFarClip = World::s_maxFarClipOverride;
     }
 
     if (farClip < 550.0f / 3.0f) {

@@ -458,6 +458,7 @@ void SetFrameCntCallback(void (*callback)());
 extern int32_t lodMin;
 extern C44Matrix idMat;
 extern float s_farClip;
+extern float s_maxFarClipOverride;
 extern float s_horizonFarClipScale;
 extern float s_horizonNearClipScale;
 extern int32_t s_detailDoodadDensity;

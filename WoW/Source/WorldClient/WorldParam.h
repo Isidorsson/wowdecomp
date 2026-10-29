@@ -38,6 +38,8 @@ class CWorldParam {
     static CVar* cvar_extShadowQuality;
     static CVar* cvar_projectedTextures;
     static CVar* cvar_gxTextureCacheSize;
+    static CVar* cvar_maxFarClip;
+    static CVar* cvar_fogFollowsFarClip;
 
     static bool BaseMipCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool BspCacheCallback(CVar* var, const char* oldValue, const char* value, void* arg);
@@ -59,6 +61,7 @@ class CWorldParam {
     static bool LodCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool MapObjLightLODCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool MapShadowsCallback(CVar* var, const char* oldValue, const char* value, void* arg);
+    static bool MaxFarClipCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool MaxLightsCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool NearClipCallback(CVar* var, const char* oldValue, const char* value, void* arg);
     static bool ObjectFadeCallback(CVar* var, const char* oldValue, const char* value, void* arg);
