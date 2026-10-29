@@ -114,7 +114,7 @@ static std::vector<NearObject> FindNear(CGPlayer_C* player, float radius, const 
     ClntObjMgrEnumVisibleObjects(CollectGuid, &guids);
 
     C3Vector origin = player->GetPosition();
-    std::vector<NearObject> near;
+    std::vector<NearObject> nearby;
 
     for (const WOWGUID& guid : guids) {
         CGObject_C* object = ClntObjMgrObjectPtr(guid, TYPE_OBJECT, __FILE__, __LINE__);
@@ -127,12 +127,12 @@ static std::vector<NearObject> FindNear(CGPlayer_C* player, float radius, const 
         float distance = C3Vector::Distance(origin, object->GetPosition());
 
         if (distance <= radius) {
-            near.push_back({ object, distance });
+            nearby.push_back({ object, distance });
         }
     }
 
-    std::sort(near.begin(), near.end(), [](const NearObject& a, const NearObject& b) { return a.distance < b.distance; });
-    return near;
+    std::sort(nearby.begin(), nearby.end(), [](const NearObject& a, const NearObject& b) { return a.distance < b.distance; });
+    return nearby;
 }
 
 std::string DevRemoteListObjects(float radius, const std::string& types) {
@@ -142,16 +142,16 @@ std::string DevRemoteListObjects(float radius, const std::string& types) {
         return "error: not in the world\n";
     }
 
-    std::vector<NearObject> near = FindNear(player, radius, types);
+    std::vector<NearObject> nearby = FindNear(player, radius, types);
     std::string out = "[";
 
-    for (size_t i = 0; i < near.size() && i < OBJECTS_LIMIT; i++) {
+    for (size_t i = 0; i < nearby.size() && i < OBJECTS_LIMIT; i++) {
         char distance[32];
-        snprintf(distance, sizeof(distance), ",\"dist\":%.2f", near[i].distance);
+        snprintf(distance, sizeof(distance), ",\"dist\":%.2f", nearby[i].distance);
         out += i ? ",{" : "{";
-        AppendIdentity(out, near[i].object);
+        AppendIdentity(out, nearby[i].object);
         out += distance;
-        AppendDetails(out, near[i].object);
+        AppendDetails(out, nearby[i].object);
         out += '}';
     }
 
