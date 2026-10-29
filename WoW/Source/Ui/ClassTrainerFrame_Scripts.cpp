@@ -259,7 +259,7 @@ static int32_t Script_GetTrainerServiceSkillLine(lua_State* L) {
                 if (effect == SPELL_EFFECT_SKILL_STEP) {
                     skill = g_skillLineDB.GetRecord(spell.m_effectMiscValue[i]);
                 } else {
-                    int32_t spellId = effect != SPELL_EFFECT_LEARN_SPELL || spell.m_implicitTargetA[i] == 5 ? spell.m_id : spell.m_effectTriggerSpell[i];
+                    int32_t spellId = effect != SPELL_EFFECT_LEARN_SPELL || spell.m_implicitTargetA[i] == SPELL_IMPLICIT_TARGET::TARGET_UNIT_PET ? spell.m_id : spell.m_effectTriggerSpell[i];
                     SkillLineAbilityRec* ability = SpellTableLookupAbility(player->m_unit->m_unitFieldBytes0[0], player->m_unit->m_unitFieldBytes0[1], spellId);
 
                     if (!ability) {
@@ -607,7 +607,7 @@ static int32_t Script_GetTrainerServiceDescription(lua_State* L) {
                 return 1;
             }
 
-            if ((spell.m_attributes & 0x20) && (spell.m_effect[0] == SPELL_EFFECT_CREATE_ITEM || spell.m_effect[0] == SPELL_EFFECT_CREATE_ITEM_2 || spell.m_effect[0] == SPELL_EFFECT_CREATE_RANDOM_ITEM) && spell.m_effectItemType[0]) {
+            if ((spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_IS_TRADESKILL) && (spell.m_effect[0] == SPELL_EFFECT_CREATE_ITEM || spell.m_effect[0] == SPELL_EFFECT_CREATE_ITEM_2 || spell.m_effect[0] == SPELL_EFFECT_CREATE_RANDOM_ITEM) && spell.m_effectItemType[0]) {
                 WOWGUID guid;
                 guid.m_guid = static_cast<uint32_t>(spell.m_id) | 0x1FE0000000000000ull;
                 ItemStats_C* stats = g_itemDBCache.GetRecord(spell.m_effectItemType[0], guid, TrainerItemCallback, nullptr, false);

@@ -1,4 +1,5 @@
 #include <cstddef>
+#include "WoW/Common/Types.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
 #include <cstdint>
 #include <cstdio>
@@ -34,7 +35,20 @@
 #include "WoW/Source/WorldClient/World.h"
 
 // STATIC: 0x00B24180
-static const char* s_raceFileNames[] = { nullptr, "Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll", "Goblin", "BloodElf", "Draenei" };
+static const char* s_raceFileNames[NUM_PLAYABLE_RACES] = {
+    nullptr,
+    "Human",    // RACE_HUMAN
+    "Orc",      // RACE_ORC
+    "Dwarf",    // RACE_DWARF
+    "NightElf", // RACE_NIGHT_ELF
+    "Scourge",  // RACE_UNDEAD
+    "Tauren",   // RACE_TAUREN
+    "Gnome",    // RACE_GNOME
+    "Troll",    // RACE_TROLL
+    "Goblin",   // RACE_GOBLIN
+    "BloodElf", // RACE_BLOOD_ELF
+    "Draenei",  // RACE_DRAENEI
+};
 
 // STATIC: 0x009F2010
 const char SI2::s_channelGroupNames[18][32] = {
@@ -93,7 +107,7 @@ TSGrowableArray<uint32_t> SI2::s_suppressors;
 static const char* s_savedVoiceSession;
 
 // STATIC: 0x00AC3860
-static int32_t s_savedVoiceSessionType = 4;
+static int32_t s_savedVoiceSessionType = COMSATDATA::SESSION_TYPE::NONE;
 
 // STATIC: 0x00B4A3E4
 static float s_chaosRestartTimer;
@@ -372,7 +386,7 @@ int32_t SI2::OnFocusChanged(const void* data, void* param) {
         if (CGGameUI::m_initialized && enableVoiceChat && enableVoiceChat->m_intValue && s_savedVoiceSession) {
             CGChat::SetActiveVoiceSession(s_savedVoiceSession, s_savedVoiceSessionType, -1);
             s_savedVoiceSession = nullptr;
-            s_savedVoiceSessionType = 4;
+            s_savedVoiceSessionType = COMSATDATA::SESSION_TYPE::NONE;
         }
     } else if (s_enableSoundWhenGameIsInBG->m_intValue) {
         SE2::MuteAllSound(false);
@@ -383,7 +397,7 @@ int32_t SI2::OnFocusChanged(const void* data, void* param) {
 
         if (CGGameUI::m_initialized && !s_savedVoiceSession) {
             s_savedVoiceSession = CGChat::GetChannelStringForDisplay(CGChat::GetActiveVoiceSession(), &s_savedVoiceSessionType);
-            CGChat::SetActiveVoiceSession(nullptr, 4, -1);
+            CGChat::SetActiveVoiceSession(nullptr, COMSATDATA::SESSION_TYPE::NONE, -1);
         }
     }
 

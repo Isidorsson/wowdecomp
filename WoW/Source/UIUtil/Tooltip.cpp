@@ -1,4 +1,5 @@
 #include "Tooltip.h"
+#include "WoW/Common/Types.h"
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -300,7 +301,7 @@ void CGItemStatsSummary::Create() {
 // VERIFY: 7ea645b6 manual
 // OFFSET: 0x0061B5E0
 void CGItemStatsSummary::AddSpellEffects(const SpellRec* spell) {
-    if (!(spell->m_attributes & 0x40)) {
+    if (!(spell->m_attributes & SPELL_ATTR0::SPELL_ATTR0_PASSIVE)) {
         return;
     }
 
@@ -1269,7 +1270,7 @@ void CGItemStatsSummary::AccumulateDpsStat(const ItemStats_C* stats) {
     this->m_dps = offAverage / (0.001f * stats->m_delay) + this->m_dps;
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
-    if (player && player->m_unit->m_unitFieldBytes0[1] == 11) {
+    if (player && player->m_unit->m_unitFieldBytes0[1] == CLASS_DRUID) {
         this->m_stats[10] += this->m_stats[8] + GetFeralAttackPower(stats, mainAverage + offAverage);
     }
 }
@@ -1348,7 +1349,7 @@ void CGItemStatsSummary::FillOutScalingItem(const ItemStats_C* stats, int32_t le
         float damage = total * stats->m_delay * 0.00050000002f;
         CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
-        if (player && player->m_unit->m_unitFieldBytes0[1] == 11) {
+        if (player && player->m_unit->m_unitFieldBytes0[1] == CLASS_DRUID) {
             this->m_stats[10] += this->m_stats[8] + GetFeralAttackPower(stats, damage);
         }
     } else {
@@ -2041,7 +2042,7 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
     }
 
     if (unit) {
-        if (((unit->m_obj->m_type & TYPE_PLAYER) && (static_cast<CGPlayer_C*>(unit)->m_player->m_playerFlags & 0x100)) || (unit->m_unit->m_unitFieldBytes2[1] & 0x1)) {
+        if (((unit->m_obj->m_type & TYPE_PLAYER) && (static_cast<CGPlayer_C*>(unit)->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_CONTESTED_PVP)) || (unit->m_unit->m_unitFieldBytes2[1] & 0x1)) {
             this->AddLine(FrameScript_GetText("PVP_ENABLED", -1, GENDER_NOT_APPLICABLE), nullptr, textColor, textColor, 0);
         }
 
@@ -2053,7 +2054,7 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
             this->AddEmpathyText(unit, line, sizeof(line));
         }
 
-        if ((unit->m_unit->m_unitFieldFlags & 0x4000000) && !(unit->m_obj->m_type & TYPE_PLAYER)) {
+        if ((unit->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_SKINNABLE) && !(unit->m_obj->m_type & TYPE_PLAYER)) {
             this->AddSkinnableText(unit, line, sizeof(line));
         }
     }
@@ -2329,7 +2330,7 @@ const char* CGTooltip::GetItemHyperlinkString(CGItem_C* item) {
     int32_t gems[3];
 
     for (uint32_t i = 0; i < 3; i++) {
-        if (!wrapped && !(item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION)) {
+        if (!wrapped && !(item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION)) {
             gems[i] = item->m_item->m_itemFieldEnchantment[2 + i].m_id;
         } else {
             gems[i] = 0;
@@ -2346,7 +2347,7 @@ const char* CGTooltip::GetItemHyperlinkString(CGItem_C* item) {
     } else {
         randomPropertiesId = item->m_item->m_itemFieldRandomPropertiesId;
         seed = item->m_item->m_itemFieldPropertySeed;
-        enchant = item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION ? 0 : item->m_item->m_itemFieldEnchantment[0].m_id;
+        enchant = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[0].m_id;
     }
 
     return CGTooltip::CreateItemLink(item->m_obj->m_entryID, stats ? stats->m_quality : 1, enchant, gems, randomPropertiesId, seed);
@@ -2696,7 +2697,7 @@ static void AddSpellRangeLines(CGTooltip* tooltip, const SpellRec* spell, CGUnit
     float friendlyMin = 0.0f;
     float friendlyMax = 0.0f;
 
-    if (!brief && !(spell->m_attributes & 0x404) && !(spell->m_attributesExC & 0x40000000)) {
+    if (!brief && !(spell->m_attributes & (SPELL_ATTR0::SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE | SPELL_ATTR0::SPELL_ATTR0_ON_NEXT_SWING)) && !(spell->m_attributesExC & SPELL_ATTR3::SPELL_ATTR3_DO_NOT_DISPLAY_RANGE)) {
         if (SpellRec::IsMeleeRange(spell) && !SpellRec::HasModifier(spell, 5)) {
             char format[128];
             FormatString("MELEE_RANGE", -1, GENDER_NOT_APPLICABLE, format, sizeof(format));
@@ -2757,7 +2758,7 @@ static int32_t AddSpellCastTimeLine(CGTooltip* tooltip, const SpellRec* spell, i
     char recastTime[128];
     char format[128];
 
-    if (spell->m_effect[0] == SPELL_EFFECT_TRADE_SKILL || (spell->m_attributes & 0x40)) {
+    if (spell->m_effect[0] == SPELL_EFFECT_TRADE_SKILL || (spell->m_attributes & SPELL_ATTR0::SPELL_ATTR0_PASSIVE)) {
         return 1;
     }
 
@@ -2771,13 +2772,13 @@ static int32_t AddSpellCastTimeLine(CGTooltip* tooltip, const SpellRec* spell, i
     if (time > 0) {
         FormatString(minutes ? "SPELL_CAST_TIME_MIN" : "SPELL_CAST_TIME_SEC", -1, GENDER_NOT_APPLICABLE, format, sizeof(format));
         SStrPrintf(castTime, sizeof(castTime), format, time / (minutes ? 60000.0f : 1000.0f));
-    } else if (spell->m_attributesEx & 0x44) {
+    } else if (spell->m_attributesEx & (SPELL_ATTR1::SPELL_ATTR1_IS_CHANNELLED | SPELL_ATTR1::SPELL_ATTR1_IS_SELF_CHANNELLED)) {
         FormatString("SPELL_CAST_CHANNELED", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
     } else if (time < 0) {
         FormatString("SPELL_CAST_TIME_INSTANT", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
-    } else if (spell->m_attributes & 0x404) {
+    } else if (spell->m_attributes & (SPELL_ATTR0::SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE | SPELL_ATTR0::SPELL_ATTR0_ON_NEXT_SWING)) {
         FormatString("SPELL_ON_NEXT_SWING", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
-    } else if (spell->m_attributes & 2) {
+    } else if (spell->m_attributes & SPELL_ATTR0::SPELL_ATTR0_USES_RANGED_SLOT) {
         FormatString("SPELL_ON_NEXT_RANGED", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
     } else if (!spell->m_powerType && powerCost > 0) {
         FormatString("SPELL_CAST_TIME_INSTANT", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
@@ -2785,7 +2786,7 @@ static int32_t AddSpellCastTimeLine(CGTooltip* tooltip, const SpellRec* spell, i
         FormatString("SPELL_CAST_TIME_INSTANT_NO_MANA", -1, GENDER_NOT_APPLICABLE, castTime, sizeof(castTime));
     }
 
-    if (cooldown <= 0 || (spell->m_attributesExF & 1)) {
+    if (cooldown <= 0 || (spell->m_attributesExF & SPELL_ATTR6::SPELL_ATTR6_NO_COOLDOWN_ON_TOOLTIP)) {
         recastTime[0] = '\0';
     } else {
         int32_t recastMinutes = cooldown >= 60000;
@@ -2875,7 +2876,7 @@ static void AddSpellEquippedItemLine(CGTooltip* tooltip, const SpellRec* spell, 
     char format[128];
     char text[512];
 
-    if ((spell->m_targets & 0x10) || spell->m_equippedItemClass < 0 || !spell->m_equippedItemSubclass) {
+    if ((spell->m_targets & SPELL_TARGET_TYPE::TARGET_FLAG_ITEM) || spell->m_equippedItemClass < 0 || !spell->m_equippedItemSubclass) {
         return;
     }
 
@@ -2894,13 +2895,15 @@ static void AddSpellEquippedItemLine(CGTooltip* tooltip, const SpellRec* spell, 
 
     int32_t first = 1;
     int32_t equipped = 1;
-    uint32_t slotMask = (spell->m_attributesExC & 0x400) ? 0x8000 : (spell->m_attributesExC & 0x1000000) ? 0x10000 : 0xFFFFFFFF;
+    uint32_t slotMask = (spell->m_attributesExC & SPELL_ATTR3::SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON) ? 0x8000 : (spell->m_attributesExC & SPELL_ATTR3::SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON) ? 0x10000 : 0xFFFFFFFF;
 
     if (!player->EquippedItemMeetSpellRequirements(spell, slotMask)) {
         equipped = 0;
     }
 
-    if ((spell->m_attributesExC & 0x1000400) == 0x1000400 && !player->EquippedItemMeetSpellRequirements(spell, 0x10000)) {
+    constexpr uint32_t handRequirements = SPELL_ATTR3::SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON | SPELL_ATTR3::SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON;
+
+    if ((spell->m_attributesExC & handRequirements) == handRequirements && !player->EquippedItemMeetSpellRequirements(spell, 0x10000)) {
         equipped = 0;
     }
 
@@ -2945,7 +2948,7 @@ static void AddSpellFormLine(CGTooltip* tooltip, const SpellRec* spell, CGUnit_C
     }
 
     int32_t first = 1;
-    int32_t needsForm = spell->m_attributesExB & 0x80000;
+    int32_t needsForm = spell->m_attributesExB & SPELL_ATTR2::SPELL_ATTR2_ALLOW_WHILE_NOT_SHAPESHIFTED_CASTER_FORM;
 
     if (!needsForm) {
         uint32_t count = g_spellShapeshiftFormDB.m_numRecords;
@@ -3203,7 +3206,7 @@ int32_t CGTooltip::SetSpell(int32_t spellId, int32_t brief, uint32_t cooldown, i
     int32_t tradeSkill = 0;
     int32_t createsItem = 0;
 
-    if (spell.m_attributes & 0x20) {
+    if (spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_IS_TRADESKILL) {
         for (uint32_t i = 0; i < 3; i++) {
             int32_t effect = spell.m_effect[i];
 
@@ -3303,7 +3306,7 @@ int32_t CGTooltip::SetSpell(int32_t spellId, int32_t brief, uint32_t cooldown, i
             result = 1;
         }
 
-        if (spell.m_attributesEx & 2) {
+        if (spell.m_attributesEx & SPELL_ATTR1::SPELL_ATTR1_USE_ALL_MANA) {
             AddSpellUseAllPowerLine(this, &spell, display);
         }
 
@@ -4143,13 +4146,13 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
     CVar* colorblindMode = CVar::Lookup("colorblindMode");
 
     if (colorblindMode && colorblindMode->m_intValue) {
-        if (stats->m_flags[0] & ITEM_FLAG_HEROIC_TOOLTIP) {
+        if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_HEROIC_TOOLTIP) {
             tooltip->AddLine(FrameScript_GetText("ITEM_HEROIC_EPIC", -1, GENDER_NOT_APPLICABLE), nullptr, textColor, textColor, 0);
         } else {
             SStrPrintf(format, sizeof(format), "ITEM_QUALITY%d_DESC", destroyGem ? 0 : stats->m_quality);
             tooltip->AddLine(FrameScript_GetText(format, -1, GENDER_NOT_APPLICABLE), nullptr, textColor, textColor, 0);
         }
-    } else if (stats->m_flags[0] & ITEM_FLAG_HEROIC_TOOLTIP) {
+    } else if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_HEROIC_TOOLTIP) {
         tooltip->AddLine(FrameScript_GetText("ITEM_HEROIC", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
     }
 }
@@ -4159,11 +4162,11 @@ static bool AddItemPetitionLines(CGTooltip* tooltip, CGItem_C* item, const WOWGU
     const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     char text[4096];
 
-    if (!(item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION)) {
+    if (!(item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION)) {
         return true;
     }
 
-    int32_t petitionId = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) ? item->m_item->m_itemFieldEnchantment[0].m_id : 0;
+    int32_t petitionId = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? item->m_item->m_itemFieldEnchantment[0].m_id : 0;
     CGPetition* petition = g_petitionCache.GetRecord(petitionId, *itemGuid, TooltipItemCallback, tooltip, true);
 
     if (!petition) {
@@ -4304,7 +4307,7 @@ static const LockRec* AddItemBindLines(CGTooltip* tooltip, const ItemStats_C* st
         }
     }
 
-    if (stats->m_flags[0] & ITEM_FLAG_CONJURED) {
+    if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_CONJURED) {
         FormatString("ITEM_CONJURED", -1, GENDER_NOT_APPLICABLE, format, sizeof(format));
         tooltip->AddLine(format, nullptr, textColor, textColor, 0);
     }
@@ -4315,7 +4318,7 @@ static const LockRec* AddItemBindLines(CGTooltip* tooltip, const ItemStats_C* st
         if (stats->m_bonding == 4) {
             FormatString("ITEM_BIND_QUEST", -1, GENDER_NOT_APPLICABLE, text, sizeof(text));
         } else if (stats->m_class != 10) {
-            if (stats->m_flags[0] & 0x8000000) {
+            if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IS_BOUND_TO_ACCOUNT) {
                 FormatString("ITEM_ACCOUNTBOUND", -1, GENDER_NOT_APPLICABLE, text, sizeof(text));
             } else {
                 FormatString("ITEM_SOULBOUND", -1, GENDER_NOT_APPLICABLE, text, sizeof(text));
@@ -4324,7 +4327,7 @@ static const LockRec* AddItemBindLines(CGTooltip* tooltip, const ItemStats_C* st
     }
 
     if (stats->m_bonding && !text[0] && (stats->m_class != 10 || *requester == CGLootInfo::m_lootObj)) {
-        if (stats->m_flags[0] & 0x8000000) {
+        if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IS_BOUND_TO_ACCOUNT) {
             FormatString("ITEM_BIND_TO_ACCOUNT", -1, GENDER_NOT_APPLICABLE, text, sizeof(text));
         } else {
             switch (stats->m_bonding) {
@@ -4352,7 +4355,7 @@ static const LockRec* AddItemBindLines(CGTooltip* tooltip, const ItemStats_C* st
     }
 
     if (stats->m_class != 10) {
-        if (stats->m_flags[0] & 0x80000) {
+        if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_UNIQUE_EQUIPPABLE) {
             FormatString("ITEM_UNIQUE_EQUIPPABLE", -1, GENDER_NOT_APPLICABLE, text, sizeof(text));
             tooltip->AddLine(text, nullptr, textColor, textColor, 0);
         } else if (static_cast<int32_t>(stats->m_maxCount) > 0) {
@@ -4774,7 +4777,7 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
         int32_t enchantId;
 
         if (item) {
-            enchantId = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_id;
+            enchantId = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_id;
         } else {
             enchantId = tooltip->m_itemLinkInfo.m_enchants[slot];
         }
@@ -4840,7 +4843,7 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
             int32_t prismaticId = 0;
 
             if (item) {
-                prismaticId = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[6].m_id;
+                prismaticId = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[6].m_id;
             } else if (tooltip->m_itemUseLinkInfo) {
                 prismaticId = tooltip->m_itemLinkInfo.m_enchants[6];
             }
@@ -4899,7 +4902,7 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
             *useSpell = enchant->m_effectArg[0];
 
             if (item) {
-                *useCharges = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_charges;
+                *useCharges = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_charges;
             } else {
                 *useCharges = tooltip->m_itemLinkInfo.m_enchantCharges[slot];
             }
@@ -4933,14 +4936,14 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
             SStrCopy(text, format, sizeof(text));
         }
 
-        if (!item || !(item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION)) {
+        if (!item || !(item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION)) {
             int32_t hasCharges = item ? item->m_item->m_itemFieldEnchantment[slot].m_charges : tooltip->m_itemLinkInfo.m_enchantCharges[slot];
 
             if (hasCharges) {
                 int32_t count;
 
                 if (item) {
-                    count = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_charges;
+                    count = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[slot].m_charges;
                 } else {
                     count = tooltip->m_itemLinkInfo.m_enchantCharges[slot];
                 }
@@ -4976,7 +4979,7 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
         bool prismaticEmpty;
 
         if (item) {
-            prismaticEmpty = (item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION) || !item->m_item->m_itemFieldEnchantment[6].m_id;
+            prismaticEmpty = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) || !item->m_item->m_itemFieldEnchantment[6].m_id;
         } else {
             prismaticEmpty = !tooltip->m_itemLinkInfo.m_enchants[6];
         }
@@ -4993,7 +4996,7 @@ static int32_t AddItemSocketLines(CGTooltip* tooltip, const ItemStats_C* stats, 
             }
         } else if (!stats->m_socketColor[socket] || !prismaticEmpty) {
             if (item) {
-                if (!(item->GetItemStaticFlags(0) & ITEM_FLAG_PETITION)) {
+                if (!(item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION)) {
                     socketEnchantId = item->m_item->m_itemFieldEnchantment[slot].m_id;
                 }
             } else if (tooltip->m_itemUseLinkInfo) {
@@ -5454,12 +5457,12 @@ static void AddItemRequirementLines(CGTooltip* tooltip, const ItemStats_C* stats
         int32_t index = player->GetSkillIndex(stats->m_requiredSkill);
         bool skillOk = index >= 0 && player->GetSkillValue(index) >= stats->m_requiredSkillRank;
 
-        if (stats->m_flags[0] & 0x40000) {
+        if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IS_PROSPECTABLE) {
             if (index >= 0 && static_cast<int32_t>(player->GetSkillValue(index)) > 0) {
                 const CImVector& color = skillOk ? textColor : redColor;
                 tooltip->AddLine(FrameScript_GetText("ITEM_PROSPECTABLE", -1, GENDER_NOT_APPLICABLE), nullptr, color, color, 0);
             }
-        } else if (stats->m_flags[0] & 0x20000000) {
+        } else if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IS_MILLABLE) {
             if (index >= 0 && static_cast<int32_t>(player->GetSkillValue(index)) > 0) {
                 const CImVector& color = skillOk ? textColor : redColor;
                 tooltip->AddLine(FrameScript_GetText("ITEM_MILLABLE", -1, GENDER_NOT_APPLICABLE), nullptr, color, color, 0);
@@ -5494,7 +5497,7 @@ static void AddItemRequirementLines(CGTooltip* tooltip, const ItemStats_C* stats
 
         CGUnit_C* learner;
 
-        if (spell.m_implicitTargetA[0] == 5 || spell.m_implicitTargetB[0] == 5) {
+        if (spell.m_implicitTargetA[0] == SPELL_IMPLICIT_TARGET::TARGET_UNIT_PET || spell.m_implicitTargetB[0] == SPELL_IMPLICIT_TARGET::TARGET_UNIT_PET) {
             CGUnitData* unit = player->m_unit;
             learner = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(unit->m_unitFieldCharm ? unit->m_unitFieldCharm : unit->m_unitFieldSummon, TYPE_UNIT, __FILE__, __LINE__));
         } else {
@@ -5677,7 +5680,7 @@ static void AddItemSpellStatLines(CGTooltip* tooltip, const ItemStats_C* stats, 
     char bonus[4096];
     char text[4096];
 
-    if (player->m_unit->m_unitFieldBytes0[1] == 11) {
+    if (player->m_unit->m_unitFieldBytes0[1] == CLASS_DRUID) {
         int32_t attackPower = GetFeralAttackPower(stats, averageDamage);
 
         if (attackPower > 0) {
@@ -5836,7 +5839,7 @@ static int32_t AddItemSpellTriggerLines(CGTooltip* tooltip, const ItemStats_C* s
                         int32_t categoryRecoveryTime = spell.m_categoryRecoveryTime;
                         Spell_C_ModifySpellValue(&spell, recoveryTime, 11);
 
-                        if (spell.m_attributesExF >= 0) {
+                        if (!(spell.m_attributesExF & SPELL_ATTR6::SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS)) {
                             Spell_C_ModifySpellValue(&spell, categoryRecoveryTime, 11);
                         }
 
@@ -6129,7 +6132,7 @@ static void AddItemUseEnchantLine(CGTooltip* tooltip, CGPlayer_C* player, int32_
     int32_t categoryRecoveryTime = spell.m_categoryRecoveryTime;
     Spell_C_ModifySpellValue(&spell, recoveryTime, 11);
 
-    if (spell.m_attributesExF >= 0) {
+    if (!(spell.m_attributesExF & SPELL_ATTR6::SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS)) {
         Spell_C_ModifySpellValue(&spell, categoryRecoveryTime, 11);
     }
 
@@ -6229,7 +6232,7 @@ static void AddItemCreatorLines(CGTooltip* tooltip, const ItemStats_C* stats, CG
 
     uint32_t flags = stats->m_flags[0];
 
-    if (!tooltip->m_itemUseLinkInfo && (((flags & ITEM_FLAG_HAS_LOOT) && (!stats->m_lockId || (item->m_item->m_itemFieldFlags & ITEM_DFLAG_UNLOCKED))) || ((flags & ITEM_FLAG_IS_WRAPPER) && (item->m_item->m_itemFieldFlags & ITEM_DFLAG_WRAPPED)))) {
+    if (!tooltip->m_itemUseLinkInfo && (((flags & ITEM_STATIC_FLAGS::ITEM_FLAG_HAS_LOOT) && (!stats->m_lockId || (item->m_item->m_itemFieldFlags & ITEM_DFLAG_UNLOCKED))) || ((flags & ITEM_STATIC_FLAGS::ITEM_FLAG_IS_WRAPPER) && (item->m_item->m_itemFieldFlags & ITEM_DFLAG_WRAPPED)))) {
         tooltip->AddLine(FrameScript_GetText("ITEM_OPENABLE", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
     } else if (item->GetPageTextID(nullptr) || (item->m_item->m_itemFieldFlags & 0x200)) {
         tooltip->AddLine(FrameScript_GetText("ITEM_READABLE", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
@@ -6299,7 +6302,7 @@ static int32_t AddItemTradeLines(CGTooltip* tooltip, const ItemStats_C* stats, C
             tooltip->AddLine(text, nullptr, refundColor, refundColor, 1);
             refundable = 1;
         }
-    } else if ((stats->m_flags[0] & ITEM_FLAG_ITEM_PURCHASE_RECORD) && !(item->m_itemFlags & 4)) {
+    } else if ((stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_ITEM_PURCHASE_RECORD) && !(item->m_itemFlags & 4)) {
         item->RequestItemPurchaseData();
         refundable = 1;
     }
@@ -6490,7 +6493,7 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
         return 0;
     }
 
-    if (stats->m_flags[0] & ITEM_FLAG_PETITION) {
+    if (stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) {
         const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
         this->AddLine(FrameScript_GetText("ITEM_SIGNABLE", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
     }
@@ -7417,7 +7420,7 @@ void CGTooltip::AddEmpathyText(CGUnit_C* unit, char* buffer, uint32_t size) {
 
             SpellRec spell;
 
-            if (g_spellDB.GetRecord(ability->m_spell, &spell) && !(spell.m_attributes & 0xC0) && !ability->m_supercededBySpell && ability->m_acquireMethod == 2) {
+            if (g_spellDB.GetRecord(ability->m_spell, &spell) && !(spell.m_attributes & (SPELL_ATTR0::SPELL_ATTR0_PASSIVE | SPELL_ATTR0::SPELL_ATTR0_DO_NOT_DISPLAY_SPELLBOOK_AURA_ICON_COMBAT_LOG)) && !ability->m_supercededBySpell && ability->m_acquireMethod == 2) {
                 if (!first) {
                     SStrPack(spells, ", ", sizeof(spells));
                 }

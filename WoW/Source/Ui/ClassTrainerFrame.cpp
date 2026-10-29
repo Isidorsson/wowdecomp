@@ -446,7 +446,7 @@ void CGClassTrainer::RefreshList() {
 
             int32_t spellId;
 
-            if (effect == SPELL_EFFECT_LEARN_SPELL && spell.m_implicitTargetA[e] != 5) {
+            if (effect == SPELL_EFFECT_LEARN_SPELL && spell.m_implicitTargetA[e] != SPELL_IMPLICIT_TARGET::TARGET_UNIT_PET) {
                 spellId = spell.m_effectTriggerSpell[e];
                 teaches = true;
             } else {
@@ -724,7 +724,7 @@ static int32_t GetSkillLineFromService(int32_t spellId) {
     int32_t effect = -1;
 
     for (int32_t i = 0; i < 3; i++) {
-        if (spell.m_effect[i] == SPELL_EFFECT_LEARN_SPELL && spell.m_implicitTargetA[i] != 5) {
+        if (spell.m_effect[i] == SPELL_EFFECT_LEARN_SPELL && spell.m_implicitTargetA[i] != SPELL_IMPLICIT_TARGET::TARGET_UNIT_PET) {
             effect = i;
             break;
         }
@@ -776,7 +776,7 @@ void CGClassTrainer::AddServices(uint32_t count, const int32_t* spellIds, const 
             SpellRec spell;
 
             if (g_spellDB.GetRecord(info->m_spellID, &spell)) {
-                if (spell.m_attributes & 0x40) {
+                if (spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_PASSIVE) {
                     skillLine = 3;
                 } else {
                     for (int32_t j = 0; j < 3; j++) {

@@ -240,7 +240,7 @@ void CGUnit_C::OnDeathAnimate() {
 
     this->PlayDeathAnimation(0);
 
-    if (!(this->m_obj->m_type & TYPE_PLAYER) || !(static_cast<CGPlayer_C*>(this)->m_player->m_playerFlags & 0x4000)) {
+    if (!(this->m_obj->m_type & TYPE_PLAYER) || !(static_cast<CGPlayer_C*>(this)->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_OUT_OF_BOUNDS)) {
         this->OnAiReaction(4);
     }
 
@@ -372,7 +372,7 @@ void ATTACKROUNDINFO::Unpack(CDataStore& msg) {
 // VERIFY: 49638f19 manual
 // OFFSET: 0x00755850
 void CGUnit_C::PlayCombatSpellMissEffects(uint32_t reason, const WOWGUID& source) {
-    if ((this->m_unit->m_unitFieldFlags2 & 0x1) || this->GetClientStandState() == UNIT_DEAD) {
+    if ((this->m_unit->m_unitFieldFlags2 & UNIT_FLAGS2::UNIT_FLAG2_FEIGN_DEATH) || this->GetClientStandState() == UNIT_DEAD) {
         return;
     }
 
@@ -565,29 +565,29 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
     }
 
     switch (eventId) {
-        case 0x30484124:
-        case 0x31484124:
-        case 0x32484124:
-        case 0x33484124:
+        case M2_EVENT_ID::PlayCustomAttackSound_AH0:
+        case M2_EVENT_ID::PlayCustomAttackSound_AH1:
+        case M2_EVENT_ID::PlayCustomAttackSound_AH2:
+        case M2_EVENT_ID::PlayCustomAttackSound_AH3:
             if (this->m_lastAttackRound.m_damage && attacker && attacker->m_soundData) {
                 SE2SoundKitProperties properties;
                 properties.ResetToDefaults();
                 properties.m_group = 14;
 
                 switch (eventId) {
-                    case 0x30484124:
+                    case M2_EVENT_ID::PlayCustomAttackSound_AH0:
                         SI2::PlaySoundKit(attacker->m_soundData->m_customAttack[0], position, nullptr, &properties, 0, nullptr, 1, 0);
                         break;
 
-                    case 0x31484124:
+                    case M2_EVENT_ID::PlayCustomAttackSound_AH1:
                         SI2::PlaySoundKit(attacker->m_soundData->m_customAttack[1], position, nullptr, &properties, 0, nullptr, 1, 0);
                         break;
 
-                    case 0x32484124:
+                    case M2_EVENT_ID::PlayCustomAttackSound_AH2:
                         SI2::PlaySoundKit(attacker->m_soundData->m_customAttack[2], position, nullptr, &properties, 0, nullptr, 1, 0);
                         break;
 
-                    case 0x33484124:
+                    case M2_EVENT_ID::PlayCustomAttackSound_AH3:
                         SI2::PlaySoundKit(attacker->m_soundData->m_customAttack[3], position, nullptr, &properties, 0, nullptr, 1, 0);
                         break;
                 }
@@ -595,7 +595,7 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
                 this->m_lastAttackRound.m_hitInfo |= 0x200000;
             }
 
-        case 0x48414324:
+        case M2_EVENT_ID::ResolveAttackRound_CAH:
             if (attacker) {
                 VICTIMSTATES victimState = attacker->m_lastAttackRound.m_victimState;
 
@@ -622,7 +622,7 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
             this->m_lastAttackRound.m_target = WOWGUID();
             return;
 
-        case 0x53534324: {
+        case M2_EVENT_ID::PlayWeaponSwooshSound_CSS: {
             if (!attacker) {
                 return;
             }
@@ -643,12 +643,12 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
             return;
         }
 
-        case 0x50574224: {
+        case M2_EVENT_ID::RangedWeaponPull_BWP: {
             if (this->IsActivePlayer()) {
                 SpellRec spell;
 
-                if (!g_spellDB.GetRecord(this->m_castSpellId, &spell) || !(spell.m_attributes & 2)) {
-                    if (!g_spellDB.GetRecord(Spell_C_GetAutoRepeatingSpell(), &spell) || !(spell.m_attributes & 2)) {
+                if (!g_spellDB.GetRecord(this->m_castSpellId, &spell) || !(spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_USES_RANGED_SLOT)) {
+                    if (!g_spellDB.GetRecord(Spell_C_GetAutoRepeatingSpell(), &spell) || !(spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_USES_RANGED_SLOT)) {
                         return;
                     }
                 }
@@ -667,18 +667,18 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
                 }
             }
 
-            this->m_animationState |= 0x4000;
+            this->m_animFlags |= UNIT_ANIM_FLAGS::UNIT_ANIM_FLAG_RANGED_WEAPON_LOADED;
             return;
         }
 
-        case 0x48544424:
+        case M2_EVENT_ID::Death_DTH:
             this->PlayDeathThud();
             this->ShakeCameraOnHit();
             this->ShowLootEffect();
             return;
 
-        case 0x50504324: {
-            if (!target || (target->m_unit->m_unitFieldFlags2 & 1) || target->GetClientStandState() == UNIT_DEAD) {
+        case M2_EVENT_ID::CombatDefense_CPP: {
+            if (!target || (target->m_unit->m_unitFieldFlags2 & UNIT_FLAGS2::UNIT_FLAG2_FEIGN_DEATH) || target->GetClientStandState() == UNIT_DEAD) {
                 return;
             }
 
@@ -727,7 +727,7 @@ void CGUnit_C::OnAttackStop(uint64_t target, int32_t faceTarget) {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(WOWGUID{ target }, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
-        this->m_clientFlags |= 0x1;
+        this->m_clientFlags |= UNIT_CLIENT_FLAGS::UNIT_CLIENT_FLAG_SCRIPTED_FACING;
         C3Vector targetPosition = unit->GetPosition();
         C3Vector position = this->GetPosition();
         this->m_scriptedFacing = CalculateFacingTo(&position, &targetPosition);

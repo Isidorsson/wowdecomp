@@ -511,12 +511,12 @@ int32_t CGWorldFrame::IsUnitLegalSelection(CGUnit_C* unit, uint32_t flags) {
         return 1;
     }
 
-    bool restricted = (unit->m_unit->m_unitFieldFlags >> 8) & 1;
+    bool restricted = unit->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_IMMUNE_TO_PC;
 
     if (restricted) {
         SpellRec spell;
 
-        if (g_spellDB.GetRecord(Spell_C_GetTargetingSpell(), &spell) && ((spell.m_attributesExC & 0x10000000) || (spell.m_attributesExE & 0x200000))) {
+        if (g_spellDB.GetRecord(Spell_C_GetTargetingSpell(), &spell) && ((spell.m_attributesExC & SPELL_ATTR3::SPELL_ATTR3_IGNORE_CASTER_AND_TARGET_RESTRICTIONS) || (spell.m_attributesExE & SPELL_ATTR5::SPELL_ATTR5_IGNORE_TARGET_REQUIREMENTS))) {
             return 1;
         }
     }
@@ -731,7 +731,7 @@ void __stdcall CGWorldFrame::CursorTrackUnit(CGUnit_C* unit) {
         return;
     }
 
-    if ((unit->m_unit->m_unitFieldFlags & 0x4000000) && CGSpellBook::GetSkinningSpell(unit) && !((unit->m_obj->m_type & TYPE_PLAYER) && player->CanAssist(unit, false))) {
+    if ((unit->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_SKINNABLE) && CGSpellBook::GetSkinningSpell(unit) && !((unit->m_obj->m_type & TYPE_PLAYER) && player->CanAssist(unit, false))) {
         float minRange;
         float maxRange;
         Spell_C::GetSpellRange(player, CGSpellBook::GetSkinningSpell(unit), &minRange, &maxRange, unit);
@@ -769,7 +769,7 @@ void __stdcall CGWorldFrame::CursorTrackUnit(CGUnit_C* unit) {
         }
     }
 
-    if (!player->CanAttackNow(unit) || (player->m_unit->m_unitFieldFlags & 0x20000) || !CGGameUI::m_hasControl) {
+    if (!player->CanAttackNow(unit) || (player->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_PACIFIED) || !CGGameUI::m_hasControl) {
         CursorResetMode();
         return;
     }
@@ -939,7 +939,7 @@ void CGWorldFrame::UpdateScreenEffectParams() {
 
     float glow = DayNight::GetInfo()->m_bands.m_glow * 255.0f + 512.0f;
     uint8_t glowLevel = *reinterpret_cast<uint32_t*>(&glow) >> 14;
-    int32_t underwater = 0;
+    EffectGlow::PASS_SEQUENCE underwater = EffectGlow::PASS_SEQUENCE::STANDARD_PASSES;
     uint8_t minimum = 0;
     uint8_t level = minimum;
 
@@ -952,7 +952,7 @@ void CGWorldFrame::UpdateScreenEffectParams() {
 
             if (World::SceneCamLiquidStatus(nullptr)) {
                 minimum = 84;
-                underwater = 1;
+                underwater = EffectGlow::PASS_SEQUENCE::ALTERNATE_PASSES;
             }
 
             level = drunkLevel > minimum ? drunkLevel : minimum;
@@ -1398,7 +1398,7 @@ void CGWorldFrame::UpdateScreenEffect() {
             }
         }
 
-        if ((player->m_player->m_playerFlags & 0x10) && CGBattlefieldInfo::m_instanceType != 4) {
+        if ((player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_GHOST) && CGBattlefieldInfo::m_instanceType != 4) {
             CGWorldFrame::SetScreenEffect(1);
             return;
         }
@@ -1585,7 +1585,7 @@ void CGWorldFrame::UpdateDayNight(float deltaSec) {
         info->m_playerPos = player->GetPosition();
     }
 
-    if (player && (player->m_unit->m_unitFieldFlags & 0x100000) && (player->m_player->m_playerFlags & 0x20000)) {
+    if (player && (player->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_ON_TAXI) && (player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_TAXI_BENCHMARK)) {
         info->m_timeOfDay = 0;
         info->m_dayProgression = 0.5f;
         info->m_day = 0.0f;
@@ -1694,7 +1694,7 @@ void CGWorldFrame::OnWorldRender() {
     }
 
     if (CWorld::enables & 0x20000000) {
-        g_theGxDevicePtr->MasterEnableSet(GxMasterEnable_PolygonFill, 0);
+        g_theGxDevicePtr->MasterEnableSet(GxMasterEnable_PolygonFill, Gx_Disable);
     }
 
     float minX = 0.0f;
@@ -1791,7 +1791,7 @@ void CGWorldFrame::OnWorldRender() {
     PlayerNameUpdateLate();
 
     if (CWorld::enables & 0x20000000) {
-        GxMasterEnableSet(GxMasterEnable_PolygonFill, 1);
+        GxMasterEnableSet(GxMasterEnable_PolygonFill, Gx_Enable);
     }
 
     g_theGxDevicePtr->RsPop();

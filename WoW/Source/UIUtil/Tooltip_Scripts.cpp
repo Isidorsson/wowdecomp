@@ -563,7 +563,7 @@ static int32_t Script_SetHyperlink(lua_State* L) {
 
         SpellRec spell;
 
-        if (g_spellDB.GetRecord(spellId, &spell) && (spell.m_attributes & 0x20)) {
+        if (g_spellDB.GetRecord(spellId, &spell) && (spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_IS_TRADESKILL)) {
             tooltip->SetSpell(spellId, 0, 0, 0, 0, 0, 0, nullptr, nullptr, 0, 0, -1, -1, 0, 0);
         }
 
@@ -1876,7 +1876,7 @@ static int32_t Script_SetTrainerService(lua_State* L) {
             continue;
         }
 
-        if ((learned.m_attributes & 0x20) && (learned.m_effect[0] == SPELL_EFFECT_CREATE_ITEM || learned.m_effect[0] == SPELL_EFFECT_CREATE_ITEM_2 || learned.m_effect[0] == SPELL_EFFECT_CREATE_RANDOM_ITEM) && learned.m_effectItemType[0]) {
+        if ((learned.m_attributes & SPELL_ATTR0::SPELL_ATTR0_IS_TRADESKILL) && (learned.m_effect[0] == SPELL_EFFECT_CREATE_ITEM || learned.m_effect[0] == SPELL_EFFECT_CREATE_ITEM_2 || learned.m_effect[0] == SPELL_EFFECT_CREATE_RANDOM_ITEM) && learned.m_effectItemType[0]) {
             WOWGUID requester;
             requester.m_guid = static_cast<uint64_t>(static_cast<int64_t>(learned.m_id)) | 0x1FE0000000000000ULL;
             WOWGUID itemGuid = WOWGUID();
@@ -2132,7 +2132,7 @@ static int32_t Script_SetSendMailItem(lua_State* L) {
     if (lua_isnumber(L, 2)) {
         index = static_cast<int32_t>(lua_tonumber(L, 2) - 1.0);
 
-        if (index >= 16) {
+        if (index >= CGMailInfo::NUM_SEND_ITEM_SLOTS) {
             lua_pushnil(L);
             return 1;
         }
@@ -2177,7 +2177,7 @@ static int32_t Script_SetInboxItem(lua_State* L) {
     int32_t attachmentIndex;
 
     if (lua_isnumber(L, 3) && (attachmentIndex = static_cast<int32_t>(lua_tonumber(L, 3))) != 0) {
-        if (static_cast<uint32_t>(attachmentIndex - 1) >= 16) {
+        if (static_cast<uint32_t>(attachmentIndex - 1) >= MailboxMessageInfo::MAX_ATTACHMENTS) {
             lua_pushnil(L);
             return 1;
         }
@@ -2192,7 +2192,7 @@ static int32_t Script_SetInboxItem(lua_State* L) {
         link.Clear();
 
         for (uint32_t i = 0; i < 12; i++) {
-            if (i >= 7) {
+            if (i >= MailAttachmentInfo::NUM_ENCHANTMENTS) {
                 link.m_enchants[i] = 0;
                 link.m_enchantDurations[i] = 0;
                 link.m_enchantCharges[i] = 0;

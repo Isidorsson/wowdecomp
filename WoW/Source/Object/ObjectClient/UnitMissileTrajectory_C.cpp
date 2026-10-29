@@ -301,7 +301,7 @@ void CGUnit_C::UpdateMissileTrajectory() {
     PendingSpellCast* cast = GetPendingSpellCast(this->m_castCount, this->m_castSpellId, guid);
 
     if (cast && !cast->m_isTrajectoryCast && visual && visual->m_hasMissile && kit && kit->m_animID > 0 && !(visual->m_flags & 0x4)) {
-        cast->m_data.m_targetFlags |= 0x40;
+        cast->m_data.m_targetFlags |= SPELL_TARGET_TYPE::TARGET_FLAG_DEST_LOCATION;
         cast->m_data.m_elevation = 0.0f;
         cast->m_data.m_destPos = C3Vector(0.0f, 0.0f, 0.0f);
         cast->m_data.m_missileSpeed = 1.0f;
@@ -1082,8 +1082,8 @@ int32_t CGUnit_C::ComputeMissileTrajectory(const SpellRec* spell, float* pitch, 
 
     CM2Model* model = this->GetObjectModel();
 
-    if (model && model->IsLoaded(0, 0) && (model->m_fFlags & 0x8000) && model->HasEvent('MIA$')) {
-        *launch = model->GetEventPosition('MIA$');
+    if (model && model->IsLoaded(0, 0) && (model->m_fFlags & 0x8000) && model->HasEvent(M2_EVENT_ID::MissileFirePosition_AIM)) {
+        *launch = model->GetEventPosition(M2_EVENT_ID::MissileFirePosition_AIM);
     } else {
         *launch = this->GetMissileFirePosition();
         this->OverrideMissileFirePos(launch, spell);
@@ -1329,7 +1329,7 @@ void CGUnit_C::SendFinalMissileTrajectoryUpdate() {
     PendingSpellCast* cast = GetPendingSpellCast(this->m_castCount, this->m_castSpellId, guid);
 
     if (cast) {
-        cast->m_data.m_targetFlags |= 0x40;
+        cast->m_data.m_targetFlags |= SPELL_TARGET_TYPE::TARGET_FLAG_DEST_LOCATION;
         cast->m_data.m_destPos = impact;
         cast->m_isTrajectoryCast = 1;
 

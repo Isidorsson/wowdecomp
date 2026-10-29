@@ -25,7 +25,7 @@ static const GLenum s_glBufferTarget[GxPoolTargets_Last] = { GL_ARRAY_BUFFER_ARB
 static const CGxDeviceOpenGl::EDeviceState s_bufferState[GxPoolTargets_Last] = { CGxDeviceOpenGl::Ds_ArrayBuffer, CGxDeviceOpenGl::Ds_ElementArrayBuffer };
 
 // STATIC: 0x00A2E010
-static const GLenum s_glBufferUsage[3] = { GL_STATIC_DRAW_ARB, GL_DYNAMIC_DRAW_ARB, GL_STREAM_DRAW_ARB };
+static const GLenum s_glBufferUsage[GxPoolUsages_Last] = { GL_STATIC_DRAW_ARB, GL_DYNAMIC_DRAW_ARB, GL_STREAM_DRAW_ARB };
 
 // STATIC: 0x00A2E05C
 static const GLenum s_glTexTarget[4] = { GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_2D };
@@ -148,7 +148,7 @@ CGxDeviceOpenGl::CGxDeviceOpenGl() {
     this->m_sphereMapMode = GL_SPHERE_MAP;
 
     for (uint32_t target = 0; target < GxPoolTargets_Last; target++) {
-        for (uint32_t usage = 0; usage < 3; usage++) {
+        for (uint32_t usage = 0; usage < GxPoolUsages_Last; usage++) {
             this->m_useVbo[target][usage] = 1;
             this->m_useVboBroker[target][usage] = 0;
         }
@@ -533,50 +533,50 @@ void CGxDeviceOpenGl::DeviceOverride(EGxOverride override, uint32_t value) {
     CGxDevice::DeviceOverride(override, value);
 
     switch (override) {
-        case 0:
+        case GxOverride_PixelShader:
             this->m_caps.m_shaderTargets[GxSh_Pixel] = value;
             break;
 
-        case 1:
+        case GxOverride_VertexBufferObject:
             if (!value) {
                 glARBVertexBufferObject = 0;
             }
 
             break;
 
-        case 2:
+        case GxOverride_StreamVertexBufferObject:
             if (!value) {
                 this->m_useVbo[0][2] = 0;
             }
 
             break;
 
-        case 3:
+        case GxOverride_StreamIndexBufferObject:
             if (!value) {
                 this->m_useVbo[1][2] = 0;
             }
 
             break;
 
-        case 4:
+        case GxOverride_StreamVertexBufferBroker:
             if (value) {
                 this->m_useVboBroker[0][2] = 1;
             }
 
             break;
 
-        case 5:
+        case GxOverride_StreamIndexBufferBroker:
             if (value) {
                 this->m_useVboBroker[1][2] = 1;
             }
 
             break;
 
-        case 6:
+        case GxOverride_SphereMapReflection:
             this->m_sphereMapMode = value != 0 ? GL_REFLECTION_MAP_ARB : GL_SPHERE_MAP;
             break;
 
-        case 7:
+        case GxOverride_TexNonPow2:
             this->m_caps.m_texNonPow2 = value != 0;
             break;
 
@@ -962,7 +962,7 @@ bool CGxDeviceOpenGl::QueryGetParam(CGxQuery* query, EGxQueryParam param, uint32
 
     GLenum error = GL_INVALID_OPERATION;
 
-    if (param == 0) {
+    if (param == GxQueryParam_DataSize) {
         GLint bits;
         glGetQueryivARB(s_glQueryTarget[query->m_type], GL_QUERY_COUNTER_BITS_ARB, &bits);
         error = glGetError();
@@ -970,7 +970,7 @@ bool CGxDeviceOpenGl::QueryGetParam(CGxQuery* query, EGxQueryParam param, uint32
         if (!error) {
             data = bits / 8;
         }
-    } else if (param == 1) {
+    } else if (param == GxQueryParam_ResultAvailable) {
         GLuint available;
         glGetQueryObjectuivARB(static_cast<GLuint>(reinterpret_cast<uintptr_t>(query->m_apiSpecific)), GL_QUERY_RESULT_AVAILABLE_ARB, &available);
         error = glGetError();

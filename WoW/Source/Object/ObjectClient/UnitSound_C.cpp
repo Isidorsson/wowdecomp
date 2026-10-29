@@ -1,4 +1,5 @@
 #include "UnitSound_C.h"
+#include "WoW/Common/Types.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/SysMessage.h"
@@ -211,28 +212,28 @@ void CGUnit_C::PlayDeathThud() {
 // OFFSET: 0x007471A0
 void CGUnit_C::HandlePlayStandSound(uint32_t eventId, int32_t unused_a3) {
     switch (eventId) {
-        case 0x31444624:
+        case M2_EVENT_ID::PlayFidgetSound1_FD1:
             this->PlayFidgetSound(0);
             break;
-        case 0x32444624:
+        case M2_EVENT_ID::PlayFidgetSound2_FD2:
             this->PlayFidgetSound(1);
             break;
-        case 0x33444624:
+        case M2_EVENT_ID::PlayFidgetSound3_FD3:
             this->PlayFidgetSound(2);
             break;
-        case 0x34444624:
+        case M2_EVENT_ID::PlayFidgetSound4_FD4:
             this->PlayFidgetSound(3);
             break;
-        case 0x35444624:
+        case M2_EVENT_ID::PlayFidgetSound5_FD5:
             this->PlayFidgetSound(4);
             break;
-        case 0x36444624:
-        case 0x37444624:
-        case 0x38444624:
-        case 0x39444624:
+        case M2_EVENT_ID::FidgetSound6_FD6:
+        case M2_EVENT_ID::FidgetSound7_FD7:
+        case M2_EVENT_ID::FidgetSound8_FD8:
+        case M2_EVENT_ID::FidgetSound9_FD9:
             this->GetSoundData();
             break;
-        case 0x58444624:
+        case M2_EVENT_ID::PlayStandSound_FDX:
             this->PlayStandSound();
             break;
     }
@@ -249,7 +250,7 @@ void CGUnit_C::HandleFootfallAnimEvent(const C3Vector& position) {
         return;
     }
 
-    if ((this->m_obj->m_type & TYPE_PLAYER) && (static_cast<CGPlayer_C*>(this)->m_player->m_playerFlags & 0x10)) {
+    if ((this->m_obj->m_type & TYPE_PLAYER) && (static_cast<CGPlayer_C*>(this)->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_GHOST)) {
         return;
     }
 
@@ -561,7 +562,7 @@ void CGUnit_C::PlayFoleySound() {
 void CGUnit_C::CheckLoopSound() {
     CreatureSoundDataRec* soundData = this->GetSoundData();
 
-    if (this->m_unit->m_unitFieldHealth > 0 && !(this->m_unit->m_unitFieldFlags2 & 0x1) && soundData && soundData->m_loopSoundID && !SI2::IsPlaying(&this->m_loopSound)) {
+    if (this->m_unit->m_unitFieldHealth > 0 && !(this->m_unit->m_unitFieldFlags2 & UNIT_FLAGS2::UNIT_FLAG2_FEIGN_DEATH) && soundData && soundData->m_loopSoundID && !SI2::IsPlaying(&this->m_loopSound)) {
         C3Vector position = this->GetPosition();
 
         if (SI2::IsPlaying(&this->m_loopSound) || SI2::IsTooCloseToExistingSoundKit(soundData->m_loopSoundID, &position)) {
@@ -661,7 +662,7 @@ void CGUnit_C::PlayEmoteSound(int32_t soundKitId, bool checkCVars, int32_t fileI
         }
     }
 
-    if (soundKitId != 6576 && this->m_unit->m_unitFieldBytes0[1] == 6) {
+    if (soundKitId != 6576 && this->m_unit->m_unitFieldBytes0[1] == CLASS_DEATH_KNIGHT) {
         properties.m_useDspChain = 1;
         SI2::DK_GetPlayerFilterName(this, properties.m_dspChainName, sizeof(properties.m_dspChainName));
     }
@@ -779,7 +780,7 @@ void CGUnit_C::OnAiReaction(int32_t reaction) {
         properties.m_priority = 110;
         CGUnit_C* player = ClntObjMgrGetActivePlayerObj();
 
-        if (player && player->m_unit->m_unitFieldBytes0[1] == 6) {
+        if (player && player->m_unit->m_unitFieldBytes0[1] == CLASS_DEATH_KNIGHT) {
             properties.m_useDspChain = 1;
             SI2::DK_GetPlayerFilterName(player, properties.m_dspChainName, sizeof(properties.m_dspChainName));
         }
