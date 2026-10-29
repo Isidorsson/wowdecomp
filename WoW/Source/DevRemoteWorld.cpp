@@ -59,7 +59,7 @@ std::string DevRemoteDescribeUnit(const std::string& which) {
 
     char buffer[512];
     snprintf(buffer, sizeof(buffer),
-        ",\"mapId\":%u,\"standState\":%u,\"clientStandState\":%u,\"animStandState\":%u,\"baseAnim\":%u,\"torsoAnim\":%u,\"pendingAnim\":%d,\"awaitingEndAnim\":%d,\"moveFlags\":\"0x%08X\",\"animationState\":\"0x%08X\",\"castSpellId\":%u}\n",
+        ",\"mapId\":%u,\"standState\":%u,\"clientStandState\":%u,\"animStandState\":%u,\"baseAnim\":%u,\"torsoAnim\":%u,\"pendingAnim\":%d,\"awaitingEndAnim\":%d,\"moveFlags\":\"0x%08X\",\"animFlags\":\"0x%08X\",\"castSpellId\":%u}\n",
         ClntObjMgrGetMapID(),
         unit->m_unit->m_unitFieldBytes1[0],
         static_cast<uint32_t>(unit->GetClientStandState()),
@@ -69,7 +69,7 @@ std::string DevRemoteDescribeUnit(const std::string& which) {
         unit->m_pendingAnimId,
         unit->m_awaitingEndAnimId,
         unit->m_movement->m_flags,
-        unit->m_animationState,
+        unit->m_animFlags,
         unit->m_castSpellId);
 
     return out + buffer;
