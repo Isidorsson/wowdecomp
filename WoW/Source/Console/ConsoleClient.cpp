@@ -23,6 +23,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 #include "Engine/Source/Tempest/CRect.h"
 #include "WoW/Source/ConsoleDevice/ConsoleDevice.h"
+#include "WoW/Source/DevRemoteLog.h"
 
 // STATIC: 0x00ADBAB4
 static RECTF s_rect = { 0.0f, 1.0f, 1.0f, 1.0f };
@@ -871,6 +872,11 @@ static int32_t OnKeyDownRepeat(const void* data, void* param) {
 // VERIFY: ed71f29f manual
 // OFFSET: 0x00765270
 void ConsoleWrite(const char* str, COLOR_T color) {
+#if defined(WOWDECOMP_DEV_REMOTE)
+    // Before the device check: lines written while the console is closed or not yet created are still wanted.
+    DevRemoteLogAppend("console", str);
+#endif
+
     if (!str || !*str || !ConsoleDeviceExists() || !s_textFont) {
         return;
     }

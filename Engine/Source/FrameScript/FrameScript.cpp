@@ -44,6 +44,11 @@ static TSFixedArray<FrameScript_EventObject*> s_scriptEvents;
 // STATIC: 0x00D3F7E0
 static char s_printIndent[128];
 
+#if defined(WOWDECOMP_DEV_REMOTE)
+void (*FrameScript_ErrorObserver)(const char* message);
+void (*FrameScript_EventObserver)(const char* event, lua_State* L, int32_t argCount);
+#endif
+
 // STATIC: 0x00D3F860
 static char s_printBuffer[1024];
 
@@ -1118,6 +1123,12 @@ static int32_t FrameScript_HandleError(lua_State* L) {
         lua_replace(L, -2);
     }
 
+#if defined(WOWDECOMP_DEV_REMOTE)
+    if (FrameScript_ErrorObserver) {
+        FrameScript_ErrorObserver(lua_tostring(L, -1));
+    }
+#endif
+
     if (s_errorHandlerFunc != -1) {
         s_inErrorHandler = 1;
         lua_rawgeti(L, LUA_REGISTRYINDEX, s_errorHandlerFunc);
@@ -1454,6 +1465,12 @@ void FrameScript_SignalEvent(uint32_t index, lua_State* L, int32_t argCount) {
     if (!event) {
         return;
     }
+
+#if defined(WOWDECOMP_DEV_REMOTE)
+    if (FrameScript_EventObserver) {
+        FrameScript_EventObserver(event->m_key.m_str, L, argCount);
+    }
+#endif
 
     event->m_signalCount++;
     event->m_pendingSignalCount++;

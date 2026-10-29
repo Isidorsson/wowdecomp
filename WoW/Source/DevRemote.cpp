@@ -6,9 +6,11 @@
 #include <sddl.h>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/Frame/CSimpleTop.h"
@@ -16,20 +18,46 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
-#include "WoW/Source/Object/ObjectClient/Player_C.h"
-#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
-#include "WoW/Source/Ui/GameUI.h"
+#include "WoW/Source/DevRemoteJson.h"
+#include "WoW/Source/DevRemoteLog.h"
+#include "WoW/Source/DevRemoteWorld.h"
 
 // One pipe per client process so wowctl can drive several clients at once.
 static const char* const PIPE_PREFIX = "\\\\.\\pipe\\wowdecomp-dev-";
 static const DWORD PIPE_BUFFER_SIZE = 64 * 1024;
 
-// One request in flight at a time: the pipe thread parks it here and the main thread answers it on the next poll.
+// One request in flight at a time: the pipe thread parks it here and the main thread answers it on a later poll.
 static std::mutex s_lock;
 static std::condition_variable s_answered;
 static std::string s_request;
 static std::string s_response;
 static bool s_pending;
+
+struct LuaValue {
+    int32_t type;
+    std::string text;
+};
+
+struct LuaResult {
+    std::vector<std::string> prints;
+    std::vector<LuaValue> values;
+    std::string error;
+};
+
+struct LuaJob {
+    const std::string* code;
+    LuaResult result;
+};
+
+// A wait parks the request and re-runs its condition every poll until it is truthy or the time runs out.
+struct WaitJob {
+    bool active;
+    std::string code;
+    uint32_t started;
+    uint32_t timeoutMs;
+};
+
+static WaitJob s_wait;
 
 static int32_t CollectPrint(lua_State* L) {
     std::string line;
@@ -56,40 +84,27 @@ static int32_t CollectPrint(lua_State* L) {
     return 0;
 }
 
-struct LuaJob {
-    const std::string* code;
-    std::string out;
-};
-
-static void FormatResults(lua_State* L, int32_t first, int32_t printed, std::string& out) {
+static void CollectResults(lua_State* L, int32_t first, int32_t printed, LuaResult& result) {
     size_t lines = lua_objlen(L, printed);
 
     for (size_t i = 1; i <= lines; i++) {
         lua_rawgeti(L, printed, static_cast<int32_t>(i));
-        out += lua_tostring(L, -1);
-        out += '\n';
+        result.prints.push_back(lua_tostring(L, -1));
         lua_pop(L, 1);
     }
 
-    int32_t last = lua_gettop(L);
-
-    if (last >= first) {
-        out += "=> ";
-
-        for (int32_t i = first; i <= last; i++) {
-            lua_getglobal(L, "tostring");
-            lua_pushvalue(L, i);
-            lua_call(L, 1, 1);
-            out += i > first ? ", " : "";
-            out += lua_tostring(L, -1);
-            lua_pop(L, 1);
-        }
-
-        out += '\n';
+    for (int32_t i = first; i <= lua_gettop(L); i++) {
+        int32_t type = lua_type(L, i);
+        lua_getglobal(L, "tostring");
+        lua_pushvalue(L, i);
+        lua_call(L, 1, 1);
+        const char* text = lua_tostring(L, -1);
+        result.values.push_back({ type, text ? text : "?" });
+        lua_pop(L, 1);
     }
 }
 
-// Runs under lua_cpcall so an error anywhere, even in a __tostring while formatting, comes back as text.
+// Runs under lua_cpcall so an error anywhere, even in a __tostring while collecting, comes back as text.
 static int32_t RunLuaProtected(lua_State* L) {
     LuaJob* job = static_cast<LuaJob*>(lua_touserdata(L, 1));
     const std::string& code = *job->code;
@@ -114,109 +129,159 @@ static int32_t RunLuaProtected(lua_State* L) {
 
     if (status) {
         const char* message = lua_tostring(L, -1);
-        job->out += "error: ";
-        job->out += message ? message : "unknown";
-        job->out += '\n';
+        job->result.error = message ? message : "unknown";
         lua_settop(L, printed);
     }
 
-    FormatResults(L, printed + 1, printed, job->out);
+    CollectResults(L, printed + 1, printed, job->result);
     return 0;
 }
 
 // Runs like a REPL: tries the code as an expression first so `wowctl lua UnitName("player")` returns a value,
 // and swaps in a print that collects into the response instead of the chat frame.
-static std::string RunLua(const std::string& code) {
+static LuaResult RunLua(const std::string& code) {
     lua_State* L = FrameScript_GetContext();
+    LuaJob job = { &code, {} };
 
     if (!L) {
-        return "error: Lua is not initialized yet\n";
+        job.result.error = "Lua is not initialized yet";
+        return job.result;
     }
 
     int32_t top = lua_gettop(L);
     lua_getglobal(L, "print");
-    LuaJob job = { &code, "" };
 
     if (lua_cpcall(L, RunLuaProtected, &job)) {
         const char* message = lua_tostring(L, -1);
-        job.out += "error: ";
-        job.out += message ? message : "unknown";
-        job.out += '\n';
+        job.result.error = message ? message : "unknown";
     }
 
     lua_pushvalue(L, top + 1);
     lua_setglobal(L, "print");
     lua_settop(L, top);
-    return job.out.empty() ? "ok\n" : job.out;
+    return job.result;
 }
 
-// Internal unit state that Lua can't see, for checking what this client thinks the player or its target is doing.
-static std::string DescribeUnit(const std::string& which) {
-    CGUnit_C* unit = nullptr;
+static bool IsTruthy(const LuaResult& result) {
+    if (!result.error.empty() || result.values.empty()) {
+        return false;
+    }
 
-    if (which.empty() || which == "player") {
-        unit = ClntObjMgrGetActivePlayerObj();
-    } else if (which == "target") {
-        unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGGameUI::m_lockedTarget, TYPE_UNIT, __FILE__, __LINE__));
+    const LuaValue& first = result.values[0];
+    return first.type != LUA_TNIL && !(first.type == LUA_TBOOLEAN && first.text == "false");
+}
+
+static void AppendJsonValue(std::string& out, const LuaValue& value) {
+    bool finite = value.text.find_first_of("ni") == std::string::npos;
+
+    if (value.type == LUA_TNIL) {
+        out += "null";
+    } else if (value.type == LUA_TBOOLEAN || (value.type == LUA_TNUMBER && finite)) {
+        out += value.text;
     } else {
-        return "error: state takes 'player' or 'target'\n";
+        DevRemoteJsonString(out, value.text.c_str());
     }
-
-    if (!unit) {
-        return "error: no " + (which.empty() ? std::string("player") : which) + "\n";
-    }
-
-    char buffer[512];
-    snprintf(buffer, sizeof(buffer),
-        "{\"standState\":%u,\"clientStandState\":%u,\"animStandState\":%u,\"baseAnim\":%u,\"torsoAnim\":%u,\"pendingAnim\":%d,\"awaitingEndAnim\":%d,\"moveFlags\":\"0x%08X\",\"animationState\":\"0x%08X\",\"castSpellId\":%u}\n",
-        unit->m_unit->m_unitFieldBytes1[0],
-        static_cast<uint32_t>(unit->GetClientStandState()),
-        static_cast<uint32_t>(unit->m_animStandState),
-        unit->GetCurrentBaseAnimId(),
-        unit->GetCurrentTorsoAnimId(),
-        unit->m_pendingAnimId,
-        unit->m_awaitingEndAnimId,
-        unit->m_movement->m_flags,
-        unit->m_animationState,
-        unit->m_castSpellId);
-
-    return buffer;
 }
 
-static std::string Dispatch(const std::string& request) {
+static std::string FormatJson(const LuaResult& result, const std::string& extra) {
+    std::string out = "{\"prints\":[";
+
+    for (size_t i = 0; i < result.prints.size(); i++) {
+        out += i ? "," : "";
+        DevRemoteJsonString(out, result.prints[i].c_str());
+    }
+
+    out += "],\"values\":[";
+
+    for (size_t i = 0; i < result.values.size(); i++) {
+        out += i ? "," : "";
+        AppendJsonValue(out, result.values[i]);
+    }
+
+    out += "]";
+
+    if (!result.error.empty()) {
+        out += ",\"error\":";
+        DevRemoteJsonString(out, result.error.c_str());
+    }
+
+    return out + extra + "}\n";
+}
+
+// Returns true once the wait is answered, false to look again on the next poll.
+static bool StepWait(std::string& response) {
+    LuaResult result = RunLua(s_wait.code);
+    uint32_t waited = OsGetAsyncTimeMs() - s_wait.started;
+    bool timedOut = waited >= s_wait.timeoutMs;
+
+    if (result.error.empty() && !IsTruthy(result) && !timedOut) {
+        return false;
+    }
+
+    if (result.error.empty() && !IsTruthy(result)) {
+        result.error = "timeout after " + std::to_string(s_wait.timeoutMs) + " ms";
+    }
+
+    response = FormatJson(result, ",\"waitedMs\":" + std::to_string(waited));
+    s_wait.active = false;
+    return true;
+}
+
+// "<number> <rest>" with the number parsed and the rest left as it is.
+static uint64_t SplitNumber(const std::string& payload, std::string& rest) {
+    size_t space = payload.find(' ');
+    rest = space == std::string::npos ? "" : payload.substr(space + 1);
+    return strtoull(payload.c_str(), nullptr, 10);
+}
+
+// Returns false only when it started a wait, which a later poll answers.
+static bool Dispatch(const std::string& request, std::string& response) {
     size_t space = request.find(' ');
     std::string command = request.substr(0, space);
     std::string payload = space == std::string::npos ? "" : request.substr(space + 1);
+    std::string rest;
 
     if (command == "lua") {
-        return RunLua(payload);
-    }
-
-    if (command == "console") {
+        response = FormatJson(RunLua(payload), "");
+    } else if (command == "wait") {
+        uint32_t timeoutMs = static_cast<uint32_t>(SplitNumber(payload, rest));
+        s_wait = { true, rest, OsGetAsyncTimeMs(), timeoutMs };
+        return false;
+    } else if (command == "console") {
         ConsoleCommandExecute(payload.c_str(), 0);
-        return "ok\n";
+        response = "ok\n";
+    } else if (command == "ping") {
+        response = "pong\n";
+    } else if (command == "state") {
+        response = DevRemoteDescribeUnit(payload);
+    } else if (command == "log") {
+        uint64_t since = SplitNumber(payload, rest);
+        response = DevRemoteLogRead(since, rest);
+    } else if (command == "objects") {
+        float radius = static_cast<float>(SplitNumber(payload, rest));
+        response = DevRemoteListObjects(radius, rest);
+    } else {
+        response = "error: unknown command '" + command + "' (expected lua, wait, console, state, objects, log or ping)\n";
     }
 
-    if (command == "ping") {
-        return "pong\n";
-    }
-
-    if (command == "state") {
-        return DescribeUnit(payload);
-    }
-
-    return "error: unknown command '" + command + "' (expected lua, console, state or ping)\n";
+    return true;
 }
 
 static int32_t DevRemotePoll(const void* data, void* param) {
     std::lock_guard<std::mutex> guard(s_lock);
 
-    if (s_pending) {
-        // A remote command is user activity. s_eventTime only moves on real input and starts at 0, so a client
-        // driven purely over the pipe looks idle for the whole system uptime and the idle check logs it out on
-        // entering the world.
-        CSimpleTop::s_eventTime = OsGetAsyncTimeMs();
-        s_response = Dispatch(s_request);
+    if (!s_pending) {
+        return 1;
+    }
+
+    // A remote command is user activity. s_eventTime only moves on real input and starts at 0, so a client
+    // driven purely over the pipe looks idle for the whole system uptime and the idle check logs it out on
+    // entering the world.
+    CSimpleTop::s_eventTime = OsGetAsyncTimeMs();
+
+    bool answered = s_wait.active ? StepWait(s_response) : Dispatch(s_request, s_response) || StepWait(s_response);
+
+    if (answered) {
         s_pending = false;
         s_answered.notify_one();
     }
@@ -285,6 +350,7 @@ static void ServePipe() {
 }
 
 void DevRemoteInitialize() {
+    DevRemoteLogInitialize();
     EventRegister(EVENT_ID_POLL, DevRemotePoll);
     std::thread(ServePipe).detach();
 }

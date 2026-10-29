@@ -79,4 +79,10 @@ void FrameScript_UnregisterScriptEvent(FrameScript_Object* object, FrameScript_E
 void SetDecimalConversion(int32_t convert);
 void vFrameScript_SignalEvent(uint32_t index, const char* format, va_list args);
 
+#if defined(WOWDECOMP_DEV_REMOTE)
+// Not in the original client: lets the dev remote (WoW/Source/DevRemoteLog.cpp) see script errors and signalled events.
+extern void (*FrameScript_ErrorObserver)(const char* message);
+extern void (*FrameScript_EventObserver)(const char* event, lua_State* L, int32_t argCount);
+#endif
+
 #endif
