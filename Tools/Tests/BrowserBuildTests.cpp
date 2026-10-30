@@ -1,4 +1,5 @@
 #include <string>
+#include <vector>
 #include "Engine/Source/Retail/BrowserMarshal.h"
 #include "Tools/Tests/BrowserFixtures.h"
 #include "Tools/Tests/Check.h"
@@ -162,7 +163,7 @@ TEST(ItemBuildWritesRetailArmourUnlessAskedToKeepTheBases) {
         CHECK(Text(armour, "retail") == "Armour" && Text(armour, "classic") == "armor" && NumberOf(armour, "retailValue") == 28);
         CHECK(NumberOf(armour, "value") == 28 && NumberOf(armour, "applied") == 1);
     }
-    options.numbers["retailArmour"] = 0;
+    options.texts["combat"] = "base";
     out = Build(index, "item", 16958, options);
     CHECK(Contains(Text(out, "sql"), "`dmg_type2`, `armor`, 0, 2, 2, 0, 0, 0, `delay`"));
     lines = out.Get("lines");
@@ -212,7 +213,7 @@ TEST(WeaponBuildWritesRetailDamageAndDelay) {
         classic += Text(line, "classic") + "=" + std::to_string(static_cast<int>(NumberOf(line, "value"))) + " ";
     }
     CHECK(Contains(classic, "dmg_min1=35 dmg_max1=60 dmg_type1=5 delay=1800 "));
-    options.numbers["retailArmour"] = 0;
+    options.texts["combat"] = "base";
     CHECK(Contains(Text(Build(index, "item", 263901, options), "sql"), "`dmg_min1`, `dmg_max1`, `dmg_type1`, `dmg_min2`, "));
 }
 
@@ -366,4 +367,146 @@ TEST(BuildRefusesOtherKindsAndUnknownIds) {
     CHECK(!MarshalBuild(view, "bogus", 1, {}, out, error));
     BrowserIndexView building{ IndexState::Building, nullptr, "" };
     CHECK(MarshalBuild(building, "item", 16958, {}, out, error) && Text(out, "status") == "building");
+}
+
+// The page's item options (ItemChoices.h): stats, quality, shape, combat, binding and classes.
+
+static std::vector<std::string> SplitTop(const std::string& list) {
+    std::vector<std::string> parts(1);
+    bool quoted = false;
+    for (size_t i = 0; i < list.size(); i++) {
+        char c = list[i];
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == ',' && !quoted) {
+            parts.emplace_back();
+        } else if (!(c == ' ' && parts.back().empty())) {
+            parts.back() += c;
+        }
+    }
+    return parts;
+}
+
+// The value the first statement writes to column: "`column`" where it keeps the base's.
+static std::string Column(const std::string& sql, const std::string& column) {
+    size_t open = sql.find('(', sql.find("INSERT INTO"));
+    size_t close = sql.find(")\nSELECT ", open);
+    size_t from = sql.find("\nFROM ", close);
+    if (open == std::string::npos || close == std::string::npos || from == std::string::npos) {
+        return "?";
+    }
+    std::vector<std::string> names = SplitTop(sql.substr(open + 1, close - open - 1));
+    std::vector<std::string> values = SplitTop(sql.substr(close + 9, from - close - 9));
+    for (size_t i = 0; i < names.size() && i < values.size(); i++) {
+        if (names[i] == "`" + column + "`") {
+            return values[i];
+        }
+    }
+    return "?";
+}
+
+static bool Fails(const RetailIndex& index, const std::string& kind, uint32_t id, const BuildOptions& options, const std::string& part) {
+    BrowserValue out;
+    std::string error;
+    BrowserIndexView view{ IndexState::Ready, &index, "" };
+    return !MarshalBuild(view, kind, id, options, out, error) && Contains(error, part);
+}
+
+TEST(BlankItemHasNoStatsAndTheChosenQuality) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "quality", 1 } };
+    options.texts["stats"] = "none";
+    BrowserValue out = Build(index, "item", 16958, options);
+    std::string sql = Text(out, "sql");
+    CHECK(Column(sql, "Quality") == "1" && Column(sql, "StatsCount") == "0");
+    for (int slot = 1; slot <= 10; slot++) {
+        CHECK(Column(sql, "stat_type" + std::to_string(slot)) == "0" && Column(sql, "stat_value" + std::to_string(slot)) == "0");
+    }
+    CHECK(Column(sql, "fire_res") == "0" && Column(sql, "socketColor_1") == "0");
+    const BrowserValue* lines = out.Get("lines");
+    CHECK(lines && lines->items.size() == 1 && Text(lines->items[0], "classic") == "armor");
+    options.texts["stats"] = "bogus";
+    CHECK(Fails(index, "item", 16958, options, "stats"));
+}
+
+TEST(QualityIsCappedAtHeirloomAndKeptWhenNotChosen) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "quality", 9 } };
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "Quality") == "7");
+    options.numbers["quality"] = -1;
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "Quality") == "4");
+    options.numbers["quality"] = 0;
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "Quality") == "0");
+}
+
+TEST(ShapeOverrideWritesTheShapeAndCopiesItsStockBase) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "classId", 2 }, { "subclass", 1 }, { "inventoryType", 17 } };
+    options.texts["combat"] = "zero";
+    BrowserValue out = Build(index, "item", 16958, options);
+    std::string sql = Text(out, "sql");
+    CHECK(Column(sql, "class") == "2" && Column(sql, "subclass") == "1" && Column(sql, "InventoryType") == "17");
+    CHECK(NumberOf(out, "base") == 37852 && Contains(sql, "WHERE `entry` = 37852;"));
+}
+
+TEST(ShapeWithoutAStockBaseNeedsABaseEntry) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "classId", 2 }, { "subclass", 1 }, { "inventoryType", 13 } };
+    options.texts["combat"] = "zero";
+    CHECK(Fails(index, "item", 16958, options, "enter a base entry"));
+    options.numbers["baseEntry"] = 37852;
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "InventoryType") == "13");
+}
+
+TEST(ShapeIsIgnoredForTheItemsOfASet) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "classId", 2 }, { "subclass", 1 }, { "inventoryType", 17 }, { "quality", 1 } };
+    BrowserValue out = Build(index, "set", 17, options);
+    std::string sql = Text(out, "sql");
+    CHECK(Contains(sql, "SELECT 9000000, 4, 4, ") && Contains(sql, "SELECT 9000001, 4, 1, ") && Column(sql, "Quality") == "1");
+    CHECK(Noted(out, "class, type and slot apply to a lone item"));
+}
+
+TEST(CombatZeroClearsArmourAndDamageAndBaseKeepsThem) {
+    RetailIndex index = WeaponIndex(Knife());
+    BuildOptions options;
+    options.numbers["itemLevel"] = 259;
+    options.texts["combat"] = "zero";
+    std::string sql = Text(Build(index, "item", 263901, options), "sql");
+    CHECK(Column(sql, "armor") == "0" && Column(sql, "dmg_min1") == "0" && Column(sql, "dmg_max1") == "0" && Column(sql, "delay") == "`delay`");
+    options.texts["combat"] = "base";
+    sql = Text(Build(index, "item", 263901, options), "sql");
+    CHECK(Column(sql, "armor") == "`armor`" && Column(sql, "dmg_min1") == "`dmg_min1`" && Column(sql, "delay") == "`delay`");
+    options.texts["combat"] = "bogus";
+    CHECK(Fails(index, "item", 263901, options, "combat"));
+}
+
+TEST(RetailDamageIsSkippedForArmourShapedIntoAWeapon) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "classId", 2 }, { "subclass", 1 }, { "inventoryType", 17 } };
+    BrowserValue out = Build(index, "item", 16958, options);
+    CHECK(Column(Text(out, "sql"), "dmg_min1") == "`dmg_min1`" && Noted(out, "no retail weapon speed"));
+}
+
+TEST(BindingAndClassesAreWritten) {
+    RetailIndex index = BuildIndex();
+    BuildOptions options;
+    options.numbers = { { "itemLevel", 40 }, { "bonding", 2 }, { "allowableClass", 1 | 4 } };
+    std::string sql = Text(Build(index, "item", 16958, options), "sql");
+    CHECK(Column(sql, "bonding") == "2" && Column(sql, "AllowableClass") == "5" && Column(sql, "AllowableRace") == "-1");
+    options.numbers["allowableClass"] = 0;
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "AllowableClass") == "-1");
+    options.numbers["allowableClass"] = 0x800 | 0x400;   // No class 12; 11 is the druid.
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "AllowableClass") == "1024");
+    options.numbers["allowableClass"] = 0x800;
+    CHECK(Column(Text(Build(index, "item", 16958, options), "sql"), "AllowableClass") == "-1");
+    options.numbers["bonding"] = 5;
+    CHECK(Fails(index, "item", 16958, options, "bonding"));
 }

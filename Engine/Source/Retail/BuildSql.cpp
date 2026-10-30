@@ -112,7 +112,7 @@ static void ClearBaseExtras(std::map<std::string, std::string>& set) {
              "duration", "HolidayId", "minMoneyLoot", "maxMoneyLoot" }) {
         set[column] = "0";
     }
-    set["AllowableClass"] = set["AllowableRace"] = "-1";
+    set["AllowableRace"] = "-1";
     set["description"] = set["ScriptName"] = "''";
     for (int slot = 1; slot <= 5; slot++) {
         std::string n = std::to_string(slot);
@@ -128,6 +128,8 @@ std::string BuildItemSql(const ItemSql& item, std::string& error) {
         { "StatsCount", Number(static_cast<uint32_t>(item.stats.stats.size())) }, { "ScalingStatDistribution", "0" },
         { "ScalingStatValue", "0" }, { "socketBonus", "0" }, { "RequiredLevel", Number(item.requiredLevel) } };
     ClearBaseExtras(set);
+    set["bonding"] = Number(item.bonding);
+    set["AllowableClass"] = std::to_string(item.allowableClass);
     for (size_t slot = 0; slot < CLASSIC_STAT_SLOTS; slot++) {
         bool filled = slot < item.stats.stats.size();
         set["stat_type" + std::to_string(slot + 1)] = filled ? Number(item.stats.stats[slot].first) : "0";
@@ -147,7 +149,9 @@ std::string BuildItemSql(const ItemSql& item, std::string& error) {
         set["dmg_max1"] = Number(item.damageMax);
         set["dmg_type1"] = Number(item.damageType);
         set["dmg_min2"] = set["dmg_max2"] = set["dmg_type2"] = "0";
-        set["delay"] = Number(item.delay);
+        if (item.delay) {
+            set["delay"] = Number(item.delay);
+        }
     }
     std::string insert = InsertFromBase("item_template", ItemTemplateColumns(), item.base, set, error);
     return insert.empty() ? insert : CommentLine(item.comment) + insert;

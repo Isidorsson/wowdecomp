@@ -3,6 +3,7 @@
 #include <map>
 #include "Engine/Source/Retail/BrowserMarshal.h"
 #include "Engine/Source/Retail/BuildSql.h"
+#include "Engine/Source/Retail/ItemChoices.h"
 
 // RetailBuildSql(kind, id, options): the SQL builders (BuildSql.h) fed from the index. Items take their stats from
 // ItemSparse at the chosen item level (StatBudget.h) mapped to 3.3.5 (ClassicStats.h); a set writes one item per piece;
@@ -12,6 +13,7 @@ namespace Retail {
 
 constexpr double DEFAULT_ITEM_LEVEL = 200;
 constexpr uint32_t MAX_CLASSIC_QUALITY = 7;   // Heirloom.
+constexpr uint32_t ITEM_CLASS_WEAPON = 2;
 constexpr uint32_t INVENTORY_CHEST = 5;
 constexpr uint32_t INVENTORY_ROBE = 20;
 constexpr size_t CREATURE_MODELS = 4;
@@ -91,26 +93,37 @@ void AddCombatLines(Build& build, const std::string& piece, const std::vector<Co
         value.Set("classic", BrowserValue::String(line.classic));
         value.Set("value", BrowserValue::Number(line.value));
         value.Set("applied", BrowserValue::Number(applied ? 1 : 0));
-        value.Set("note", BrowserValue::String(applied ? line.note : "not applied: the base's stays (Retail armour/damage is off)"));
+        value.Set("note", BrowserValue::String(applied ? line.note : "not applied: the base's stays (Combat is base)"));
     }
 }
 
-// Retail armour and weapon damage at the item level (ItemArmour.h), set on the row unless retailArmour is 0.
-std::vector<CombatLine> AddCombat(Build& build, const BrowseItem& item, ItemSql& row, bool apply) {
+// The quality the retail stat and armour budgets are read at: the chosen one, else the retail item's.
+uint32_t BudgetQuality(const BrowseItem& item, const ItemChoices& choices) {
+    return choices.quality >= 0 ? static_cast<uint32_t>(choices.quality) : item.quality;
+}
+
+// Retail armour and weapon damage at the item level (ItemArmour.h) for the row's shape, set on the row when apply.
+// An item that is no weapon in retail has no speed to spread damage over: a row shaped into a weapon keeps the base's.
+std::vector<CombatLine> AddCombat(Build& build, const BrowseItem& item, const ItemChoices& choices, ItemSql& row, bool apply) {
     const ArmourTables& tables = build.index.Budget().armour;
     SparseItem sparse;
     if (!build.index.SparseOf(item, sparse) || !tables.Ready()) {
         build.Note("no retail armour and damage tables: armor, damage and delay stay the base's");
         return {};
     }
-    sparse.quality = item.quality;
-    ItemClass kind{ item.classId, item.subclassId };
+    sparse.quality = BudgetQuality(item, choices);
+    sparse.inventoryType = row.inventoryType;
+    ItemClass kind{ row.classId, row.subclass };
     std::string level = "retail at item level " + std::to_string(build.itemLevel);
     std::vector<CombatLine> lines;
     uint32_t armour = ComputeRetailArmour(tables, sparse, kind, build.itemLevel);
     if (armour) {
         row.armor = apply ? static_cast<int32_t>(armour) : -1;
         lines.push_back({ "Armour", static_cast<double>(armour), "armor", level });
+    }
+    if (row.classId == ITEM_CLASS_WEAPON && !sparse.delay) {
+        build.Note(std::string(item.name) + ": no retail weapon speed (it is no weapon in retail), so damage and delay stay the base's");
+        return lines;
     }
     RetailDamage damage = ComputeRetailDamage(tables, sparse, kind, build.itemLevel);
     if (damage.max) {
@@ -158,7 +171,7 @@ bool HasAllocations(const RetailIndex& index, uint32_t itemId) {
     return item && index.SparseOf(*item, sparse) && HasAllocations(sparse);
 }
 
-ClassicStats StatsOf(Build& build, const BrowseItem& item) {
+ClassicStats StatsOf(Build& build, const BrowseItem& item, const ItemChoices& choices) {
     SparseItem sparse;
     if (!build.index.SparseOf(item, sparse)) {
         build.Note(std::string(item.name) + ": no ItemSparse row, so no stats");
@@ -172,7 +185,7 @@ ClassicStats StatsOf(Build& build, const BrowseItem& item) {
     request.itemLevel = build.itemLevel;
     request.subclass = item.subclassId;
     request.retailStamina = NumberOption(build.options, "retailStamina", 0) != 0;
-    sparse.quality = item.quality;
+    sparse.quality = BudgetQuality(item, choices);
     std::vector<RetailStat> stats = ComputeRetailStats(sparse, build.index.Budget(), request);
     if (stats.empty() && build.index.Budget().randProp.find(build.itemLevel) == build.index.Budget().randProp.end()) {
         build.Note("no retail stat budget at item level " + std::to_string(build.itemLevel) + " (RandPropPoints has 1 to " +
@@ -216,39 +229,81 @@ void AddSockets(Build& build, const BrowseItem& item, ItemSql& row) {
     }
 }
 
-// One item row: the base is the option for a lone item, else the stock item suggested for its slot.
-bool AddItem(Build& build, const BrowseItem& item, uint32_t displayId, bool lone, std::string& error) {
-    ItemSql row;
+// The row's class, subclass and slot: the retail item's in 3.3.5 terms, or the shape the page chose.
+void ShapeRow(Build& build, const BrowseItem& item, const ItemChoices& choices, ItemSql& row) {
     row.classId = item.classId;
     row.subclass = item.subclassId;
+    row.inventoryType = item.inventoryType;
     std::string classNote;
     ClassicItemClass(row.classId, row.subclass, classNote);
-    if (!classNote.empty()) {
+    if (!classNote.empty() && choices.classId < 0) {
         build.Note(std::string(item.name) + ": " + classNote);
     }
+    row.classId = choices.classId >= 0 ? static_cast<uint32_t>(choices.classId) : row.classId;
+    row.subclass = choices.subclass >= 0 ? static_cast<uint32_t>(choices.subclass) : row.subclass;
+    row.inventoryType = choices.inventoryType >= 0 ? static_cast<uint32_t>(choices.inventoryType) : row.inventoryType;
+    if (choices.shapeIgnored) {
+        build.Note("class, type and slot apply to a lone item: each item of a set keeps its own");
+    }
+}
+
+// The base is the option for a lone item, else the stock item suggested for the row's shape; 0 with error.
+uint32_t BaseOf(Build& build, const BrowseItem& item, const ItemSql& row, bool lone, bool shaped, std::string& error) {
     uint32_t chosen = lone ? Unsigned(NumberOption(build.options, "baseEntry", 0)) : 0;
     std::string baseNote;
-    row.base = chosen ? chosen : SuggestedBaseItem(row.classId, row.subclass, item.inventoryType, &baseNote);
-    if (!baseNote.empty()) {
+    uint32_t base = chosen ? chosen : SuggestedBaseItem(row.classId, row.subclass, row.inventoryType, &baseNote);
+    // A fallback (noted) suits a retail-only shape, but a chosen shape no stock item has is not a 3.3.5 item.
+    if (shaped && !baseNote.empty()) {
+        base = 0;
+    } else if (!baseNote.empty()) {
         build.Note(std::string(item.name) + ": " + baseNote);
     }
-    if (!row.base) {
+    if (!base) {
         error = "no stock 3.3.5 item of class " + std::to_string(row.classId) + ", subclass " + std::to_string(row.subclass) + ", slot " +
-            std::to_string(item.inventoryType) + " to copy for " + std::string(item.name) + ": enter a base entry";
+            std::to_string(row.inventoryType) + " to copy for " + std::string(item.name) + ": enter a base entry";
+    }
+    return base;
+}
+
+// Armour and damage as the Combat choice asks: retail, the base's (shown beside, not applied) or zero.
+std::vector<CombatLine> CombatOf(Build& build, const BrowseItem& item, const ItemChoices& choices, ItemSql& row) {
+    if (choices.combat != ItemCombat::Zero) {
+        return AddCombat(build, item, choices, row, choices.combat == ItemCombat::Retail);
+    }
+    row.armor = 0;
+    row.weapon = row.classId == ITEM_CLASS_WEAPON;
+    build.Note("armour" + std::string(row.weapon ? " and damage are" : " is") + " 0 (Combat is zero): set them in the item editor");
+    return {};
+}
+
+// One item row, copied from its base with the page's choices.
+bool AddItem(Build& build, const BrowseItem& item, uint32_t displayId, bool lone, std::string& error) {
+    ItemChoices choices;
+    if (!ItemChoicesOf(build.options, lone, choices, error)) {
+        return false;
+    }
+    ItemSql row;
+    ShapeRow(build, item, choices, row);
+    bool shaped = choices.classId >= 0 || choices.subclass >= 0 || choices.inventoryType >= 0;
+    row.base = BaseOf(build, item, row, lone, shaped, error);
+    if (!row.base) {
         return false;
     }
     const std::string* name = lone ? TextOption(build.options, "name") : nullptr;
     row.entry = build.nextEntry++;
     row.name = name && !name->empty() ? *name : std::string(item.name);
     row.displayId = displayId;
-    row.quality = item.quality > MAX_CLASSIC_QUALITY ? MAX_CLASSIC_QUALITY : item.quality;
-    row.inventoryType = item.inventoryType;
+    uint32_t quality = BudgetQuality(item, choices);
+    row.quality = quality > MAX_CLASSIC_QUALITY ? MAX_CLASSIC_QUALITY : quality;
     row.itemLevel = build.itemLevel;
     row.requiredLevel = Unsigned(NumberOption(build.options, "requiredLevel", 0));
-    row.stats = StatsOf(build, item);
-    AddSockets(build, item, row);
-    bool retailCombat = NumberOption(build.options, "retailArmour", 1) != 0;
-    std::vector<CombatLine> combat = AddCombat(build, item, row, retailCombat);
+    row.bonding = choices.bonding;
+    row.allowableClass = choices.allowableClass;
+    if (choices.retailStats) {
+        row.stats = StatsOf(build, item, choices);
+        AddSockets(build, item, row);
+    }
+    std::vector<CombatLine> combat = CombatOf(build, item, choices, row);
     NoteScaling(build, item);
     row.comment = "retail item " + std::to_string(item.id) + " " + std::string(item.name) + " at item level " + std::to_string(build.itemLevel) +
         ", copied from item " + std::to_string(row.base);
@@ -260,7 +315,7 @@ bool AddItem(Build& build, const BrowseItem& item, uint32_t displayId, bool lone
     build.base = row.base;
     build.pieces++;
     AddLines(build, std::string(item.name), row.stats);
-    AddCombatLines(build, std::string(item.name), combat, retailCombat);
+    AddCombatLines(build, std::string(item.name), combat, choices.combat == ItemCombat::Retail);
     return true;
 }
 
@@ -450,8 +505,9 @@ bool BuildEntry(Build& build, BrowseKind kind, uint32_t id, std::string& error) 
         if (!item || !AddItem(build, *item, DisplayOf(build, *item), true, error)) {
             return false;
         }
-        bool retailCombat = NumberOption(build.options, "retailArmour", 1) != 0;
-        build.Note(std::string(retailCombat ? "" : "damage, speed, armour, ") + "durability, material, sheath and price come from the base item " +
+        auto combat = build.options.texts.find("combat");
+        bool baseCombat = combat != build.options.texts.end() && combat->second == "base";
+        build.Note(std::string(baseCombat ? "damage, speed, armour, " : "") + "durability, material, sheath and price come from the base item " +
             std::to_string(build.base) + "; its requirements, flags, binding, spells and set are cleared");
         return true;
     }

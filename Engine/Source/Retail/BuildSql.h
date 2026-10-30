@@ -43,6 +43,8 @@ struct ItemSql {
     uint32_t subclass = 0;
     uint32_t itemLevel = 0;
     uint32_t requiredLevel = 0;   // 0: any level; the base's requirements are never kept.
+    uint32_t bonding = 0;         // 0: none, 1 on pickup, 2 on equip, 3 on use, 4 quest item.
+    int32_t allowableClass = -1;  // A class mask; -1: every class.
     ClassicStats stats;
     std::array<uint32_t, 3> socketColors = {};
     int32_t armor = -1;           // -1 keeps the base's.
@@ -50,7 +52,7 @@ struct ItemSql {
     uint32_t damageMin = 0;
     uint32_t damageMax = 0;
     uint32_t damageType = 0;      // School: 0 physical, 1 holy, 2 fire, 3 nature, 4 frost, 5 shadow, 6 arcane.
-    uint32_t delay = 0;           // ms.
+    uint32_t delay = 0;           // ms; 0 keeps the base's.
     std::string comment;          // One line, written as an SQL comment above the statement.
 };
 
