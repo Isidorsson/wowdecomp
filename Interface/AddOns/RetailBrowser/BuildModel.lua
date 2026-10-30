@@ -169,14 +169,33 @@ function RB.DisplayModeHint(mode)
     return MODE_HINTS[mode]
 end
 
--- The item options matter when the build has an item or a set.
-function RB.ItemOptionsOpen(entries)
+-- What a build holds, so the page shows only the wells and rows it uses: { items, sets, creatures } (true or nil).
+function RB.BuildKinds(entries)
+    local kinds = {}
     for _, d in ipairs(entries) do
-        if d.kind == "item" or d.kind == "set" then
-            return true
+        if RB.BUILD_TABLES[d.kind] == "creature" then
+            kinds.creatures = true
+        else
+            kinds.items = true
+            kinds.sets = kinds.sets or d.kind == "set" or nil
         end
     end
-    return false
+    return kinds
+end
+
+-- One side of the Entries strip: a typed entry, else the number the box's grey hint carries after its first word
+-- ("free 100200 (server)" reads "100200 free"), else the hint as it is.
+local function EntryText(text, hint)
+    if text ~= "" then
+        return text .. " typed"
+    end
+    local word, number = hint:match("^(%a+) (%d+)")
+    return number and (number .. " " .. word) or hint
+end
+
+-- The Entries strip: "100200 free · base 20591 suggested".
+function RB.EntriesSummary(startText, startHint, baseText, baseHint)
+    return EntryText(startText, startHint) .. " · base " .. EntryText(baseText, baseHint)
 end
 
 -- The tables a build writes, in the order its queue names them; rows that were not built name none.

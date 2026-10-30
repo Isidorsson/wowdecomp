@@ -13,6 +13,8 @@ local CONFIRM_HEIGHT = 32
 local HINT_HEIGHT = 24
 local QUEUE_WIDTH = 300
 local OPTIONS_WIDTH = 380
+local OPTIONS_SCROLLBAR_SPACE = 22
+local OPTIONS_BOTTOM_SPACE = 12
 local SCOPE_WIDTH = 108
 local SCOPES = { "focused", "checked", "page" }
 
@@ -134,8 +136,35 @@ local function Column(width)
     column:SetPoint("BOTTOM", 0, RB.EDGE_INSET)
     return column
 end
-RB.buildQueueCol, RB.buildOptionsCol, RB.buildOutputCol = Column(QUEUE_WIDTH), Column(OPTIONS_WIDTH), Column()
+local optionsCol
+RB.buildQueueCol, optionsCol, RB.buildOutputCol = Column(QUEUE_WIDTH), Column(OPTIONS_WIDTH), Column()
 local queueLine, optionsLine = Line(page, true), Line(page, true)
+
+-- The options scroll: the wells (BuildOptions.lua, BuildItemOptions.lua) are taller than a short window leaves, so they
+-- sit in RB.buildOptionsCol, its scroll child, as wide as the view; RB.FitBuildOptions sizes it to the last well.
+local optionsScroll = CreateFrame("ScrollFrame", "RetailBrowserBuildOptionsScroll", optionsCol, "UIPanelScrollFrameTemplate")
+optionsScroll:SetPoint("TOPLEFT")
+optionsScroll:SetPoint("BOTTOMRIGHT", -OPTIONS_SCROLLBAR_SPACE, 0)
+local optionsBar = RetailBrowserBuildOptionsScrollScrollBar
+RB.buildOptionsCol = CreateFrame("Frame", nil, optionsScroll)
+RB.buildOptionsCol:SetSize(OPTIONS_WIDTH - OPTIONS_SCROLLBAR_SPACE, 1)
+optionsScroll:SetScrollChild(RB.buildOptionsCol)
+optionsScroll:SetScript("OnSizeChanged", function(_, width)
+    RB.buildOptionsCol:SetWidth(width)
+end)
+optionsScroll:HookScript("OnScrollRangeChanged", function(_, _, yRange)
+    RB.Shown(optionsBar, (yRange or 0) > 0.5)
+end)
+
+function RB.FitBuildOptions(lastWell)
+    local top, bottom = RB.buildOptionsCol:GetTop(), lastWell:GetBottom()
+    if top and bottom then
+        RB.buildOptionsCol:SetHeight(top - bottom + OPTIONS_BOTTOM_SPACE)
+    end
+    -- A new child height does not reach the scroll range by itself on this client.
+    optionsScroll:UpdateScrollChildRect()
+    RB.Shown(optionsBar, optionsScroll:GetVerticalScrollRange() > 0.5)
+end
 
 function LayOutColumns()
     local above = hint:IsShown() and hint or header
@@ -143,10 +172,10 @@ function LayOutColumns()
     confirm:SetPoint("TOPRIGHT", above, "BOTTOMRIGHT", 0, 0)
     local top = RB.EDGE_INSET + HEADER_HEIGHT + (confirm:IsShown() and CONFIRM_HEIGHT or 0) + (hint:IsShown() and HINT_HEIGHT or 0)
     RB.buildQueueCol:SetPoint("TOPLEFT", RB.EDGE_INSET, -top)
-    RB.buildOptionsCol:SetPoint("TOPLEFT", RB.buildQueueCol, "TOPRIGHT", 1, 0)
-    RB.buildOutputCol:SetPoint("TOPLEFT", RB.buildOptionsCol, "TOPRIGHT", 1, 0)
+    optionsCol:SetPoint("TOPLEFT", RB.buildQueueCol, "TOPRIGHT", 1, 0)
+    RB.buildOutputCol:SetPoint("TOPLEFT", optionsCol, "TOPRIGHT", 1, 0)
     RB.buildOutputCol:SetPoint("RIGHT", -RB.EDGE_INSET, 0)
-    for _, pair in ipairs({ { queueLine, RB.buildQueueCol }, { optionsLine, RB.buildOptionsCol } }) do
+    for _, pair in ipairs({ { queueLine, RB.buildQueueCol }, { optionsLine, optionsCol } }) do
         pair[1]:SetPoint("TOPLEFT", pair[2], "TOPRIGHT", 0, 0)
         pair[1]:SetPoint("BOTTOMLEFT", pair[2], "BOTTOMRIGHT", 0, 0)
     end

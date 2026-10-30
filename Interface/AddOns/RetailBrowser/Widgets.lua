@@ -245,8 +245,9 @@ local function AddChoice(menu, choice, level)
     UIDropDownMenu_AddButton(info, level)
 end
 
--- Up to DROPDOWN_GROUP choices are listed; more are grouped in submenus named by their first and last choice. Any
--- (nil) comes first. A choice may name its own filter key as its third value.
+-- Up to DROPDOWN_GROUP choices are listed; more are grouped in submenus named by their first and last choice. The nil
+-- choice (named anyText, else Any; none when anyText is false) comes first. A choice may name its own filter key as its
+-- third value.
 local function InitializeMenu(menu, level)
     level = level or 1
     local choices = menu.choices or {}
@@ -257,7 +258,9 @@ local function InitializeMenu(menu, level)
         end
         return
     end
-    AddChoice(menu, { nil, "Any" }, level)
+    if menu.anyText ~= false then
+        AddChoice(menu, { nil, menu.anyText or "Any" }, level)
+    end
     if #choices <= DROPDOWN_GROUP then
         for _, choice in ipairs(choices) do
             AddChoice(menu, choice, level)
@@ -281,8 +284,9 @@ local choiceMenu = CreateFrame("Frame", "RetailBrowserChoiceMenu", UIParent, "UI
 choiceMenu.displayMode = "MENU"
 UIDropDownMenu_Initialize(choiceMenu, InitializeMenu, "MENU")
 
-function RB.ShowChoiceMenu(anchor, choices, value, valueKey, onPick)
+function RB.ShowChoiceMenu(anchor, choices, value, valueKey, onPick, anyText)
     choiceMenu.choices, choiceMenu.value, choiceMenu.valueKey, choiceMenu.onPick = choices, value, valueKey, onPick
+    choiceMenu.anyText = anyText
     ToggleDropDownMenu(1, nil, choiceMenu, anchor, 0, 0)
 end
 

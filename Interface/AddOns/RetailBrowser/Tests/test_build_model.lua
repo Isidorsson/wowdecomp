@@ -149,12 +149,6 @@ h.describe("Build page labels", function()
         h.assertTrue(RB.DisplayModeHint(2):find("four") ~= nil and RB.DisplayModeHint(2):find("left out") ~= nil)
     end)
 
-    h.it("item options open only for item and set builds", function()
-        h.assertTrue(not RB.ItemOptionsOpen({ F.Creature(1), F.Mount() }))
-        h.assertTrue(RB.ItemOptionsOpen({ F.Creature(1), F.Item() }))
-        h.assertTrue(RB.ItemOptionsOpen({ F.Set() }))
-    end)
-
     h.it("the apply confirm names the rows, tables and range", function()
         h.assertEq(RB.ApplyConfirmText({ "creature_template" }, 9000000, 9000003),
             "Write 3 creature_template rows (9000000–9000002) to the world DB? Rows with these entries are replaced. Written one row at a time, top to bottom.")

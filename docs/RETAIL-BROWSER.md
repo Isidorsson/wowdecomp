@@ -142,8 +142,12 @@ SELECT 9000000, 4, 4, `SoundOverrideSubclass`, 'Breastplate of Voidwrath', 73743
 FROM `item_template` WHERE `entry` = 39239;
 ```
 
-- **Item level** (empty: each item's own retail level, shown in grey; sets and creatures 200; 0 is allowed): the level
-  the retail stats are computed at, and the item's `ItemLevel`.
+The options column shows only what the build uses, and scrolls when a short window cuts it off. **Entries** is one
+line ("100200 free · base 20591 suggested") until **Edit** opens the start and base fields. **Identity** is the name;
+creature builds add Subname and Scale and the **Displays** well, and item and set builds the **Item options** well.
+
+- **Item level** (empty: the preset's, shown in grey: 1, or each item's own retail level with Retail copy; 0 is
+  allowed): the item's `ItemLevel`, and the level retail stats are computed at.
 - **Start entry**: the first new entry; a set's pieces take the next ones. Empty, the tab builds once to learn how
   many entries the scope takes, asks the server (lua_scripts `CloticScripts/RetailBrowser/RetailBrowser_FreeEntry.lua`,
   an addon whisper with prefix `RBFE`, GM accounts only) for the first run of that many free entries at 100000 or above,
@@ -158,14 +162,29 @@ FROM `item_template` WHERE `entry` = 39239;
 - **Required level** (blank keeps the base's), **Name** (blank: the retail name), **Subname** (blank: the retail
   title) and **Scale** (creatures, blank keeps the base's). An empty override field shows the retail value it stands
   for in grey; what you type replaces it in the SQL, and an empty field uses the retail value.
-- **Hybrid primary**: what "Strength or Intellect" and the other hybrid stats become (Any: the first named).
-- **Retail stamina multiplier** (off): retail multiplies stamina by StaminaMultByILvl (x9.49 at 200, so a plate chest
-  gets 824 stamina instead of 135); leave it off for 3.3.5-sized stamina, turn it on for retail's exact values.
-- **Retail armour/damage** (on): writes retail armour (`armor`), or a weapon's damage, school and speed (`dmg_min1`,
-  `dmg_max1`, `dmg_type1`, `delay`; the second damage cleared). Off keeps the base's. Retail values are retail-sized: at
-  item level 200 a plate chest has 181 armour (stock 39239: 2241), a shield 529 (40266: 7722) and a two-hand axe
-  95 - 198 at 3.6 s (37852: 507 - 761 at 3.4 s), so the mapping shows the base's beside each (read from its tooltip;
-  "not known yet" until the client has the item, then Build again).
+- **Hybrid primary** (Stats Retail only): what "Strength or Intellect" and the other hybrid stats become (Any: the
+  first named).
+- **Retail stamina multiplier** (Stats Retail only, off): retail multiplies stamina by StaminaMultByILvl (x9.49 at 200,
+  so a plate chest gets 824 stamina instead of 135); leave it off for 3.3.5-sized stamina, on for retail's exact values.
+- **Item options** (item and set builds):
+  - **Presets**: Blank white (the default: Common, item level 1, no stats, armour and damage 0), Retail copy (retail
+    quality, item level, stats, armour and damage), Transmog only (Poor, otherwise as Blank white) and Starter gear
+    (Uncommon, item level 10, retail stats, required level 1). A preset sets quality, binding, item level, stats and
+    armour/damage, and clears a typed item level; the class, type, slot and classes stay as picked.
+  - **Class, Type, Slot**: the 3.3.5 shape (Weapon / Axe (two-hand) / Two-Hand, Armour / Plate / Chest...). Each list
+    only offers what a stock item exists for (`ItemShapes.lua`, the same shapes as `BASE_ITEMS`), and the base follows
+    the shape. Sent only when all three are picked and the build is of one item: a set's pieces keep their own slots.
+    A shape no stock item has fails with "enter a base entry"; a typed base entry builds it as asked.
+  - **Classes**: tick the classes that may use it (`AllowableClass`); none ticked is every class (-1).
+  - **Quality** (Retail's: the retail one, heirloom at most; retail stats are budgeted at it) and **Binding** (`bonding`).
+  - **Stats**: Retail, or None (no stats, resistances or sockets; Hybrid primary and Retail stamina grey out).
+  - **Armour/damage**: Retail writes retail armour (`armor`), or a weapon's damage, school and speed (`dmg_min1`,
+    `dmg_max1`, `dmg_type1`, `delay`; the second damage cleared). Base row keeps the base's. Zero writes armour 0 and,
+    for a weapon, damage 0 (the base's speed stays). Retail values are retail-sized: at item level 200 a plate chest
+    has 181 armour (stock 39239: 2241), a shield 529 (40266: 7722) and a two-hand axe 95 - 198 at 3.6 s (37852: 507 -
+    761 at 3.4 s), so the mapping shows the base's beside each (read from its tooltip; "not known yet" until the client
+    has the item, then Build again). An item that is no weapon in retail but shaped into one has no retail speed, so
+    its damage stays the base's.
 - **Every set variant**: a row per set piece instead of one per slot (a slot prefers the piece with stat allocations,
   since sets also list stat-less transmog copies).
 - **Other displays as modelid2-4**: a creature's other displays after the picked one (else 0).
@@ -181,14 +200,15 @@ and Export take the box, edits included.
 The tab rebuilds 0.3 seconds after the last change (an option, a field, a new focused row or picked display), so
 stepping through results builds once; Build now builds at once. Option names (`itemLevel`, `startEntry`, `baseEntry`,
 `requiredLevel`, `scale`, `combo`, `retailStamina`, `allVariants`, `otherDisplays`, `display`, `appearance`, `name`,
-`subname`) are RetailBuildSql's.
+`subname`, and the item shape's `quality`, `classId`, `subclass`, `inventoryType`, `bonding`, `allowableClass`, `stats`,
+`combat`; `ItemChoices.h`) are RetailBuildSql's.
 
 What an item row overrides: `entry`, `class`, `subclass`, `name`, `displayid` (the served retail ItemDisplayInfo of
 the first appearance), `Quality` (heirloom at most), `InventoryType`, `ItemLevel`, `RequiredLevel` when set,
 `StatsCount`, `stat_type1..10` / `stat_value1..10`, `ScalingStatDistribution` / `ScalingStatValue` (0), the six
-resistance columns, `socketColor_1..3` and `socketBonus` (0), and with Retail armour/damage `armor`, or `dmg_min1`,
-`dmg_max1`, `dmg_type1`, `dmg_min2` / `dmg_max2` / `dmg_type2` (0) and `delay`. Bonding, flags, spells, block and price
-stay the base's. A creature row overrides `entry`, `difficulty_entry_1..3` (0), `modelid1..4`, `name`, `subname` and
+resistance columns, `socketColor_1..3` and `socketBonus` (0), `bonding` and `AllowableClass` (the Item shape's), and
+unless Armour/damage is Base row `armor`, or `dmg_min1`, `dmg_max1`, `dmg_type1`, `dmg_min2` / `dmg_max2` / `dmg_type2`
+(0) and `delay`. Flags, spells, block and price stay the base's. A creature row overrides `entry`, `difficulty_entry_1..3` (0), `modelid1..4`, `name`, `subname` and
 `scale` when set; level, faction, flags, AI and loot stay the base's. `creature_model_info` already has rows for the
 retail displays. Sets write item rows only: no `ItemSet.dbc` row or set bonus yet.
 

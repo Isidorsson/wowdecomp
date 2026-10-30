@@ -7,7 +7,6 @@
 local RB = RetailBrowser
 local T = RB.THEME
 
-local DEFAULT_ITEM_LEVEL = 200
 local DEFAULT_START_ENTRY = 9000000
 local MAPPING_BYTES = 4096
 -- A build pauses after this many entries until the next frame, so hundreds of rows never freeze the client.
@@ -234,13 +233,16 @@ end
 -- BUILD_STEP entries). A new SQL ends any finished or failed apply job: its rows are not these.
 local function RunBuild()
     local entries, asked = ScopeEntries()
-    RB.SetItemOptionsOpen(RB.ItemOptionsOpen(entries))
+    RB.buildLone = #entries == 1 and entries[1].kind == "item"
+    RB.buildLoneItem = RB.buildLone and entries[1] or nil
+    RB.RefreshItemShape()
+    RB.ShowBuildKinds(RB.BuildKinds(entries))
     if #entries == 0 then
         Fail(asked == 0 and "Nothing to build: focus a row or check some." or "SQL is built for items, sets, creatures, models and mounts.")
         return
     end
     local result, err = BuildAtFree(entries)
-    RB.BuildRetailHints(entries, result, DEFAULT_ITEM_LEVEL)
+    RB.BuildRetailHints(entries, result)
     if not result then
         Fail(err)
         return

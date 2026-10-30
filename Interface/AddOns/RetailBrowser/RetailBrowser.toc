@@ -13,6 +13,7 @@ Tips.lua
 Commands.lua
 Overview.lua
 BuildModel.lua
+ItemShapes.lua
 Widgets.lua
 Columns.lua
 Window.lua
@@ -30,6 +31,7 @@ Actions.lua
 FreeEntry.lua
 BuildPage.lua
 BuildOptions.lua
+BuildItemOptions.lua
 BuildQueue.lua
 BuildOutput.lua
 Build.lua
