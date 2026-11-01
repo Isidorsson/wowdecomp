@@ -18,6 +18,7 @@
 #include "Engine/Source/BlizzardCore/Source/System/Thread/Thread.h"
 #include "Engine/Source/BlizzardCore/Source/Packages/Util/Hash.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WarcraftXL/Seams.h"
 #include "Engine/Source/Storm/Source/MD5.h"
 
 #if defined(WOWDECOMP_RETAIL_ASSETS)
@@ -203,6 +204,7 @@ void SFile::Destroy() {
 // VERIFY: bd1bd823 auto
 // OFFSET: 0x00421720
 int32_t STORMAPI SFile::CloseArchive(SArchive* archive) {
+    wxl::seam::Storage::CloseArchive::Before(archive);
     int32_t result = Blizzard::Mopaq::SFileCloseArchive(archive->m_archive);
     delete archive;
     return result;
@@ -289,6 +291,7 @@ int32_t STORMAPI SFile::OpenArchive(const char* path, int32_t priority, uint32_t
 
         if (result) {
             fprintf(stderr, "archive %s opened\n", path);
+            wxl::seam::Storage::OpenArchive::After(result, path, priority, flags, reinterpret_cast<void**>(archive));
             return result;
         }
     }
@@ -297,6 +300,7 @@ int32_t STORMAPI SFile::OpenArchive(const char* path, int32_t priority, uint32_t
     *archive = nullptr;
     SErrSetLastError(Blizzard::Mopaq::SFileGetLastError());
 
+    wxl::seam::Storage::OpenArchive::After(result, path, priority, flags, reinterpret_cast<void**>(archive));
     return result;
 }
 
@@ -1034,6 +1038,13 @@ void System_SFile2::BuildFileSystemHash() {
 // VERIFY: f3281a6b manual
 // OFFSET: 0x00424780
 bool System_SFile2::FindFile(const char* name, char* path, uint32_t size, uint32_t flags, SFILE_TYPE* type, System_SFile::ARCHIVEREC** archive) {
+    int32_t gated = 0;
+    uint32_t* wxlType = reinterpret_cast<uint32_t*>(type);
+    void** wxlArchive = reinterpret_cast<void**>(archive);
+    if (wxl::seam::Storage::FindFile::Gate(&gated, &name, &path, &size, &flags, &wxlType, &wxlArchive)) {
+        return gated != 0;
+    }
+
 #if defined(WOWDECOMP_RETAIL_ASSETS)
     // OpenEx opens these itself; this answers existence checks.
     if (RetailSource().Handles(name)) {
@@ -1058,7 +1069,9 @@ bool System_SFile2::FindFile(const char* name, char* path, uint32_t size, uint32
     }
 
     if (s_useOldFindFile || (name[0] == '\\' && name[1] == '\\') || name[1] == ':') {
-        return OldFindFile(name, path, size, flags, type);
+        const bool old = OldFindFile(name, path, size, flags, type);
+        wxl::seam::Storage::FindFileResult::After(old ? 1 : 0, name, path, size, flags, wxlType, wxlArchive);
+        return old;
     }
 
     if (flags & 3) {
@@ -1099,6 +1112,7 @@ bool System_SFile2::FindFile(const char* name, char* path, uint32_t size, uint32
         Blizzard::Lock::MutexLeave(s_fileHashLock.m_mutex);
 
         if (found) {
+            wxl::seam::Storage::FindFileResult::After(1, name, path, size, flags, wxlType, wxlArchive);
             return true;
         }
     }
@@ -1117,9 +1131,11 @@ bool System_SFile2::FindFile(const char* name, char* path, uint32_t size, uint32
         Blizzard::String::Copy(path, name, size);
         *type = SFILE_OLD_SFILE;
 
+        wxl::seam::Storage::FindFileResult::After(1, name, path, size, flags, wxlType, wxlArchive);
         return true;
     }
 
+    wxl::seam::Storage::FindFileResult::After(0, name, path, size, flags, wxlType, wxlArchive);
     return false;
 }
 
@@ -1135,6 +1151,13 @@ int32_t STORMAPI SFile::FileExistsEx(const char* name, uint32_t flags) {
 // VERIFY: 8c71c618 manual
 // OFFSET: 0x00424B50
 int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t flags, SFileImpl** result) {
+    int32_t gated = 0;
+    void* wxlArchive = archive;
+    void** wxlResult = reinterpret_cast<void**>(result);
+    if (wxl::seam::Storage::OpenFile::Gate(&gated, &wxlArchive, &name, &flags, &wxlResult)) {
+        return gated;
+    }
+
     Blizzard::File::SetLastErrorStack(nullptr);
 
 #if defined(WOWDECOMP_RETAIL_ASSETS)
@@ -1151,6 +1174,9 @@ int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t fla
         Blizzard::Lock::MutexLeave(System_SFile2::s_soundCacheLock);
 
         if (opened) {
+            if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+                wxl::seam::Storage::OpenEx::After(1, archive, name, flags, wxlResult);
+            }
             return 1;
         }
 
@@ -1171,6 +1197,9 @@ int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t fla
     if (!archive) {
         if (!System_SFile2::FindFile(name, path, sizeof(path), flags, &type, &handle)) {
             SErrSetLastError(2);
+            if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+                wxl::seam::Storage::OpenEx::After(0, archive, name, flags, wxlResult);
+            }
             return 0;
         }
     } else if (archive->m_type == SARCHIVE_MPQ) {
@@ -1180,6 +1209,9 @@ int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t fla
         handle = archive->m_archive;
         type = SFILE_ZIP_FILE;
     } else {
+        if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+            wxl::seam::Storage::OpenEx::After(0, archive, name, flags, wxlResult);
+        }
         return 0;
     }
 
@@ -1214,11 +1246,17 @@ int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t fla
         }
 
         default: {
+            if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+                wxl::seam::Storage::OpenEx::After(0, archive, name, flags, wxlResult);
+            }
             return 0;
         }
     }
 
     if (!(flags & 0x20000)) {
+        if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+            wxl::seam::Storage::OpenEx::After(opened, archive, name, flags, wxlResult);
+        }
         return opened;
     }
 
@@ -1232,6 +1270,9 @@ int32_t STORMAPI SFile::OpenEx(SArchive* archive, const char* name, uint32_t fla
     (*result)->m_type = SFILE_MEMORY;
     (*result)->m_position = 0;
 
+    if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+        wxl::seam::Storage::OpenEx::After(opened, archive, name, flags, wxlResult);
+    }
     return opened;
 
 fail:
@@ -1241,6 +1282,9 @@ fail:
 
     *result = nullptr;
 
+    if (wxl::seam::Listening(WXL_EV_FileOpened)) {
+        wxl::seam::Storage::OpenEx::After(0, archive, name, flags, wxlResult);
+    }
     return 0;
 }
 

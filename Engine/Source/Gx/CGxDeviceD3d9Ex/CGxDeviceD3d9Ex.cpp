@@ -1,3 +1,4 @@
+#include "WarcraftXL/Seams.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -43,10 +44,10 @@ const D3DDECLUSAGE CGxDeviceD3d9Ex::s_gxAttribToD3dAttribUsage[GxVAs_Last] = { D
 const uint32_t CGxDeviceD3d9Ex::s_gxAttribToD3dAttribUsageIndex[GxVAs_Last] = { 0, 0, 0, 0, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7 };
 
 // STATIC: 0x00A2FB68
-const D3DBLEND CGxDeviceD3d9Ex::s_srcBlend[12] = { D3DBLEND_ONE, D3DBLEND_ONE, D3DBLEND_SRCALPHA, D3DBLEND_SRCALPHA, D3DBLEND_DESTCOLOR, D3DBLEND_DESTCOLOR, D3DBLEND_DESTCOLOR, D3DBLEND_INVSRCALPHA, D3DBLEND_INVSRCALPHA, D3DBLEND_SRCALPHA, D3DBLEND_ONE, D3DBLEND_BLENDFACTOR };
+const D3DBLEND CGxDeviceD3d9Ex::s_srcBlend[GxBlends_Last] = { D3DBLEND_ONE, D3DBLEND_ONE, D3DBLEND_SRCALPHA, D3DBLEND_SRCALPHA, D3DBLEND_DESTCOLOR, D3DBLEND_DESTCOLOR, D3DBLEND_DESTCOLOR, D3DBLEND_INVSRCALPHA, D3DBLEND_INVSRCALPHA, D3DBLEND_SRCALPHA, D3DBLEND_ONE, D3DBLEND_BLENDFACTOR, D3DBLEND_ONE };
 
 // STATIC: 0x00A2FB98
-const D3DBLEND CGxDeviceD3d9Ex::s_dstBlend[12] = { D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_INVSRCALPHA, D3DBLEND_ONE, D3DBLEND_ZERO, D3DBLEND_SRCCOLOR, D3DBLEND_ONE, D3DBLEND_ONE, D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_ONE, D3DBLEND_INVBLENDFACTOR };
+const D3DBLEND CGxDeviceD3d9Ex::s_dstBlend[GxBlends_Last] = { D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_INVSRCALPHA, D3DBLEND_ONE, D3DBLEND_ZERO, D3DBLEND_SRCCOLOR, D3DBLEND_ONE, D3DBLEND_ONE, D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_ONE, D3DBLEND_INVBLENDFACTOR, D3DBLEND_INVSRCALPHA };
 
 // STATIC: 0x00A2FBC8
 const D3DTEXTUREADDRESS CGxDeviceD3d9Ex::s_wrapModes[2] = { D3DTADDRESS_CLAMP, D3DTADDRESS_WRAP };
@@ -801,9 +802,12 @@ void CGxDeviceD3d9Ex::XformSetView(const C44Matrix& matrix) {
 // VERIFY: ad3f6a3b auto
 // OFFSET: 0x006AA070
 void CGxDeviceD3d9Ex::IShaderCreatePixel(CGxShader* shader) {
+    wxl::seam::Gx::D3d9ExIShaderCreatePixel::Before(this, shader);
+
     shader->m_valid = 0;
 
     if (!this->m_context) {
+        wxl::seam::Gx::D3d9ExIShaderCreatePixel::After(this, shader);
         return;
     }
 
@@ -815,14 +819,19 @@ void CGxDeviceD3d9Ex::IShaderCreatePixel(CGxShader* shader) {
         shader->m_apiSpecific = pixelShader;
         shader->m_valid = 1;
     }
+
+    wxl::seam::Gx::D3d9ExIShaderCreatePixel::After(this, shader);
 }
 
 // VERIFY: d17e64b7 auto
 // OFFSET: 0x006AA0D0
 void CGxDeviceD3d9Ex::IShaderCreateVertex(CGxShader* shader) {
+    wxl::seam::Gx::D3d9ExIShaderCreateVertex::Before(this, shader);
+
     shader->m_valid = 0;
 
     if (!this->m_context) {
+        wxl::seam::Gx::D3d9ExIShaderCreateVertex::After(this, shader);
         return;
     }
 
@@ -834,6 +843,8 @@ void CGxDeviceD3d9Ex::IShaderCreateVertex(CGxShader* shader) {
         shader->m_apiSpecific = vertexShader;
         shader->m_valid = 1;
     }
+
+    wxl::seam::Gx::D3d9ExIShaderCreateVertex::After(this, shader);
 }
 
 // VERIFY: 984b0baf manual
@@ -2159,6 +2170,14 @@ void CGxDeviceD3d9Ex::IXformSetViewport() {
     }
 
     this->m_d3dDevice->SetViewport(&viewport);
+
+    // The viewport of the draws that follow, which ModelBatchDrawn hands a mod (Gx.h).
+    g_gxLastIndexedDraw.viewport[0] = viewport.X;
+    g_gxLastIndexedDraw.viewport[1] = viewport.Y;
+    g_gxLastIndexedDraw.viewport[2] = viewport.Width;
+    g_gxLastIndexedDraw.viewport[3] = viewport.Height;
+    g_gxLastIndexedDraw.viewportZ[0] = viewport.MinZ;
+    g_gxLastIndexedDraw.viewportZ[1] = viewport.MaxZ;
     this->m_viewportDirty = 0;
 }
 
@@ -3085,7 +3104,10 @@ void CGxDeviceD3d9Ex::ScenePresent() {
 // VERIFY: 8cf389a5 manual
 // OFFSET: 0x006A77C0
 void CGxDeviceD3d9Ex::Draw(CGxBatch* batch, int32_t count) {
+    wxl::seam::Gx::D3d9ExDraw::Before(this, batch, count);
+
     if (!this->m_context || this->m_intF5C) {
+        wxl::seam::Gx::D3d9ExDraw::After(this, batch, count);
         return;
     }
 
@@ -3100,10 +3122,21 @@ void CGxDeviceD3d9Ex::Draw(CGxBatch* batch, int32_t count) {
     if (count) {
         uint32_t primCount = this->PrimCalcCount(batch->m_primType, batch->m_count);
         this->m_d3dDevice->DrawIndexedPrimitive(s_primitiveConversion[batch->m_primType], baseVertexIndex, batch->m_minIndex, batch->m_maxIndex - batch->m_minIndex + 1, batch->m_start + (this->m_primIndexBuf->m_index >> 1), primCount);
+
+        // The numbers of this draw, which ModelBatchDrawn hands a mod (Gx.h).
+        g_gxLastIndexedDraw.primType = s_primitiveConversion[batch->m_primType];
+        g_gxLastIndexedDraw.baseVertex = static_cast<int32_t>(baseVertexIndex);
+        g_gxLastIndexedDraw.minIndex = batch->m_minIndex;
+        g_gxLastIndexedDraw.vertexCount = batch->m_maxIndex - batch->m_minIndex + 1;
+        g_gxLastIndexedDraw.startIndex = batch->m_start + (this->m_primIndexBuf->m_index >> 1);
+        g_gxLastIndexedDraw.primCount = primCount;
+        g_gxLastIndexedDraw.serial++;
     } else {
         uint32_t primCount = this->PrimCalcCount(batch->m_primType, batch->m_count);
         this->m_d3dDevice->DrawPrimitive(s_primitiveConversion[batch->m_primType], baseVertexIndex, primCount);
     }
+
+    wxl::seam::Gx::D3d9ExDraw::After(this, batch, count);
 }
 
 // VERIFY: 27cec45a auto

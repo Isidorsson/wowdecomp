@@ -100,6 +100,7 @@
 #include <cstring>
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
+#include "WarcraftXL/Seams.h"
 
 static const float dirLightScaleAmount = 0.5f;
 
@@ -1021,6 +1022,7 @@ void CMap::ObjectUpdate(CMapEntity* entity, C44Matrix& mat, CAaBox& box, CAaSphe
 // VERIFY: d0b5cfbd manual
 // OFFSET: 0x00781500
 void World::Preload(const C3Vector& position, int32_t showLoading) {
+    wxl::seam::World::Preload::Before(WarcraftXL::Vec3(position), showLoading);
     World::PrepareAreaOfInterest(position);
     s_preloadX = 3.4028235e38f;
     s_preloadY = 3.4028235e38f;
@@ -1042,6 +1044,7 @@ void World::Preload(const C3Vector& position, int32_t showLoading) {
         AsyncFileReadSetProgressCallback(nullptr, nullptr);
         LoadingScreenDisable();
     }
+    wxl::seam::World::Preload::After(WarcraftXL::Vec3(position), showLoading);
 }
 
 // VERIFY: a7db51a8 manual
@@ -1946,6 +1949,7 @@ void CWorldScene::RenderLiquidPass() {
     }
 
     CMap::RenderWaterRipples();
+    wxl::seam::WorldScene::RenderLiquidPass::After();
 }
 
 // VERIFY: 58728bc0 auto
@@ -3587,6 +3591,7 @@ void CWorldScene::RenderDetailDoodads() {
     CWorldScene::RenderOccluders();
     CWorldScene::RenderOcclusionVolumes();
     CWorldScene::RenderDebugFrustum();
+    wxl::seam::WorldScene::RenderDetailDoodads::After();
 }
 
 // VERIFY: 4aaed5dd manual

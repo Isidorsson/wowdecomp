@@ -39,9 +39,13 @@
 #include "Engine/Source/Tempest/CMath.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
+#include "WarcraftXL/Seams.h"
 
 // STATIC: 0x00A45570
-static const uint32_t s_ribbonBlendModes[] = { 0, 1, 2, 10, 3, 4, 5 };
+static const uint32_t s_ribbonBlendModes[] = { 0, 1, 2, 10, 3, 4, 5, 12 };
+
+// Not in the original: the bones a shadow map draw hands the bone palette (GxBonePaletteSet).
+static C34Matrix s_paletteBones[256];
 
 // STATIC: 0x00D4118C
 void (*CM2Model::s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
@@ -1138,7 +1142,8 @@ uint32_t CM2Model::ResolveSequenceFallback(uint32_t id) {
 // VERIFY: af94bf41 manual
 // OFFSET: 0x00826050
 int32_t CM2Model::IsSequenceLoaded(uint32_t id) {
-    if (id >= 506) {
+    // WarcraftXL: 506 in the 3.3.5a client, which turned every retail animation id away
+    if (id >= ANIM_COUNT) {
         return 0;
     }
 
@@ -2673,7 +2678,48 @@ void CM2Model::AnimateST() {
 int32_t CM2Model::SetIndices() {
     CGxBuf* buf = this->m_optGeo->m_indexBuf;
 
-    if (!buf->m_hasData || !buf->m_valid) {
+    if ((!buf->m_hasData || !buf->m_valid) && buf->m_pool->m_target == GxPoolTarget_Index32) {
+        // Not in the original: the same indices, 32 bits each.
+        uint32_t* indices = reinterpret_cast<uint32_t*>(g_theGxDevicePtr->BufLock(buf));
+
+        if (!indices) {
+            return 0;
+        }
+
+        CM2Shared* shared = this->m_shared;
+        M2SkinProfile* skin = shared->m_skinData;
+        uint32_t copyIndices = shared->m_cache->m_flags & 8;
+        int32_t singleBone = shared->m_data->m_bones.m_count == 1 && (shared->m_cache->m_flags & 0x40);
+
+        for (uint32_t i = 0; i < this->m_optGeo->m_skinSectionCount; i++) {
+            M2BatchRange* range = &this->m_optGeo->m_batchRanges[this->m_optGeo->m_skinSections[i].m_skinSectionId & 0xFFFF];
+            uint32_t vertexBase = 0;
+
+            for (uint32_t b = range->m_first; b <= range->m_last; b++) {
+                uint16_t sectionIndex = skin->m_batches[b].m_skinSectionIndex;
+
+                if (!this->m_skinSections[sectionIndex]) {
+                    continue;
+                }
+
+                M2SkinSection* section = &skin->m_skinSections[sectionIndex];
+                uint32_t start = M2SkinSectionIndexStart(*skin, *section);
+
+                for (uint32_t j = 0; j < section->m_indexCount; j++) {
+                    indices[j] = copyIndices || singleBone ? skin->m_indices[j + start] : vertexBase + skin->m_indices[j + start] - section->m_vertexStart;
+                }
+
+                vertexBase += section->m_vertexCount;
+                indices += section->m_indexCount;
+            }
+        }
+
+        buf = this->m_optGeo->m_indexBuf;
+        g_theGxDevicePtr->BufUnlock(buf, 0);
+        buf->m_hasData = 1;
+    }
+
+    if ((!buf->m_hasData || !buf->m_valid) && buf->m_pool->m_target != GxPoolTarget_Index32) {
         uint16_t* indices = reinterpret_cast<uint16_t*>(g_theGxDevicePtr->BufLock(buf));
 
         if (!indices) {
@@ -2690,7 +2736,7 @@ int32_t CM2Model::SetIndices() {
         }
 
         for (uint32_t i = 0; i < this->m_optGeo->m_skinSectionCount; i++) {
-            M2BatchRange* range = &this->m_optGeo->m_batchRanges[this->m_optGeo->m_skinSections[i].m_skinSectionId];
+            M2BatchRange* range = &this->m_optGeo->m_batchRanges[this->m_optGeo->m_skinSections[i].m_skinSectionId & 0xFFFF];
             uint16_t vertexBase = 0;
 
             for (uint32_t b = range->m_first; b <= range->m_last; b++) {
@@ -2703,10 +2749,12 @@ int32_t CM2Model::SetIndices() {
                 M2SkinSection* section = &skin->m_skinSections[sectionIndex];
 
                 if (copyIndices || singleBone) {
-                    memcpy(indices, &skin->m_indices[section->m_indexStart], section->m_indexCount * sizeof(uint16_t));
+                    memcpy(indices, &skin->m_indices[M2SkinSectionIndexStart(*skin, *section)], section->m_indexCount * sizeof(uint16_t));
                 } else {
+                    uint32_t start = M2SkinSectionIndexStart(*skin, *section);
+
                     for (uint32_t j = 0; j < section->m_indexCount; j++) {
-                        indices[j] = vertexBase + skin->m_indices[j + section->m_indexStart] - section->m_vertexStart;
+                        indices[j] = vertexBase + skin->m_indices[j + start] - section->m_vertexStart;
                     }
                 }
 
@@ -2736,7 +2784,7 @@ int32_t CM2Model::SetVertices(int32_t optimized, M2SkinSection* section, int32_t
 
     if (optimized) {
         M2SkinProfile* skin = this->m_shared->m_skinData;
-        M2BatchRange* range = &this->m_optGeo->m_batchRanges[section->m_skinSectionId];
+        M2BatchRange* range = &this->m_optGeo->m_batchRanges[section->m_skinSectionId & 0xFFFF];
 
         for (uint32_t b = range->m_first; b <= range->m_last; b++) {
             uint16_t sectionIndex = skin->m_batches[b].m_skinSectionIndex;
@@ -2922,11 +2970,9 @@ void CM2Model::RenderModelBatchesForProjectedTexture() {
 
             CGxBatch gxBatch;
             gxBatch.m_primType = GxPrim_Triangles;
-            gxBatch.m_start = section->m_indexStart;
+            gxBatch.m_start = M2SkinSectionDrawStart(*section);
             gxBatch.m_count = section->m_indexCount;
-            gxBatch.m_minIndex = 0;
-            gxBatch.m_maxIndex = this->m_shared->m_skinData->m_vertices.m_count - 1;
-            g_theGxDevicePtr->Draw(&gxBatch, 1);
+            GxDrawIndexRange(&gxBatch, 0, this->m_shared->m_skinData->m_vertices.m_count - 1);
         }
     }
 }
@@ -2971,7 +3017,7 @@ void CM2Model::RenderBatchShadowMap(int32_t untextured, M2Batch* batch, const CM
 
     CGxBatch gxBatch;
     gxBatch.m_primType = GxPrim_Triangles;
-    gxBatch.m_start = section->m_indexStart;
+    gxBatch.m_start = M2SkinSectionDrawStart(*section);
     gxBatch.m_count = 0;
     gxBatch.m_minIndex = 0;
     gxBatch.m_maxIndex = 0;
@@ -2981,7 +3027,16 @@ void CM2Model::RenderBatchShadowMap(int32_t untextured, M2Batch* batch, const CM
             instances = total - done;
         }
 
-        if (total > 1 || !prevSection || section->m_boneComboIndex != prevSection->m_boneComboIndex) {
+        if ((total > 1 || !prevSection || section->m_boneComboIndex != prevSection->m_boneComboIndex) && g_theGxDevicePtr->Caps().BonePalette()) {
+            // Not in the original: a device with a bone palette takes every instance's bones there.
+            C34Matrix* bones = s_paletteBones;
+
+            for (uint32_t n = 0; n < instances && bones + section->m_boneCount <= s_paletteBones + 256; n++) {
+                bones = M2PaletteBones(bones, list.m_batches[done + index + n].m_model, this->m_shared->m_data, section->m_boneComboIndex, section->m_boneCount);
+            }
+
+            GxBonePaletteSet(s_paletteBones, static_cast<uint32_t>(bones - s_paletteBones));
+        } else if (total > 1 || !prevSection || section->m_boneComboIndex != prevSection->m_boneComboIndex) {
             float* constants = g_theGxDevicePtr->ShaderConstantsLock(GxSh_Vertex) + 31 * 4;
             uint32_t registers = 0;
 
@@ -3015,8 +3070,7 @@ void CM2Model::RenderBatchShadowMap(int32_t untextured, M2Batch* batch, const CM
         }
 
         gxBatch.m_count = instances * section->m_indexCount;
-        gxBatch.m_maxIndex = static_cast<uint16_t>(instances * this->m_shared->m_skinData->m_vertices.m_count - 1);
-        g_theGxDevicePtr->Draw(&gxBatch, 1);
+        GxDrawIndexRange(&gxBatch, 0, instances * this->m_shared->m_skinData->m_vertices.m_count - 1);
     }
 }
 
@@ -4066,7 +4120,7 @@ void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible
         int32_t changed = 0;
 
         for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
-            uint32_t id = skin->m_skinSections[i].m_skinSectionId;
+            uint32_t id = M2SkinSectionGeosetId(*skin, skin->m_skinSections[i]);
 
             if (first <= id && id <= last) {
                 uint32_t* section = &this->m_skinSections[i];
@@ -4276,11 +4330,11 @@ void CM2Model::OptimizeVisibleGeometry() {
             int32_t indexStart = indexStarts[batch->m_skinSectionIndex];
 
             if (indexStart < 0) {
-                indexStart = static_cast<uint16_t>(indexCount);
+                indexStart = static_cast<int32_t>(indexCount);
                 indexStarts[batch->m_skinSectionIndex] = indexCount;
             }
 
-            target->m_indexStart = indexStart;
+            M2SkinSectionSetDrawStart(*target, static_cast<uint32_t>(indexStart));
 
             if (!keepVertices) {
                 target->m_vertexStart = 0;
@@ -4302,8 +4356,12 @@ void CM2Model::OptimizeVisibleGeometry() {
         optGeo->m_effects[i] = this->m_shared->GetEffect(&optGeo->m_batches[i]);
     }
 
-    optGeo->m_indexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Index, GxPoolUsage_Static, sizeof(uint16_t) * indexCount, GxPoolHintBit_Unk0, this->m_shared->m_fileNameWithoutPath);
-    optGeo->m_indexBuf = g_theGxDevicePtr->BufCreate(optGeo->m_indexPool, sizeof(uint16_t), indexCount, 0);
+    // Not in the original: a skin over 65535 indices (or vertices) goes into a pool of 32-bit
+    // indices, where the device has one.
+    int32_t wide = g_theGxDevicePtr->Caps().Index32() && (indexCount > 0xFFFF || this->m_shared->m_skinData->m_vertices.m_count > 0x10000);
+    uint32_t itemSize = wide ? sizeof(uint32_t) : sizeof(uint16_t);
+    optGeo->m_indexPool = g_theGxDevicePtr->PoolCreate(wide ? GxPoolTarget_Index32 : GxPoolTarget_Index, GxPoolUsage_Static, itemSize * indexCount, GxPoolHintBit_Unk0, this->m_shared->m_fileNameWithoutPath);
+    optGeo->m_indexBuf = g_theGxDevicePtr->BufCreate(optGeo->m_indexPool, itemSize, indexCount, 0);
 
     if (!optGeo->m_indexPool || !optGeo->m_indexBuf) {
         this->UnoptimizeVisibleGeometry();
@@ -4541,7 +4599,7 @@ int32_t CM2Model::SetVerticesMultiSample(int32_t optimized, M2SkinSection* secti
 
     if (optimized) {
         M2SkinProfile* skin = this->m_shared->m_skinData;
-        M2BatchRange* range = &this->m_optGeo->m_batchRanges[section->m_skinSectionId];
+        M2BatchRange* range = &this->m_optGeo->m_batchRanges[section->m_skinSectionId & 0xFFFF];
 
         for (uint32_t b = range->m_first; b <= range->m_last; b++) {
             uint16_t sectionIndex = skin->m_batches[b].m_skinSectionIndex;
@@ -4713,6 +4771,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
     uint32_t flags = this->m_fFlags;
 
     if (!(flags & 1) || this->m_frameStamp == this->m_scene->m_frameStamp) {
+        wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, alpha, alpha2);
         return;
     }
 
@@ -4834,6 +4893,8 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
     }
 
     *this->m_boneMatrices = this->m_matrixF4;
+
+    wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, alpha, alpha2);
 
     for (uint32_t i = 0; i < data->m_textureWeights.m_count; i++) {
         M2TextureWeight* weight = &data->m_textureWeights[i];
@@ -5068,6 +5129,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
     uint32_t flags = this->m_fFlags;
 
     if (!(flags & 1) || this->m_frameStamp == this->m_scene->m_frameStamp) {
+        wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, alpha, alpha2);
         return;
     }
 
@@ -5555,6 +5617,8 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             boneMatrix.d3 = 1.0f;
         }
     }
+
+    wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, alpha, alpha2);
 
     for (uint32_t i = 0; i < data->m_colors.m_count; i++) {
         M2Color* colorData = &data->m_colors[i];
@@ -7460,6 +7524,13 @@ int32_t CM2Model::InitializeLoaded() {
                     material.m_blendMode = GxBlend_Mod2x;
                     material.m_flags &= ~4u;
                     break;
+
+                // WarcraftXL: modern models' blend add (premultiplied). Stock left it opaque with alpha
+                // testing on, which draws each sprite as a solid square.
+                case M2BLEND_BLEND_ADD:
+                    material.m_blendMode = GxBlend_BlendAdd;
+                    material.m_flags &= ~4u;
+                    break;
             }
 
             material.m_flags = (material.m_flags & ~1u) | ((flags & 1) ? 0 : 1);
@@ -7810,7 +7881,9 @@ int32_t CM2Model::Initialize(CM2Scene* scene, CM2Shared* shared, CM2Model* sourc
             CM2Model* copy = this->m_scene->DuplicateModel(child, 0);
 
             if (copy) {
-                copy->AttachToParent(this, child->m_attachmentId, nullptr, 0);
+                // A child attached to the root (0x40000) stays attached to the root: a copy of a
+                // parent without that point would drop it otherwise.
+                copy->AttachToParent(this, child->m_attachmentId, nullptr, (child->m_fFlags & 0x40000) ? 1 : 0);
 
                 if (copy->m_refCount-- == 1) {
                     g_modelPool->Delete(copy);

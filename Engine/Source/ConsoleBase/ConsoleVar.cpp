@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <cstring>
+#include "WarcraftXL/Seams.h"
 #include <malloc.h>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -344,6 +345,7 @@ void CVarIntListWrapper::AddNextValue(uint32_t value) {
 // VERIFY: d7f3e424 manual
 // OFFSET: 0x007667B0
 void CVar::InternalSet(const char* value, bool setValue, bool setReset, bool setDefault, bool setNeedsSave) {
+    wxl::seam::ConsoleVar::InternalSet::Before(this, value, setValue, setReset, setDefault, setNeedsSave);
     bool changed = false;
 
     if ((this->m_flags & CVAR_FLAGS::CVAR_READ_ONLY) || !value) {
@@ -725,6 +727,8 @@ void CVar::DeleteCharacterCVars() {
             var = s_registeredCVars.Next(var);
         }
     }
+
+    wxl::seam::ConsoleVar::DeleteCharacterCVars::After();
 }
 
 // VERIFY: 318d83a3 manual
@@ -739,6 +743,8 @@ void CVar::DeleteAccountCVars() {
             var = s_registeredCVars.Next(var);
         }
     }
+
+    wxl::seam::ConsoleVar::DeleteAccountCVars::After();
 }
 
 // VERIFY: 047464cf auto
@@ -852,6 +858,7 @@ CVar* CVar::Register(const char* name, const char* help, uint32_t flags, const c
 // VERIFY: ff762198 auto
 // OFFSET: 0x00768340
 void CVar::Initialize(const char* fileName) {
+    wxl::seam::ConsoleVar::Initialize::Before(fileName);
     CVar::s_configFile = fileName;
     CVar::m_initialized = true;
 
@@ -866,6 +873,7 @@ void CVar::Initialize(const char* fileName) {
     ConsoleCommandRegister("cvarlist", CvarListCommandHandler, CATEGORY_DEFAULT, "List cvars");
 
     CVar::Load(CVar::s_configFile);
+    wxl::seam::ConsoleVar::Initialize::After(fileName);
 }
 
 // VERIFY: 23fe3f84 auto

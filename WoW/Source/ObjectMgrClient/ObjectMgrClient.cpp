@@ -32,6 +32,8 @@
 #include "WoW/Source/WowServices/RealmConnection.h"
 #include "WoW/Source/WowServices/WDataStore.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
+#include "WarcraftXL/Profile.h"
+#include "WarcraftXL/Seams.h"
 
 // STATIC: 0x00DD2008
 static thread_local ObjectMgr* s_curMgr;
@@ -229,6 +231,7 @@ CGObject_C* ClntObjMgrObjectPtr(WOWGUID guid, OBJECT_TYPE mask, const char* file
 // VERIFY: a72ee853 manual
 // OFFSET: 0x004D4B30
 int32_t ClntObjMgrEnumVisibleObjects(OBJECTENUMFUNC func, void* param) {
+    WXL_CORE_ZONE("ObjectMgr.EnumVisibleObjects");
     for (CGObject_C* object = s_curMgr->m_visibleObjects.Head(); object; object = s_curMgr->m_visibleObjects.Next(object)) {
         if (!func(object->m_key.m_guid, param)) {
             return 0;
@@ -585,11 +588,13 @@ static void InitObject(CGObject_C* object, const CClientObjCreate& create, uint3
             break;
         }
     }
+    wxl::seam::ObjectMgr::InitObject::After(object, &create, time);
 }
 
 // VERIFY: d78e827e manual
 // OFFSET: 0x004D4090
 static void DestroyRemovedObject(CGObject_C* object) {
+    wxl::seam::ObjectMgr::DestroyRemovedObject::Before(object);
     int32_t activePlayer = object->m_obj->m_guid == ClntObjMgrGetActivePlayer();
 
     switch (object->m_obj->m_type) {
@@ -854,6 +859,7 @@ void ClntObjMgrInitializeShared() {
 
     MirrorInitialize();
     ConsoleCommandRegister("ObjUsage", CCommand_ObjUsage, CATEGORY_GAME, nullptr);
+    wxl::seam::ObjectMgr::InitializeShared::After();
 }
 
 // VERIFY: 6d6f17bf manual
@@ -916,6 +922,9 @@ static int32_t FillInPartialObjectData(CGObject_C* object, WOWGUID guid, CDataSt
     uint8_t blockCount;
 
     if (!ExtractDirtyMasks(msg, &blockCount, masks)) {
+        if (wxl::seam::Listening(WXL_EV_ObjectUpdate)) {
+            wxl::seam::ObjectMgr::FillInPartialObjectData::After(0, object, guid.m_guid, msg, skipMirrorUpdate, zeroFillAbsent);
+        }
         return 0;
     }
 
@@ -957,6 +966,10 @@ static int32_t FillInPartialObjectData(CGObject_C* object, WOWGUID guid, CDataSt
         }
 
         object->SetBlock(i, value);
+    }
+
+    if (wxl::seam::Listening(WXL_EV_ObjectUpdate)) {
+        wxl::seam::ObjectMgr::FillInPartialObjectData::After(1, object, guid.m_guid, msg, skipMirrorUpdate, zeroFillAbsent);
     }
 
     return 1;
@@ -1127,6 +1140,7 @@ void ClntObjMgrUnsetObjMirrorHandler(WOWGUID guid, OBJECT_TYPE_ID typeId, uint32
 // VERIFY: 8be6328a manual
 // OFFSET: 0x004D5C80
 void ClntObjMgrDestroyShared() {
+    wxl::seam::ObjectMgr::DestroyShared::Before();
     for (uint32_t typeId = 0; typeId < NUM_CLIENT_OBJECT_TYPES; typeId++) {
         for (uint32_t i = 0; i < 1326; i++) {
             TSList<CMirrorHandler, TSGetLink<CMirrorHandler> >* list = &s_typeMirrorHandlers[typeId][i];
@@ -1265,12 +1279,14 @@ static CGObject_C* GetUpdateObject(WOWGUID guid, int32_t* reenabled) {
 
     if (object) {
         object->SetDisablePending(0);
+        wxl::seam::ObjectMgr::GetUpdateObject::After(object, guid.m_guid, reenabled);
         return object;
     }
 
     object = mgr->m_lazyCleanupObjects.Ptr(static_cast<uint32_t>(guid.m_guid), CHashKeyGUID(guid.m_guid));
 
     if (!object) {
+        wxl::seam::ObjectMgr::GetUpdateObject::After(nullptr, guid.m_guid, reenabled);
         return nullptr;
     }
 
@@ -1285,6 +1301,7 @@ static CGObject_C* GetUpdateObject(WOWGUID guid, int32_t* reenabled) {
         current->m_reenabledObjects.LinkToTail(object);
     }
 
+    wxl::seam::ObjectMgr::GetUpdateObject::After(object, guid.m_guid, reenabled);
     return object;
 }
 
@@ -1431,6 +1448,7 @@ static void UpdateInRangeObjects(CDataStore* msg) {
 // VERIFY: 9ca63081 manual
 // OFFSET: 0x004D6FC0
 static void ObjDelete(CGObject_C* object) {
+    wxl::seam::ObjectMgr::ObjDelete::Before(object);
     ClearMirrorLists(object);
 
     ObjectMgr* mgr = s_curMgr;
@@ -1604,6 +1622,7 @@ static void UpdateOutOfRangeObjects(CDataStore* msg) {
 // VERIFY: 1da078ed manual
 // OFFSET: 0x004D73A0
 int32_t Packet_SMSG_UPDATE_OBJECT(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    WXL_CORE_ZONE("ObjectMgr.UpdateObject");
     uint32_t count;
     msg->Get(count);
 
@@ -1631,6 +1650,7 @@ int32_t Packet_SMSG_UPDATE_OBJECT(void* param, NETMESSAGE msgId, uint32_t time, 
         ExpireOldObjects(120000, static_cast<OBJECT_TYPE_ID>(typeId));
     }
 
+    wxl::seam::ObjectMgr::Packet_SMSG_UPDATE_OBJECT::After(result, param, msgId, time, msg);
     return result;
 }
 

@@ -39,6 +39,7 @@
 #include "Engine/Source/Base/ConvertUTF.h"
 #include "WoW/Source/Object/CreatureStats.h"
 #include "WoW/Source/DB/Rec/SummonPropertiesRec.h"
+#include "WarcraftXL/Seams.h"
 
 // STATIC: 0x00ADB758
 static const char* s_combatLogEventNames[50] = {
@@ -1166,6 +1167,9 @@ void UnitCombatLogInstakill(const WOWGUID& casterGuid, const WOWGUID& targetGuid
 // VERIFY: 80058a0f auto
 // OFFSET: 0x00752860
 void UnitCombatLogAuraDose(CGUnit_C* unit, const AuraData* aura, int32_t spellId, int32_t oldStack, int32_t newStack, uint8_t a6) {
+    if (wxl::seam::Listening(WXL_EV_UnitAuraRefreshed)) {
+        wxl::seam::Combat::UnitCombatLogAuraDose::Before(unit, aura, spellId, oldStack, newStack, a6);
+    }
     SpellRec spell;
 
     if (g_spellDB.GetRecord(spellId, &spell) && !(spell.m_attributes & (SPELL_ATTR0::SPELL_ATTR0_DO_NOT_DISPLAY_SPELLBOOK_AURA_ICON_COMBAT_LOG | SPELL_ATTR0::SPELL_ATTR0_DO_NOT_LOG)) && *spell.m_name && spell.m_cumulativeAura > 1) {
@@ -1886,6 +1890,7 @@ void UnitCombatLogAuraAddedOrRemoved(CGUnit_C* unit, AuraData* aura, const Spell
 // VERIFY: db86f760 manual
 // OFFSET: 0x006D3090
 int32_t CombatLog::HandleSpellLogMiss(CDataStore* msg, int32_t timeOffset) {
+    wxl::seam::Combat::HandleSpellLogMiss::Before(msg, timeOffset);
     uint32_t spellId = 0;
     msg->Get(spellId);
     uint64_t value = 0;
@@ -1929,6 +1934,7 @@ int32_t CombatLog::HandleSpellLogMiss(CDataStore* msg, int32_t timeOffset) {
 // VERIFY: b28f2a2e manual
 // OFFSET: 0x006D3C30
 int32_t CombatLog::HandleSpellHealLog(CDataStore* msg, int32_t timeOffset) {
+    wxl::seam::Combat::HandleSpellHealLog::Before(msg, timeOffset);
     SmartGUID target;
     SmartGUID caster;
     *msg >> target;
@@ -1972,6 +1978,7 @@ int32_t CombatLog::HandleSpellHealLog(CDataStore* msg, int32_t timeOffset) {
 // VERIFY: c6dd3152 manual
 // OFFSET: 0x006D3DF0
 int32_t CombatLog::HandleSpellLogEnergizeLog(CDataStore* msg, int32_t timeOffset) {
+    wxl::seam::Combat::HandleSpellLogEnergizeLog::Before(msg, timeOffset);
     SmartGUID target;
     SmartGUID caster;
     *msg >> target;
@@ -2352,6 +2359,9 @@ void CombatLog::AddSpellRemoveEntry(const WOWGUID& source, const WOWGUID& dest, 
 // VERIFY: 6403f90e auto
 // OFFSET: 0x00752BA0
 void UnitCombatLogAuraRefreshed(CGUnit_C* unit, const AuraData* aura, int32_t spellId, uint8_t a4) {
+    if (wxl::seam::Listening(WXL_EV_UnitAuraRefreshed)) {
+        wxl::seam::Combat::UnitCombatLogAuraRefreshed::Before(unit, aura, spellId, a4);
+    }
     SpellRec spell;
 
     if (!g_spellDB.GetRecord(spellId, &spell) || (spell.m_attributes & (SPELL_ATTR0::SPELL_ATTR0_DO_NOT_DISPLAY_SPELLBOOK_AURA_ICON_COMBAT_LOG | SPELL_ATTR0::SPELL_ATTR0_DO_NOT_LOG)) || !*spell.m_name || (spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_PASSIVE) || (spell.m_attributesExF & SPELL_ATTR6::SPELL_ATTR6_NO_AURA_LOG)) {
@@ -2518,6 +2528,7 @@ int32_t CombatLog::HandleSpellRemoveLog(NETMESSAGE msgId, CDataStore* msg, int32
 // VERIFY: f5db08bc manual
 // OFFSET: 0x006D3840
 int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOffset) {
+    wxl::seam::Combat::HandleSpellNonMeleeDamageLog::Before(msg, timeOffset);
     SmartGUID target;
     SmartGUID caster;
     *msg >> target;
@@ -2625,6 +2636,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
 // VERIFY: f255adaa manual
 // OFFSET: 0x007531F0
 int32_t CombatLog::HandlePeriodicAuraLog(CDataStore* msg, int32_t timeOffset) {
+    wxl::seam::Combat::HandlePeriodicAuraLog::Before(msg, timeOffset);
     SmartGUID target;
     SmartGUID caster;
     *msg >> target;

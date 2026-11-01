@@ -16,6 +16,7 @@
 #include <cmath>
 #include "Engine/Source/Tempest/CMath.h"
 #include "WoW/Source/WorldClient/CChunkLiquid.h"
+#include "WarcraftXL/Seams.h"
 
 void CMapArea::Destroy() {
 }
@@ -211,6 +212,7 @@ void CMapArea::PurgeChunks(CiRect* chunkRect) {
 // VERIFY: 4696cf2f manual
 // OFFSET: 0x007D6B30
 CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
+    wxl::seam::MapArea::PrepareChunk::Before(this, chunkX, chunkY);
     int32_t index = chunkX + 16 * chunkY;
 
     bool firstUse = true;
@@ -235,6 +237,7 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     chunk->m_sOffset.y = 8 * (chunkY + this->m_tileChunkIndex.y);
     chunk->Create(reinterpret_cast<SIffChunk*>(static_cast<uint8_t*>(this->m_fileBuffer) + this->m_chunkInfo[index].m_offset), firstUse);
 
+    wxl::seam::MapArea::PrepareChunk::After(this, chunkX, chunkY);
     return chunk;
 }
 
@@ -305,6 +308,7 @@ void CMapArea::LoadTextures(char* fileNames, uint32_t fileNamesSize) {
 // VERIFY: 2e3ea90a manual
 // OFFSET: 0x007D6EF0
 void CMapArea::ProcessIffChunks() {
+    wxl::seam::MapArea::ProcessIffChunks::Before(this);
     SIffChunk* version = static_cast<SIffChunk*>(this->m_fileBuffer);
     uint8_t* header = reinterpret_cast<uint8_t*>(&version->m_data) + version->m_size + offsetof(SIffChunk, m_data);
 
@@ -337,11 +341,16 @@ void CMapArea::ProcessIffChunks() {
 
     this->m_doodadDefCount = reinterpret_cast<SIffChunk*>(header + this->m_header->m_mddf)->m_size / sizeof(SMDoodadDef);
     this->m_mapObjDefCount = reinterpret_cast<SIffChunk*>(header + this->m_header->m_modf)->m_size / sizeof(SMMapObjDef);
+    wxl::seam::MapArea::ProcessIffChunks::After(this);
 }
 
 // VERIFY: ff270d7a auto
 // OFFSET: 0x007D7020
 void CMapArea::AsyncCallback(void* param) {
+    if (wxl::seam::Listening(WXL_EV_TerrainTileLoad)) {
+        wxl::seam::MapArea::AsyncCallback::Before(param);
+    }
+
     CMapArea* area = static_cast<CMapArea*>(param);
 
     area->ProcessIffChunks();

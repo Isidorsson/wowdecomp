@@ -1,6 +1,7 @@
 #include "Spell_C.h"
 #include "WoW/Common/Types.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
+#include "WarcraftXL/Seams.h"
 #include "WoW/Source/Magic/Types.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -1104,6 +1105,7 @@ void PendingSpellCast::OnSpellStartPacket(CDataStore* msg) {
 // VERIFY: ccbce7b4 manual
 // OFFSET: 0x0080FEE0
 int32_t Packet_Group_30(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_Group_30::Before(param, msgId, time, msg);
     SmartGUID castItem;
     SmartGUID caster;
     *msg >> castItem;
@@ -1456,6 +1458,7 @@ void SpellHistory::ClearOnHold(int32_t spellId, uint32_t time, bool remove) {
 // VERIFY: b0e39839 manual
 // OFFSET: 0x00809C70
 int32_t Packet_SMSG_SPELL_FAILURE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_SMSG_SPELL_FAILURE::Before(param, msgId, time, msg);
     SmartGUID caster;
     *msg >> caster;
     uint8_t castCount;
@@ -1542,6 +1545,7 @@ int32_t Packet_SMSG_PET_CAST_FAILED(void* param, NETMESSAGE msgId, uint32_t time
 // VERIFY: b5828213 manual
 // OFFSET: 0x00806DD0
 int32_t Packet_SMSG_SPELL_COOLDOWN(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_SMSG_SPELL_COOLDOWN::Before(param, msgId, time, msg);
     bool startRecovery = false;
     bool ignoreEvent = false;
     WOWGUID guid;
@@ -4410,6 +4414,7 @@ SpellHistory::~SpellHistory() {
 // VERIFY: 7c88da8e auto
 // OFFSET: 0x00804010
 int32_t Packet_Group_31(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_Group_31::Before(param, msgId, time, msg);
     uint32_t spellId;
     WOWGUID guid;
     msg->Get(spellId);
@@ -4993,6 +4998,7 @@ float Spell_C_GetSpellRadius() {
 // VERIFY: 780f5311 manual
 // OFFSET: 0x00801B80
 int32_t Packet_SMSG_SPELL_DELAYED(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_SMSG_SPELL_DELAYED::Before(param, msgId, time, msg);
     SmartGUID guid;
     *msg >> guid;
     int32_t delay;
@@ -5025,6 +5031,7 @@ int32_t Packet_SMSG_PET_TAME_FAILURE(void* param, NETMESSAGE msgId, uint32_t tim
 // VERIFY: ca8bfe75 manual
 // OFFSET: 0x008020C0
 int32_t Packet_SMSG_UNIT_SPELLCAST_START(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_SMSG_UNIT_SPELLCAST_START::Before(param, msgId, time, msg);
     SmartGUID caster;
     *msg >> caster;
     SmartGUID target;
@@ -5479,6 +5486,7 @@ PendingSpellCast* Spell_C_GetActivePlayerPendingCast() {
 // VERIFY: fd2d4d6a manual
 // OFFSET: 0x00806200
 void Spell_C_CancelSpell(PendingSpellCast* cast, bool stopRecast, bool notifyServer, int32_t reason) {
+    wxl::seam::Spell::CancelSpell::Before(cast, stopRecast, notifyServer, reason);
     SpellRec spell;
 
     if (!g_spellDB.GetRecord(cast->m_data.m_spellId, &spell)) {
@@ -5648,6 +5656,7 @@ int32_t Packet_SMSG_SPELL_FAILED_OTHER(void* param, NETMESSAGE msgId, uint32_t t
 // VERIFY: 29396807 manual
 // OFFSET: 0x00807060
 int32_t Packet_SMSG_ITEM_COOLDOWN(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_SMSG_ITEM_COOLDOWN::Before(param, msgId, time, msg);
     WOWGUID guid;
     msg->Get(guid.m_guid);
     uint32_t spellId;
@@ -6250,6 +6259,7 @@ static UIErrors GetSpellFailedError(int32_t reason, const SpellRec* spell, int32
 // VERIFY: 613e78c7 manual
 // OFFSET: 0x00808200
 void Spell_C_SpellFailed(PendingSpellCast* cast, const SpellRec* spell, int32_t reason, int32_t misc1, int32_t misc2, bool resetCooldown) {
+    wxl::seam::Spell::SpellFailed::Before(cast, spell, reason, misc1, misc2, resetCooldown);
     int32_t spellId = cast->m_data.m_spellId;
     bool suppress = false;
 
@@ -8173,6 +8183,16 @@ static bool Spell_C_BeginCast(CGUnit_C* caster, const SpellRec* spell, WOWGUID t
 // VERIFY: f2938ae3 manual
 // OFFSET: 0x0080CCE0
 bool Spell_C_CastSpell(CGUnit_C* caster, int32_t spellId, const CGItem_C* item, WOWGUID target, PendingSpellCast* cast, bool confirmed) {
+    uint8_t gated = 0;
+    void* wxlCaster = caster;
+    const void* wxlItem = item;
+    uint64_t wxlTarget = target.m_guid;
+    void* wxlCast = cast;
+    uint8_t wxlConfirmed = confirmed;
+    if (wxl::seam::Spell::CastSpell::Gate(&gated, &wxlCaster, &spellId, &wxlItem, &wxlTarget, &wxlCast, &wxlConfirmed)) {
+        return gated != 0;
+    }
+
     SpellRec spell;
 
     if (!g_spellDB.GetRecord(spellId, &spell) || (spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_PASSIVE)) {
@@ -9065,6 +9085,7 @@ void Spell_C_ClearPetCooldowns() {
 // VERIFY: b323a3a8 manual
 // OFFSET: 0x00801C90
 int32_t Packet_MSG_CHANNEL_START(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_MSG_CHANNEL_START::Before(param, msgId, time, msg);
     SmartGUID smartGuid;
     *msg >> smartGuid;
     WOWGUID guid = smartGuid;
@@ -9095,6 +9116,7 @@ int32_t Packet_MSG_CHANNEL_START(void* param, NETMESSAGE msgId, uint32_t time, C
 // VERIFY: e57ade70 manual
 // OFFSET: 0x00801DB0
 int32_t Packet_MSG_CHANNEL_UPDATE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Spell::Packet_MSG_CHANNEL_UPDATE::Before(param, msgId, time, msg);
     SmartGUID smartGuid;
     *msg >> smartGuid;
     WOWGUID guid = smartGuid;

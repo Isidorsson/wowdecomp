@@ -175,6 +175,7 @@
 #include "Engine/Source/Tempest/C33Matrix.h"
 #include "WoW/Source/DB/Rec/CreatureFamilyRec.h"
 #include "WoW/Source/DB/Rec/CreatureTypeRec.h"
+#include "WarcraftXL/Seams.h"
 
 namespace {
 // User inactivity thresholds in milliseconds; signed to match idleTime arithmetic.
@@ -2144,6 +2145,7 @@ void CGGameUI::UpdateActivePlayer() {
         FrameScript_SignalEvent(SCRIPT_EVENT_PLAYER_DEAD, nullptr);
         CGGameUI::ClearCursor(1, 1);
     }
+    wxl::seam::GameUI::UpdateActivePlayer::After();
 }
 
 // VERIFY: 874cc04c auto
@@ -2334,6 +2336,7 @@ int32_t CGGameUI::OnSpriteRightClick(WOWGUID guid) {
 // VERIFY: a9387b84 auto
 // OFFSET: 0x00527830
 int32_t CGGameUI::HandleTerrainClick(const CTerrainClickEvent& evt) {
+    wxl::seam::GameUI::HandleTerrainClick::Before(&evt);
     if (evt.m_button == MOUSE_BUTTON_RIGHT || CGGameUI::m_cursorVirtualID) {
         CGGameUI::ClearCursor(1, 1);
     }
@@ -2345,6 +2348,7 @@ int32_t CGGameUI::HandleTerrainClick(const CTerrainClickEvent& evt) {
 // VERIFY: cdcd662a auto
 // OFFSET: 0x00527870
 int32_t CGGameUI::HandleSpriteClick(const CSpriteClickEvent& evt) {
+    wxl::seam::GameUI::HandleSpriteClick::Before(&evt);
     if (CGGameUI::m_cursorVirtualID) {
         CGGameUI::ClearCursor(1, 1);
     }
@@ -2443,6 +2447,7 @@ void CGGameUI::SendTarget(WOWGUID guid) {
     msg.Put(guid.m_guid);
     msg.Finalize();
     ClientServices::Send2(&msg);
+    wxl::seam::GameUI::SendTarget::After(guid.m_guid);
 }
 
 // VERIFY: 57da3148 manual
@@ -2562,6 +2567,7 @@ void CGGameUI::ClearCursor(int32_t a1, int32_t a2) {
 // VERIFY: efbc912f manual
 // OFFSET: 0x0051F790
 void CGGameUI::HandleObjectTrackChange(WOWGUID guid, WOWGUID prevGuid) {
+    wxl::seam::GameUI::HandleObjectTrackChange::Before(guid.m_guid, prevGuid.m_guid);
     CGUnit_C* player = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
     if (!player) {
@@ -2682,6 +2688,7 @@ void CGGameUI::ClearTarget(WOWGUID guid, int32_t a2) {
     int32_t noMgr = ClntObjMgrGetCurrent() == nullptr;
 
     if (!CGGameUI::m_lockedTarget || (guid && guid != CGGameUI::m_lockedTarget)) {
+        wxl::seam::GameUI::ClearTarget::After(guid.m_guid, a2);
         return;
     }
 
@@ -2707,6 +2714,7 @@ void CGGameUI::ClearTarget(WOWGUID guid, int32_t a2) {
     CGGameUI::m_lockedTarget = WOWGUID();
 
     if (noMgr) {
+        wxl::seam::GameUI::ClearTarget::After(guid.m_guid, a2);
         return;
     }
 
@@ -2729,6 +2737,7 @@ void CGGameUI::ClearTarget(WOWGUID guid, int32_t a2) {
         CGSpellBook::UpdateUsable();
         FrameScript_SignalEvent(SCRIPT_EVENT_PLAYER_TARGET_CHANGED, nullptr);
     }
+    wxl::seam::GameUI::ClearTarget::After(guid.m_guid, a2);
 }
 
 // VERIFY: e7c59690 manual
@@ -3681,6 +3690,7 @@ void CGGameUI::BeginCinematicInternal(void* param) {
 // OFFSET: 0x00528010
 void CGGameUI::EnterWorld() {
     if (CGGameUI::s_inWorld) {
+        wxl::seam::World::EnterWorld::After();
         return;
     }
 
@@ -3825,6 +3835,7 @@ void CGGameUI::EnterWorld() {
     msg.Put(static_cast<uint8_t>(microphone != 0));
     msg.Finalize();
     ClientServices::Send2(&msg);
+    wxl::seam::World::EnterWorld::After();
 }
 
 // VERIFY: 719a57ef auto
@@ -4155,6 +4166,7 @@ bool CGGameUI::CanInspect(CGUnit_C* unit) {
 // VERIFY: 1417860a manual
 // OFFSET: 0x005204C0
 void CGGameUI::NewZoneFeedback(int32_t areaId, int32_t subzoneId, int32_t wmoGroupId, const char* zoneText, const char* subZoneText, const char* realZoneText, int32_t inside) {
+    wxl::seam::GameUI::NewZoneFeedback::Before(areaId, subzoneId, wmoGroupId, zoneText, subZoneText, realZoneText, inside);
     int32_t newArea = CGGameUI::m_areaID != areaId;
     int32_t hadArea = CGGameUI::m_areaID != 0;
     CGGameUI::m_areaID = areaId;
@@ -8122,6 +8134,8 @@ void CCapturePointUIManager::DeleteNode(CapturePointUIManagerNode* node) {
 // VERIFY: 1c2e47fb auto
 // OFFSET: 0x00528C30
 void CGGameUI::LeaveWorld() {
+    wxl::seam::World::LeaveWorld::Before();
+
     if (!CGGameUI::s_inWorld) {
         return;
     }

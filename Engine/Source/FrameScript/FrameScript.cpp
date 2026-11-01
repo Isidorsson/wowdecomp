@@ -3,6 +3,8 @@
 #include <cstring>
 #include <malloc.h>
 #include "Engine/Source/FrameScript/FrameScript.h"
+#include "WarcraftXL/Profile.h"
+#include "WarcraftXL/Seams.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
 #include "Engine/Source/Base/Status.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -13,6 +15,7 @@
 #include "Engine/Source/lua-5.1/src/lmemPool.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "Engine/Source/lua-5.1/src/lualib.h"
+#include "WarcraftXL/Points.h"
 
 // STATIC: 0x00D3F780
 double s_scriptTimeDivisor;
@@ -1106,6 +1109,9 @@ void FrameScript_PackVariable(lua_State* L, const char* name, int32_t depth, cha
 // VERIFY: 472836ad auto
 // OFFSET: 0x00819730
 static int32_t FrameScript_HandleError(lua_State* L) {
+    void* wxlState = L;
+    wxl::seam::FrameScript::HandleError::Before(wxlState);
+
     if (!lua_isstring(L, -1)) {
         lua_pushstring(L, "UNKNOWN ERROR");
         lua_insert(L, -1);
@@ -1174,6 +1180,7 @@ int32_t FrameScript_Initialize(int32_t profile) {
 
     FrameScript_Execute(s_compatLua, "compat.lua", nullptr);
 
+    wxl::seam::FrameScript::Initialize::After(1, profile);
     return 1;
 }
 
@@ -1445,6 +1452,7 @@ void FrameScript_UnregisterScriptEvent(FrameScript_Object* object, FrameScript_E
 // VERIFY: 29317daf manual
 // OFFSET: 0x0081A9A0
 void FrameScript_Destroy() {
+    wxl::seam::FrameScript::Destroy::Before();
     lua_close(s_context);
     s_context = nullptr;
     luaM_freePool(s_mempool);
@@ -1456,6 +1464,7 @@ void FrameScript_Destroy() {
 // VERIFY: 8009da99 manual
 // OFFSET: 0x0081AA00
 void FrameScript_SignalEvent(uint32_t index, lua_State* L, int32_t argCount) {
+    WXL_CORE_ZONE("FrameScript.SignalEvent");
     if (!s_scriptEvents.Count()) {
         return;
     }
@@ -1527,6 +1536,9 @@ void FrameScript_Flush() {
 // VERIFY: 34c0cd89 manual
 // OFFSET: 0x0081AC90
 void vFrameScript_SignalEvent(uint32_t index, const char* format, va_list args) {
+    WXL_POINT_3(index, format, args); // wxl.point
+    wxl::seam::FrameScript::vSignalEvent::Before(index, format, args);
+
     if (!s_scriptEvents.Count()) {
         return;
     }
@@ -1639,4 +1651,5 @@ void FrameScript_CreateEvents(const char** names, uint32_t count) {
             s_scriptEvents[i] = nullptr;
         }
     }
+    wxl::seam::FrameScript::CreateEvents::After(names, count);
 }

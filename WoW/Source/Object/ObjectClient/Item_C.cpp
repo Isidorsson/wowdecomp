@@ -1,4 +1,5 @@
 #include "Item_C.h"
+#include "WarcraftXL/Seams.h"
 #include "WoW/Source/DB/Rec/ItemVisualsRec.h"
 #include "WoW/Source/Ui/ItemSocketInfo.h"
 #include "WoW/Source/Ui/LootFrame.h"
@@ -62,6 +63,9 @@ static TSHashTable<ITEMBYNAME, HASHKEY_UTF8I> s_itemByName;
 // VERIFY: 1390e3e9 manual
 // OFFSET: 0x00707720
 static int32_t OnUpdateStackCount(WOWGUID guid, uint32_t fieldOffset, uint32_t fieldSize, const void* oldValue, void* param) {
+    if (wxl::seam::Listening(WXL_EV_ItemStackChanged)) {
+        wxl::seam::Item::OnUpdateStackCount::Before(guid.m_guid, fieldOffset, fieldSize, oldValue, param);
+    }
     CGItem_C* item = static_cast<CGItem_C*>(ClntObjMgrObjectPtr(guid, TYPE_ITEM, __FILE__, __LINE__));
 
     if (item->m_item->m_itemFieldOwner == ClntObjMgrGetActivePlayer()) {
@@ -176,6 +180,9 @@ static int32_t OnUpdateDynamicFlags(WOWGUID guid, uint32_t fieldOffset, uint32_t
 // VERIFY: 0a592725 manual
 // OFFSET: 0x00707AE0
 static int32_t OnUpdateDurability(WOWGUID guid, uint32_t fieldOffset, uint32_t fieldSize, const void* oldValue, void* param) {
+    if (wxl::seam::Listening(WXL_EV_ItemDurabilityChanged)) {
+        wxl::seam::Item::OnUpdateDurability::Before(guid.m_guid, fieldOffset, fieldSize, oldValue, param);
+    }
     CGItem_C* item = static_cast<CGItem_C*>(ClntObjMgrObjectPtr(guid, TYPE_ITEM, __FILE__, __LINE__));
 
     if (item) {
@@ -1516,6 +1523,13 @@ WOWGUID CGItem_C::s_bindOnUseItem;
 // VERIFY: 92b5a602 manual
 // OFFSET: 0x00708C20
 int32_t CGItem_C::UseItem(WOWGUID* target, int32_t confirmed) {
+    void* self = this;
+    const uint64_t* wxlTarget = target ? &target->m_guid : nullptr;
+    int32_t gated = 0;
+    if (wxl::seam::Item::UseItem::Gate(&gated, &self, &wxlTarget, &confirmed)) {
+        return gated;
+    }
+
     if ((this->m_obj->m_type & TYPE_CONTAINER) || (this->m_itemFlags & 1)) {
         return 0;
     }

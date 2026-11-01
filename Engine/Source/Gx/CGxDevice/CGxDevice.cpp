@@ -16,6 +16,7 @@
 #include "Engine/Source/Os/Processor.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/ShaderEffect/Types.h"
+#include "WarcraftXL/Seams.h"
 
 // STATIC: 0x00A2DAF8
 const uint32_t CGxDevice::s_texFormatBitDepth[GxTexFormats_Last] = { 0, 32, 32, 16, 16, 16, 4, 8, 8, 16, 32, 32, 32 };
@@ -200,14 +201,14 @@ void CGxDevice::BufData(CGxBuf* buf, const void* data, uint32_t size, uint32_t o
 char* CGxDevice::BufLock(CGxBuf* buf) {
     buf->m_dirty = 1;
     buf->unk_001F = 0;
-    this->m_bufLocked[buf->m_pool->m_target] = buf;
+    this->m_bufLocked[GxPoolSlot(buf->m_pool->m_target)] = buf;
     return nullptr;
 }
 
 // VERIFY: da5b4d82 auto
 // OFFSET: 0x00683180
 int32_t CGxDevice::BufUnlock(CGxBuf* buf, uint32_t size) {
-    this->m_bufLocked[buf->m_pool->m_target] = nullptr;
+    this->m_bufLocked[GxPoolSlot(buf->m_pool->m_target)] = nullptr;
     return 1;
 }
 
@@ -281,6 +282,7 @@ void CGxDevice::DeviceSetRenderTarget(EGxBuffer buffer, CGxTex* texture, uint32_
 // VERIFY: 48d0bcc7 auto
 // OFFSET: 0x006843B0
 void CGxDevice::NotifyOnDeviceRestored() {
+    wxl::seam::Gx::NotifyOnDeviceRestored::Before(this);
     for (uint32_t i = 0; i < this->m_deviceRestoredCallbacks.Count(); i++) {
         this->m_deviceRestoredCallbacks[i]();
     }
@@ -540,7 +542,8 @@ void CGxDevice::ICursorDraw() {
     float top = 1.0f - static_cast<float>(y - this->m_cursorHotspotY) * invHeight;
     float bottom = 1.0f - static_cast<float>(y - this->m_cursorHotspotY + 32) * invHeight;
 
-    if (this->m_api == GxApi_D3d9 || this->m_api == GxApi_D3d9Ex) {
+    // The Vulkan device rasterizes with D3D9's pixel centres: the same half-pixel correction.
+    if (this->m_api == GxApi_D3d9 || this->m_api == GxApi_D3d9Ex || this->m_api == GxApi_Vulkan) {
         left -= invWidth * 0.5f;
         right -= invWidth * 0.5f;
         top += invHeight * 0.5f;
@@ -1027,6 +1030,11 @@ void CGxDevice::LightSet(uint32_t index, const CGxLight& light, const C3Vector& 
 // VERIFY: 97a9c89d manual
 // OFFSET: 0x00684850
 CGxBuf* CGxDevice::BufStream(EGxPoolTarget target, uint32_t itemSize, uint32_t itemCount) {
+    // A 32-bit index pool has no stream buffer: null, which no buffer of it is.
+    if (target >= GxPoolTargets_Last) {
+        return nullptr;
+    }
+
     CGxBuf* buf = this->m_streamBufs[target];
     CGxPool* pool = buf->m_pool;
 
@@ -1672,6 +1680,10 @@ void CGxDevice::DeviceCreatePools() {
 // VERIFY: 3ce50085 manual
 // OFFSET: 0x00684970
 void CGxDevice::IShaderLoad(CGxShader** shaders, EGxShTarget target, const char* path, const char* name, uint32_t permutations) {
+    if (wxl::seam::Listening(WXL_EV_ShaderLoad)) {
+        wxl::seam::Gx::IShaderLoad::Before(this, shaders, target, path, name, permutations);
+    }
+
     enum : uint32_t {
         Magic = 0x47585348, // 'GXSH'
         Version = 0x10003,

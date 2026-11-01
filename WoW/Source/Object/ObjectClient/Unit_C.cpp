@@ -148,6 +148,7 @@
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
+#include "WarcraftXL/Seams.h"
 
 static const float UNDERWATER_BUBBLE_THRESHOLD = 5.0f;
 static const float MOUSE_LOOK_SEND_FACING_DELTA = 0.1f;
@@ -772,6 +773,9 @@ int32_t ChannelSpellOrObjectChangeHandler(WOWGUID guid, uint32_t fieldOffset, ui
 // VERIFY: 1cb365b5 manual
 // OFFSET: 0x007419C0
 int32_t MountDisplayIDUpdateHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fieldSize, const void* oldValue, void* param) {
+    if (wxl::seam::Listening(WXL_EV_UnitMountChanged)) {
+        wxl::seam::Unit::MountDisplayIDUpdateHandler::Before(guid.m_guid, fieldOffset, fieldSize, oldValue, param);
+    }
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
@@ -1625,6 +1629,7 @@ void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     }
 
     this->UpdateDelayedSpellVisualKits();
+    wxl::seam::Unit::PreAnimate::After(this, frame);
 }
 
 // VERIFY: 8308766d manual
@@ -2236,6 +2241,7 @@ void CGUnit_C::RenderAutoTrackCursor() {
         return;
     }
 
+    wxl::seam::Unit::RenderAutoTrackCursor::Before(this);
     int32_t phase = OsGetAsyncTimeMs() % s_trackCursorPeriod;
     float size = (sinf(phase * 6.2831855f / static_cast<int32_t>(s_trackCursorPeriod)) + 1.0f) * 0.5f * (s_trackCursorMaxSize - s_trackCursorMinSize) + s_trackCursorMinSize;
     C3Vector position = this->m_movementData.GetPosition(CGUnit_C::s_trackingPosition);
@@ -2254,6 +2260,7 @@ void CGUnit_C::RenderAutoTrackCursor() {
     }
 
     g_theGxDevicePtr->RsPop();
+    wxl::seam::Unit::RenderAutoTrackCursor::After(this);
 }
 
 // VERIFY: dc8d76e1 auto
@@ -8014,7 +8021,7 @@ bool CGUnit_C::AnimSuppressesMovement() const {
         anim = this->m_worldModel->GetBoneSequenceId(0xFFFFFFFF);
     }
 
-    if (anim > 505) {
+    if (anim >= ANIM_COUNT || !g_animationDataDB.GetRecord(this->GetCurrentTorsoAnimId())) {
         return false;
     }
 
@@ -8376,7 +8383,7 @@ float CGUnit_C::GetSmoothFacing() const {
 void CGUnit_C::ChooseDefaultAnim(uint32_t& anim, int32_t force) const {
     CVehiclePassenger_C* passenger = this->m_vehiclePassenger;
 
-    if (passenger && passenger->m_state == 3 && passenger->GetLowerAnim(passenger->m_seatRec) != 506) {
+    if (passenger && passenger->m_state == 3 && passenger->GetLowerAnim(passenger->m_seatRec) != ANIM_COUNT) {
         return;
     }
 
@@ -8719,7 +8726,7 @@ void CGUnit_C::UpdateObjectEffectAnimationStates() {
             return;
         }
 
-        if (sequences[0].m_sequenceId < 506) {
+        if (sequences[0].m_sequenceId < ANIM_COUNT) {
             sequences[0].m_sequenceId = this->m_mountModel->ResolveSequenceFallback(sequences[0].m_sequenceId);
         }
     }
@@ -8729,11 +8736,11 @@ void CGUnit_C::UpdateObjectEffectAnimationStates() {
             return;
         }
 
-        if (sequences[1].m_sequenceId < 506) {
+        if (sequences[1].m_sequenceId < ANIM_COUNT) {
             sequences[1].m_sequenceId = this->m_worldModel->ResolveSequenceFallback(sequences[1].m_sequenceId);
         }
 
-        if (sequences[2].m_sequenceId < 506) {
+        if (sequences[2].m_sequenceId < ANIM_COUNT) {
             sequences[2].m_sequenceId = this->m_worldModel->ResolveSequenceFallback(sequences[2].m_sequenceId);
         }
     }
@@ -10278,6 +10285,7 @@ void CGUnit_C::OnDeath() {
 
     guid = this->m_obj->m_guid;
     CGGameUI::ClearInteractTarget(guid, 1);
+    wxl::seam::Unit::OnDeath::After(this);
 }
 
 // VERIFY: 2de1faa3 auto
@@ -11040,6 +11048,7 @@ int32_t CGUnit_C::BuildMovementUpdate(uint32_t time, uint32_t msgId, CDataStore*
 // VERIFY: fbc23c4e manual
 // OFFSET: 0x0071F0C0
 int32_t CGUnit_C::SendMovementUpdate(uint32_t time, uint32_t msgId, float value, uint32_t index, uint64_t transport, uint8_t seat) {
+    wxl::seam::Unit::SendMovementUpdate::Before(this, time, msgId, value, index, transport, seat);
     CDataStore msg;
     this->m_lastSentFacing = this->GetRawFacing();
 
@@ -14591,7 +14600,7 @@ void CGUnit_C::OnBaseAnimEnd(CM2Model* model, uint32_t boneId, uint32_t sequence
         if (seat) {
             bool ride;
 
-            if (passenger->GetLowerAnim(seat) != 506) {
+            if (passenger->GetLowerAnim(seat) != ANIM_COUNT) {
                 ride = (seat->m_flags & 0x2) && (static_cast<int32_t>(sequenceId) == seat->m_rideAnimStart || static_cast<int32_t>(sequenceId) == seat->m_rideAnimLoop);
             } else {
                 ride = (seat->m_flags & 0x4) && (static_cast<int32_t>(sequenceId) == seat->m_rideUpperAnimStart || static_cast<int32_t>(sequenceId) == seat->m_rideUpperAnimLoop);
@@ -14902,16 +14911,16 @@ void CGUnit_C::OnKeyBoneAnimEnd(CM2Model* model, uint32_t boneId, uint32_t seque
         torso.m_sequenceId = anim;
         CVehiclePassenger_C* passenger = this->m_vehiclePassenger;
         const VehicleSeatRec* seat = passenger ? passenger->m_seatRec : nullptr;
-        int32_t ridingLower = passenger && passenger->m_state == 3 && passenger->GetLowerAnim(seat) != 506;
+        int32_t ridingLower = passenger && passenger->m_state == 3 && passenger->GetLowerAnim(seat) != ANIM_COUNT;
 
         if (static_cast<int32_t>(boneId) == this->m_torsoKeyBone) {
-            if (!usedDefault && chosen == 506 && ridingLower) {
+            if (!usedDefault && chosen == ANIM_COUNT && ridingLower) {
                 this->UpdateObjectEffectAnimationStates();
                 return;
             }
         }
 
-        if (static_cast<int32_t>(boneId) != this->m_torsoKeyBone || !ridingLower || this->m_vehiclePassenger->GetUpperAnim(seat) == 506) {
+        if (static_cast<int32_t>(boneId) != this->m_torsoKeyBone || !ridingLower || this->m_vehiclePassenger->GetUpperAnim(seat) == ANIM_COUNT) {
             uint32_t current = this->m_worldModel->GetBoneSequenceId(0xFFFFFFFF);
 
             if (!IsUpperBodyAnim(anim) || !this->ShouldSplitTorsoAnimation(anim, current) || anim == current) {
@@ -16451,6 +16460,7 @@ void CGUnit_C::OnAuraRemoved(uint32_t index, uint8_t a3, AuraData* aura, int32_t
     }
 
     UnitCombatLogAuraAddedOrRemoved(this, aura, &spell, a3, 0);
+    wxl::seam::Unit::OnAuraRemoved::After(this, index, a3, aura, spellId);
 }
 
 // VERIFY: c0256707 auto
@@ -16473,6 +16483,7 @@ void CGUnit_C::OnAuraAdded(uint32_t index, uint8_t a3, AuraData* aura, int32_t s
             FrameScript_SignalEvent(SCRIPT_EVENT_UPDATE_SHAPESHIFT_FORM, nullptr);
         }
     }
+    wxl::seam::Unit::OnAuraAdded::After(this, index, a3, aura, spellId);
 }
 
 // VERIFY: 1f07a103 manual
@@ -23188,6 +23199,7 @@ void CGUnit_C::RenderTargetSelection() const {
         return;
     }
 
+    wxl::seam::Unit::RenderTargetSelection::Before(this);
     C3Vector position = const_cast<CGUnit_C*>(this)->GetModelPosition();
     float radius = this->m_selectionRadius;
     CAaBox box;
@@ -23239,6 +23251,7 @@ void CGUnit_C::RenderTargetSelection() const {
     }
 
     g_theGxDevicePtr->RsPop();
+    wxl::seam::Unit::RenderTargetSelection::After(this);
 }
 
 // VERIFY: 652f3dea manual
@@ -23281,6 +23294,7 @@ void CGUnit_C::RenderPetTargetSelection() const {
 
     C44Matrix matrix;
     CGObject_C::BuildSelectionRotMatrix(&matrix, &position);
+    wxl::seam::Unit::RenderPetTargetSelection::Before(this);
     g_theGxDevicePtr->RsPush();
 
     if (CGObject_C::SetCircleRenderStates()) {
@@ -23288,6 +23302,7 @@ void CGUnit_C::RenderPetTargetSelection() const {
     }
 
     g_theGxDevicePtr->RsPop();
+    wxl::seam::Unit::RenderPetTargetSelection::After(this);
 }
 
 // VERIFY: 24ac8386 auto

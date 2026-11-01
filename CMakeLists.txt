@@ -142,6 +142,7 @@ endif ()
 if (WOWDECOMP_ARCH_64)
     add_subdirectory(Tools/XvidDecoder)
 endif ()
+add_subdirectory(WarcraftXL)
 
 enable_testing()
 add_subdirectory(Tools/Tests)

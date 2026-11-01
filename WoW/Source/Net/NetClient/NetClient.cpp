@@ -10,6 +10,8 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/WowServices/HMAC.h"
+#include "WarcraftXL/Seams.h"
+#include "WarcraftXL/Points.h"
 
 // STATIC: 0x00AD2ED0
 static TSList<NETCLIENTNODE> s_clientList;
@@ -271,6 +273,14 @@ void NetClient::ResetHandler(NETMESSAGE msgId) {
 // VERIFY: 59f00590 auto
 // OFFSET: 0x00631FE0
 int32_t NetClient::ProcessMessage(uint32_t timeReceived, CDataStore* msg, int32_t unused_a4) {
+    WXL_POINT_4(this, timeReceived, msg, unused_a4); // wxl.point
+    void* self = this;
+    void* message = msg;
+    int32_t gated = 0;
+    if (wxl::seam::NetClient::ProcessMessage::Gate(&gated, &self, &timeReceived, &message, &unused_a4)) {
+        return gated;
+    }
+
     s_stats[4]++;
 
     uint16_t msgId;
@@ -399,12 +409,15 @@ int32_t NetClient::HandleConnect() {
     this->m_netState = NS_CONNECTED;
     NetClient::PopObjMgr();
 
+    wxl::seam::NetClient::HandleConnect::After(1, this);
     return 1;
 }
 
 // VERIFY: df419859 auto
 // OFFSET: 0x00632540
 int32_t NetClient::HandleDisconnect() {
+    wxl::seam::NetClient::HandleDisconnect::Before(this);
+
     if (this->m_objMgr) {
         NetClient::PushObjMgr(this->m_objMgr);
     }
@@ -574,6 +587,12 @@ NetClient::NetClient() {
 // VERIFY: 3e4c9045 manual
 // OFFSET: 0x00632B50
 void NetClient::Send(CDataStore* msg) {
+    void* self = this;
+    void* message = msg;
+    if (wxl::seam::NetClient::Send::Gate(&self, &message)) {
+        return;
+    }
+
     if (this->m_netState != NS_CONNECTED) {
         return;
     }

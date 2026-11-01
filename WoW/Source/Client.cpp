@@ -4,6 +4,7 @@
 #include <cstring>
 #include "Client.h"
 #include "DevRemote.h"
+#include "WarcraftXL/Seams.h"
 #include "Engine/Source/Base/Base.h"
 #include "Engine/Source/Base/CmdLine.h"
 #include "Engine/Source/BlizzardCore/OggDecompress.h"
@@ -148,6 +149,7 @@ static const _ARGLIST s_wowArgList[] = {
     { 0, CMD_HW_DETECT, "hwdetect", nullptr },
     { 0, CMD_CONSOLE, "console", nullptr },
     { 0x20000, CMD_GX_OVERRIDE, "gxoverride", nullptr },
+    { 0, CMD_VULKAN, "vulkan", nullptr },
 };
 
 // STATIC: 0x00AB6164
@@ -512,6 +514,8 @@ void ZoneDebugDestroy() {
 // VERIFY: a6d33d4d auto
 // OFFSET: 0x00402910
 static void WowClientDestroy() {
+    wxl::seam::Client::Destroy::Before();
+
     ValidateNameDestroy();
     DeclinedWordsDestroy();
     SpellVisualsShutdown();

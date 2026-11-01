@@ -21,12 +21,13 @@
 #include "Engine/Source/Tempest/C33Matrix.h"
 #include "Engine/Source/Tempest/C3Ray.h"
 #include "Engine/Source/Tempest/NTempest.h"
+#include "WarcraftXL/Profile.h"
 
 // STATIC: 0x00A45374
-const uint32_t s_localLighting[M2BLEND_COUNT] = { 1, 1, 1, 1, 1, 0, 0 };
+const uint32_t s_localLighting[M2BLEND_COUNT] = { 1, 1, 1, 1, 1, 0, 0, 1 };
 
 // STATIC: 0x00A453B0
-const uint32_t s_blendModes[3][M2BLEND_COUNT] = { { 0, 1, 2, 10, 3, 4, 5 }, { 2, 2, 2, 10, 3, 4, 5 }, { 2, 2, 2, 10, 3, 4, 5 } };
+const uint32_t s_blendModes[3][M2BLEND_COUNT] = { { 0, 1, 2, 10, 3, 4, 5, 12 }, { 2, 2, 2, 10, 3, 4, 5, 12 }, { 2, 2, 2, 10, 3, 4, 5, 12 } };
 
 // STATIC: 0x00AF5898
 uint32_t CM2Scene::s_optFlags = 0xFFFFFFFF;
@@ -48,6 +49,7 @@ void CM2Scene::SetTime(uint32_t time) {
 // VERIFY: fb95d1fc auto
 // OFFSET: 0x0081C9C0
 void CM2Scene::AdvanceTime(uint32_t delta) {
+    WXL_CORE_ZONE("M2.AdvanceTime");
     this->m_time += delta;
     this->m_cache->UpdateShared();
     this->m_cache->GarbageCollect(0);
@@ -89,6 +91,8 @@ uint32_t ParticleBlendToM2Blend(uint32_t blend) {
             return M2BLEND_MOD2X;
         case 10:
             return M2BLEND_NO_ALPHA_ADD;
+        case GxBlend_BlendAdd: // WarcraftXL: M2 blend mode 7
+            return M2BLEND_BLEND_ADD;
         default:
             return M2BLEND_OPAQUE;
     }
@@ -653,7 +657,7 @@ M2HitRec* CM2Scene::HitTestGeometry(const CM2Model* model, uint32_t pass, const 
             this->TransformHitTestVerticesBlend(model, skinData, section, pass, dir, d);
         }
 
-        const uint16_t* indices = &skinData->m_indices[section->m_indexStart];
+        const uint16_t* indices = &skinData->m_indices[M2SkinSectionIndexStart(*skinData, *section)];
         best = this->IntersectHitTestTriangles(indices, indices + section->m_indexCount, section->m_vertexStart, start, pass, rec, t, best);
     }
 
@@ -1464,7 +1468,8 @@ void __stdcall CM2Scene::ComputeElementShaders(M2Element* element) {
     uint32_t boneInfluences = element->m_skinSection->m_boneInfluences;
     int32_t alphaTest;
 
-    if (material->m_blendMode == M2BLEND_OPAQUE) {
+    // WarcraftXL: blend add (7) adds colour where alpha is 0 too, so it is not alpha-tested
+    if (material->m_blendMode == M2BLEND_OPAQUE || material->m_blendMode == M2BLEND_BLEND_ADD) {
         alphaTest = 0;
     } else if (material->m_blendMode == M2BLEND_ALPHA_KEY) {
         alphaTest = static_cast<int32_t>(element->m_alpha * 224.0f);
@@ -1685,6 +1690,7 @@ M2Element* CM2Scene::AddParticleElement(CParticleEmitter2* emitter, CM2Model* mo
 // VERIFY: d0feeb6c manual
 // OFFSET: 0x00821A20
 int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
+    WXL_CORE_ZONE("M2.Animate");
     this->m_frameStamp++;
 
     uint32_t optFlags = this->m_cache->m_flags & 0xE000;
@@ -2213,6 +2219,7 @@ void CM2Scene::Release() {
 // VERIFY: 610b7e45 manual
 // OFFSET: 0x00823CB0
 void CM2Scene::Draw(M2PASS pass) {
+    WXL_CORE_ZONE("M2.Draw");
     if (!((1 << pass) & this->m_passMask)) {
         return;
     }

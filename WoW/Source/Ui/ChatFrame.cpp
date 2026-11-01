@@ -1,4 +1,5 @@
 #include "ChatFrame.h"
+#include "WarcraftXL/Seams.h"
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -703,7 +704,8 @@ static void SendChatEvent(ChatChannel* channel, uint32_t language, const char* t
 
 // VERIFY: 4dbf06e6 manual
 // OFFSET: 0x004FDD80
-void CGChat::RecordChat(const char* text, int32_t type, const char* senderName, WOWGUID senderGuid, uint32_t senderUnk, uint32_t a6, const char* channelName, uint32_t lineID, const CGPlayer_C* player) {
+void CGChat::RecordChat(const char* text, int32_t type, const char* senderName, WOWGUID senderGuid, uint32_t senderUnk, uint32_t zoneChannelID, const char* channelName, uint32_t lineID, const CGPlayer_C* player) {
+    wxl::seam::Chat::RecordChat::Before(text, type, senderName, senderGuid.m_guid, senderUnk, zoneChannelID, channelName, lineID, player);
     if (!s_chatHistoryInitialized) {
         for (uint32_t i = 0; i < sizeof(CGChat::m_chatHistory) / sizeof(CGChat::m_chatHistory[0]); i++) {
             ChatRecord* record = &CGChat::m_chatHistory[i];
@@ -734,7 +736,7 @@ void CGChat::RecordChat(const char* text, int32_t type, const char* senderName, 
     record->m_type = type;
     record->m_senderGuid = senderGuid;
     record->m_senderUnk = senderUnk;
-    record->m_unk17B0 = a6;
+    record->m_unk17B0 = zoneChannelID;
 
     if (senderName) {
         SStrCopy(record->m_senderName, senderName, sizeof(record->m_senderName));
@@ -794,7 +796,7 @@ THROTTLEDCHAT::~THROTTLEDCHAT() {
 
 // VERIFY: f592c07c manual
 // OFFSET: 0x00502D00
-void CGChat::QueueChatText(const char* text, int32_t type, const char* senderName, const char* targetName, uint32_t language, const char* channelName, const char* flags, int32_t queued, int32_t a9, WOWGUID senderGuid, uint32_t senderUnk, WOWGUID targetGuid, int32_t achievementID, bool isGM, const ChatConversation* conversation) {
+void CGChat::QueueChatText(const char* text, int32_t type, const char* senderName, const char* targetName, uint32_t language, const char* channelName, const char* flags, int32_t queued, int32_t unused, WOWGUID senderGuid, uint32_t senderUnk, WOWGUID targetGuid, int32_t achievementID, bool isGM, const ChatConversation* conversation) {
     PENDINGCHAT* chat = CGChat::s_pendingChat.NewNode(2, 0, 0);
 
     chat->m_senderGuid = senderGuid;
@@ -805,7 +807,7 @@ void CGChat::QueueChatText(const char* text, int32_t type, const char* senderNam
     chat->m_targetName = targetName ? SStrDupA(targetName, __FILE__, __LINE__) : nullptr;
     chat->m_language = language;
     chat->m_queued = queued;
-    chat->unused_0030 = a9;
+    chat->unused_0030 = unused;
     chat->m_achievementID = achievementID;
     chat->m_isGM = isGM;
     chat->m_conversation = conversation ? new (SMemAlloc(sizeof(ChatConversation), __FILE__, __LINE__, 0)) ChatConversation(*conversation) : nullptr;
@@ -823,6 +825,8 @@ void CGChat::QueueChatText(const char* text, int32_t type, const char* senderNam
     } else {
         chat->m_flags[0] = 0;
     }
+
+    wxl::seam::Chat::QueueChatText::After(text, type, senderName, targetName, language, channelName, flags, queued, unused, senderGuid.m_guid, senderUnk, targetGuid.m_guid, achievementID, isGM, conversation);
 }
 
 // VERIFY: 5382bfae auto
@@ -1033,6 +1037,7 @@ bool SpamFilter(char* text, bool cache) {
 // VERIFY: 812184e4 manual
 // OFFSET: 0x00509DD0
 void CGChat::AddChatMessage(const char* text, int32_t type, const char* senderName, uint32_t language, const char* channelName, const char* targetName, const char* flags, WOWGUID senderGuid, uint32_t senderUnk, WOWGUID targetGuid, int32_t achievementID, bool isGM, const ChatConversation* conversation) {
+    wxl::seam::Chat::AddChatMessage::Before(text, type, senderName, language, channelName, targetName, flags, senderGuid.m_guid, senderUnk, targetGuid.m_guid, achievementID, isGM, conversation);
     if (type >= CHAT_MSG_MAX) {
         SErrDisplayAppFatalMessage("", "", 0);
     }
@@ -1483,6 +1488,7 @@ emoteDone:
 // VERIFY: 71191980 manual
 // OFFSET: 0x0050BE70
 int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
+    wxl::seam::Chat::ChatMessageReceived::Before(msg, isGM);
     char channelName[128];
     memset(channelName, 0, sizeof(channelName));
 
@@ -1532,6 +1538,7 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
             msg->Get(chatTag);
 
             if (FriendList::s_friendList && FriendList::s_friendList->IsIgnored(targetGuid, true)) {
+                wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
                 return 1;
             }
 
@@ -1549,6 +1556,7 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
             msg->Get(chatTag);
 
             if (FriendList::s_friendList && FriendList::s_friendList->IsIgnored(senderGuid, true)) {
+                wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
                 return 1;
             }
 
@@ -1621,6 +1629,7 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
             if ((type == CHAT_MSG_WHISPER || type == CHAT_MSG_BATTLENET) && (chatTag & 0x8) && !(chatTag & 0x4) && language != 0xFFFFFFFF) {
                 if ((!player || senderGuid != player->m_obj->m_guid) && (!FriendList::s_friendList || !FriendList::s_friendList->IsFriend(senderGuid)) && !CGChat::IsInWhisperHistory(senderGuid)) {
                     CGChat::SendIgnoredResponse(senderGuid, 1);
+                    wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
                     return 1;
                 }
             }
@@ -1628,6 +1637,7 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
             if (FriendList::s_friendList && FriendList::s_friendList->IsIgnored(senderGuid, true) && !(chatTag & 0x4)) {
                 if (type == CHAT_MSG_WHISPER) {
                     if (language == 0xFFFFFFFF) {
+                        wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
                         return 1;
                     }
 
@@ -1635,6 +1645,7 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
                 }
 
                 if (type != CHAT_MSG_WHISPER_INFORM && type != CHAT_MSG_IGNORED && type != CHAT_MSG_RESTRICTED) {
+                    wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
                     return 1;
                 }
             }
@@ -1645,10 +1656,12 @@ int32_t CGChat::ChatMessageReceived(CDataStore* msg, bool isGM) {
 
     if (!msg->IsRead()) {
         msg->Reset();
+        wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
         return 1;
     }
 
     CGChat::AddChatMessage(text, type, senderName, language, channelName, targetName, flags, senderGuid, senderUnk, targetGuid, achievementID, isGM, nullptr);
+    wxl::seam::Chat::ChatMessageReceived::After(1, msg, isGM);
     return 1;
 }
 
@@ -3098,6 +3111,7 @@ void CGChat::LogXPGain(CGUnit_C* unit, int32_t amount, int32_t type, int32_t bon
 // VERIFY: 294836e5 manual
 // OFFSET: 0x0050C720
 int32_t Packet_SMSG_LOG_XPGAIN(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    wxl::seam::Chat::Packet_SMSG_LOG_XPGAIN::Before(param, msgId, time, msg);
     WOWGUID guid = WOWGUID();
     msg->Get(guid.m_guid);
     uint32_t amount = 0;
@@ -3321,6 +3335,9 @@ void CGChat::AddTextEmoteMessage(const WOWGUID& guid, uint32_t emote, const char
 // VERIFY: d2a42dd2 auto
 // OFFSET: 0x00504070
 int32_t CGChat::OnTextEmote(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    if (wxl::seam::Listening(WXL_EV_TextEmote)) {
+        wxl::seam::Chat::OnTextEmote::Before(param, msgId, time, msg);
+    }
     WOWGUID guid;
     uint32_t emote;
     uint32_t emoteNum;
@@ -3443,6 +3460,7 @@ const char* CGChat::GetChannelStringForDisplay(int32_t session, int32_t* type) {
 // VERIFY: 5db308f7 manual
 // OFFSET: 0x00501710
 PENDINGCHAT::~PENDINGCHAT() {
+    wxl::seam::Chat::DestroyPendingChat::Before(this);
     if (this->m_text) {
         SMemFree(this->m_text, __FILE__, __LINE__, 0);
     }
