@@ -6,6 +6,7 @@
 #include "Engine/Source/Frame/CSimpleModel.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
+#include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -332,6 +333,33 @@ static int32_t Script_SetCharacterCreateFacing(lua_State* L) {
     return 1;
 }
 
+#if defined(WOWDECOMP_DEV_REMOTE)
+// Not in the original, dev builds only: DevSetCharacterCreateView(scale, x, y, z) scales and moves the character
+// creation model in front of the scene's camera, for close-ups (until the next race, sex or facing change).
+static int32_t Script_DevSetCharacterCreateView(lua_State* L) {
+    CM2Model* model = CCharacterCreation::m_character ? CCharacterCreation::m_character->m_data.m_model : nullptr;
+    if (!model) {
+        return 0;
+    }
+    C3Vector position(static_cast<float>(luaL_optnumber(L, 2, 0.0)), static_cast<float>(luaL_optnumber(L, 3, 0.0)), static_cast<float>(luaL_optnumber(L, 4, 0.0)));
+    model->SetWorldTransform(position, CCharacterCreation::m_charFacing, static_cast<float>(luaL_optnumber(L, 1, 1.0)));
+    return 0;
+}
+
+// Dev builds only: DevSetCharacterCreateGeosets(first, last, visible[, optimize]) shows or hides meshes first to last.
+static int32_t Script_DevSetCharacterCreateGeosets(lua_State* L) {
+    CM2Model* model = CCharacterCreation::m_character ? CCharacterCreation::m_character->m_data.m_model : nullptr;
+    if (!model) {
+        return 0;
+    }
+    model->SetGeometryVisible(static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<uint32_t>(luaL_checknumber(L, 2)), static_cast<int32_t>(luaL_checknumber(L, 3)));
+    if (luaL_optnumber(L, 4, 1.0) != 0.0) {
+        model->OptimizeVisibleGeometry();
+    }
+    return 0;
+}
+#endif
+
 // VERIFY: 8699a7d2 auto
 // OFFSET: 0x004E0C60
 static int32_t Script_CreateCharacter(lua_State* L) {
@@ -605,6 +633,10 @@ void CharacterCreateRegisterScriptFunctions() {
     for (uint32_t i = 0; i < sizeof(s_scriptFunctions) / sizeof(s_scriptFunctions[0]); i++) {
         FrameScript_RegisterFunction(s_scriptFunctions[i].m_name, s_scriptFunctions[i].m_method);
     }
+#if defined(WOWDECOMP_DEV_REMOTE)
+    FrameScript_RegisterFunction("DevSetCharacterCreateView", &Script_DevSetCharacterCreateView);
+    FrameScript_RegisterFunction("DevSetCharacterCreateGeosets", &Script_DevSetCharacterCreateGeosets);
+#endif
 }
 
 // VERIFY: 50e76597 auto
@@ -613,4 +645,8 @@ void CharacterCreateUnregisterScriptFunctions() {
     for (uint32_t i = 0; i < sizeof(s_scriptFunctions) / sizeof(s_scriptFunctions[0]); i++) {
         FrameScript_UnregisterFunction(s_scriptFunctions[i].m_name);
     }
+#if defined(WOWDECOMP_DEV_REMOTE)
+    FrameScript_UnregisterFunction("DevSetCharacterCreateView");
+    FrameScript_UnregisterFunction("DevSetCharacterCreateGeosets");
+#endif
 }
