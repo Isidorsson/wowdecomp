@@ -124,7 +124,12 @@ GxD3dIndexedDraw g_gxLastIndexedDraw = {};
 // VERIFY: 0b88acbc auto
 // OFFSET: 0x008C8DE0
 EGxApi GxDefaultApi() {
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: Vulkan, the one device here with 32-bit index pools, which retail models need.
+    return GxApi_Vulkan;
+#else
     return GxApi_D3d9;
+#endif
 }
 
 // VERIFY: cef2b995 auto
