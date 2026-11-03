@@ -117,6 +117,20 @@ TEST(CreatureDisplaysDefaultsToStockAndParses) {
     CHECK(error.find("creature_displays") != std::string::npos);
 }
 
+TEST(PlayerBodiesDefaultsToStockAndParses) {
+    Config config;
+    std::string error;
+
+    CHECK(ParseConfig("mode=local\npath=E:/Retail\n", s_base, config, error));
+    CHECK(config.playerBodies == Retail::PlayerBodies::Stock);
+    CHECK(ParseConfig("mode=local\npath=E:/Retail\nplayer_bodies=retail\n", s_base, config, error));
+    CHECK(config.playerBodies == Retail::PlayerBodies::Retail);
+    CHECK(ParseConfig("mode=local\npath=E:/Retail\nplayer_bodies=stock\n", s_base, config, error));
+    CHECK(config.playerBodies == Retail::PlayerBodies::Stock);
+    CHECK(!ParseConfig("mode=local\npath=E:/Retail\nplayer_bodies=hd\n", s_base, config, error));
+    CHECK(error.find("player_bodies") != std::string::npos);
+}
+
 TEST(BuildCacheFoldersAreNamedByProductAndBuild) {
     Config config;
     config.cache = "C:/Cache";

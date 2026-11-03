@@ -245,8 +245,11 @@ bool CascSource::Exists(const char* name, std::string& error) {
     uint32_t race;
     uint32_t gender;
     WarpedBakeRequest bake;
+    PlayerAppearance appearance;
 
-    if (ParseWarpedBakeName(normalized, bake)) {
+    if (ParsePlayerSkinName(normalized, appearance)) {
+        // Composed on the read below and kept for the open.
+    } else if (ParseWarpedBakeName(normalized, bake)) {
         if (HasConvertedCache(ConvertedBakePath(this->m_config, bake.fileDataId, bake.race, bake.gender), ConverterKey())) {
             return true;
         }
@@ -296,6 +299,11 @@ bool CascSource::Read(const char* name, std::vector<uint8_t>& bytes, std::string
 
     if (ParseWarpedBakeName(normalized, bake)) {
         return this->ReadWarpedBake(bake, bytes, error);
+    }
+
+    PlayerAppearance appearance;
+    if (ParsePlayerSkinName(normalized, appearance)) {
+        return this->ReadPlayerSkin(normalized, appearance, bytes, error);
     }
 
     // Before the FileDataID rule: retail/91654100.skin is view 0 of model 916541, not FileDataID 91654100.

@@ -22,6 +22,15 @@ enum class CreatureDisplays {
 
 bool ParseCreatureDisplays(const std::string& text, CreatureDisplays& mode);
 
+// Which body a player draws on (RetailPlayerBody.h). Stock: the installed body, as before. Retail: the race's retail
+// HD body, its skin composed from the player's look.
+enum class PlayerBodies {
+    Stock,
+    Retail,
+};
+
+bool ParsePlayerBodies(const std::string& text, PlayerBodies& mode);
+
 // RetailCasc.ini. Paths are absolute after parsing: relative ones resolve against the ini's folder.
 struct Config {
     StorageMode mode = StorageMode::Online;
@@ -36,6 +45,7 @@ struct Config {
     uint32_t convertedCacheMb = 2048; // The converted cache's cap; 0 leaves it uncapped.
     uint32_t decodedCacheMb = 4096;   // The decoded cache's cap; 0 leaves it uncapped.
     CreatureDisplays creatureDisplays = CreatureDisplays::Stock;
+    PlayerBodies playerBodies = PlayerBodies::Stock;
 };
 
 // Where this build's caches live: "<cache>/<product>-<build key>", or "<product>-local" without a build key.

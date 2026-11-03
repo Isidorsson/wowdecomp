@@ -59,7 +59,7 @@ TEST(AGroupWithoutAChoiceShowsItsDefaultVariant) {
     std::vector<uint32_t> meshes = Retail::RetailBodyGeosets(Look({}), MODEL);
 
     CHECK(Shows(meshes, 1) && Shows(meshes, 101) && Shows(meshes, 401) && Shows(meshes, 701) && Shows(meshes, 3401));
-    // No x01 mesh: the lowest variant the model has.
+    // The head swap defaults to the head (3202), not x01.
     CHECK(Shows(meshes, 3202));
 }
 
@@ -77,7 +77,7 @@ TEST(AHeadSwapWithoutAChoiceShowsTheHeadNotTheStub) {
 
 // Retail's default is variant 1: a retail-only group (19 and up) without an x01 mesh draws nothing unless chosen. The
 // void elf body's only head attachment is 2405, tendrils drawn with a multiply blend, which the lowest-variant default
-// hung across Magister Umbric's face (128688). Groups below 19 keep the lowest variant: ears have no 701, only 702.
+// hung across Magister Umbric's face (128688). Ears keep the lowest variant: this body has no 701, only 702.
 static const std::vector<uint32_t> VOID_ELF_MODEL = { 0, 1, 2, 702, 2405, 3201, 3202, 4004, 4104 };
 
 TEST(ARetailOnlyGroupWithoutX01DrawsNothingUnlessChosen) {
@@ -85,6 +85,19 @@ TEST(ARetailOnlyGroupWithoutX01DrawsNothingUnlessChosen) {
 
     CHECK(!Shows(meshes, 2405) && !Shows(meshes, 4004) && !Shows(meshes, 4104));
     CHECK(Shows(meshes, 702));
+}
+
+// Retail's default for the facial groups is x01 too, and nothing without one: the undead bodies have no 301, and their
+// lowest moustache mesh 302 is the "Strapped" face feature, a strap across the eyes their "None" choice names no mesh
+// for. Ears alone default to 702 (Wowhead's viewer), which is also the only ear many bodies have.
+static const std::vector<uint32_t> UNDEAD_MODEL = { 0, 1, 2, 202, 203, 302, 303, 304, 401, 702, 3202 };
+
+TEST(AFacialGroupWithoutX01DrawsNothingUnlessChosen) {
+    std::vector<uint32_t> meshes = Retail::RetailBodyGeosets(Look({}), UNDEAD_MODEL);
+
+    CHECK(Shows(meshes, 200) && Shows(meshes, 300) && !Shows(meshes, 202) && !Shows(meshes, 302));
+    CHECK(Shows(meshes, 702) && Shows(meshes, 401));
+    CHECK(Shows(Retail::RetailBodyGeosets(Look({ { 3, 2 } }), UNDEAD_MODEL), 302));
 }
 
 TEST(AChosenRetailOnlyVariantWithoutX01Shows) {

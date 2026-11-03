@@ -7,6 +7,8 @@
 // rows always win, save an empty icon. The client puts a stock folder before each name (Item\ObjectComponents\Weapon\ + model), so a
 // served row names files "retail-<fdid>", which CascSource reads in any folder.
 
+static constexpr uint32_t BOOTED_FEET = 2002;   // The foot without toes, under boots.
+
 static int32_t StockRecord(const WowClientDB_RLE<ItemDisplayInfoRec>& db, int32_t id, ItemDisplayInfoRec* rec) {
     if (id < db.m_minID || id > db.m_maxID) {
         return 0;
@@ -103,6 +105,24 @@ static int32_t ServedRecord(int32_t id, ItemDisplayInfoRec* rec) {
     return 1;
 }
 
+int32_t RetailItemDisplayRecord(int32_t id, ItemDisplayInfoRec* rec) {
+    return ServedRecord(id, rec);
+}
+
+bool RetailHeadHelmPath(char* path, size_t size) {
+    static const char* const HEAD_FOLDER = "Item\\ObjectComponents\\Head\\";
+    size_t folder = std::strlen(HEAD_FOLDER);
+    if (std::strncmp(path, HEAD_FOLDER, folder) != 0) {
+        return false;
+    }
+    std::string moved = std::string(Retail::RETAIL_HEAD_HELM_FOLDER) + (path + folder);
+    if (moved.size() >= size) {
+        return false;
+    }
+    std::memcpy(path, moved.c_str(), moved.size() + 1);
+    return true;
+}
+
 static std::map<int32_t, std::string> s_stockIcons;
 
 // A downported stock row keeps the retail id but names no icon when no appearance gave the display one, so it takes
@@ -136,13 +156,37 @@ void LogItemGeosetFallback(const char* model, uint32_t requested, uint32_t drawn
     }
 }
 
+uint32_t RetailFeetGeoset(int32_t bootsDisplayId) {
+    constexpr int32_t FEET_GROUP = 2000;
+    constexpr size_t FEET_GEOSET_GROUP = 1;
+    const Retail::RetailItemDisplays* displays = bootsDisplayId > 0 ? Retail::CascSource::Instance().ItemDisplays() : nullptr;
+    const Retail::RetailItemDisplay* display = displays ? displays->Display(static_cast<uint32_t>(bootsDisplayId)) : nullptr;
+    if (!display) {
+        return BOOTED_FEET;
+    }
+    int32_t value = static_cast<int32_t>(display->geosetGroups[FEET_GEOSET_GROUP]);
+    return value < 0 ? 0 : value ? static_cast<uint32_t>(FEET_GROUP + value) : BOOTED_FEET;
+}
+
 #else
 
 void LogItemGeosetFallback(const char*, uint32_t, uint32_t) {
 }
 
+uint32_t RetailFeetGeoset(int32_t) {
+    return BOOTED_FEET;
+}
+
 static int32_t ServedRecord(int32_t, ItemDisplayInfoRec*) {
     return 0;
+}
+
+int32_t RetailItemDisplayRecord(int32_t, ItemDisplayInfoRec*) {
+    return 0;
+}
+
+bool RetailHeadHelmPath(char*, size_t) {
+    return false;
 }
 
 static void FillStockIcon(int32_t, ItemDisplayInfoRec*) {

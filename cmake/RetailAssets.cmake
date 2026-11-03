@@ -25,8 +25,6 @@ add_library(RetailCore STATIC
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailSecondUv.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailBoneWindows.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailPhysics.cpp
-    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailSkinLayout.cpp
-    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/Decimate.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailViews.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/HelmFit.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailNpcDisplay.cpp
@@ -38,6 +36,12 @@ add_library(RetailCore STATIC
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/BakeBlp.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailRaces.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailBodyLook.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailCustomization.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailPlayerBody.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailPlayerLook.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailComposite.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailPlayerSkin.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailGuildTabards.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailIndex.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailIndexSets.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/RetailIndexSearch.cpp
@@ -106,6 +110,7 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 add_library(RetailAssets STATIC
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSource.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSourceNpc.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSourcePlayer.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSourceBrowser.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSourceStorage.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/CascSourcePrefetch.cpp

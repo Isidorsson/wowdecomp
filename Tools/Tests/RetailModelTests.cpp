@@ -176,6 +176,24 @@ TEST(BoneInfluencesFitTheVertices) {
     CHECK(GetU16(out, RecordAt(out, SkinAt::SECTIONS, 0, 0x30) + 0x10) == 2);
 }
 
+TEST(BoneInfluencesFitTheVerticesOfASubmeshPastIndex65535) {
+    std::vector<uint8_t> out;
+    std::string error;
+
+    // The submesh starts at index 65536 (Level 1, start 0) on the two-bone vertex; the 16-bit start alone names the
+    // one-bone vertex the skin's first 65536 indices draw.
+    std::vector<uint8_t> skin = NewSkin();
+    std::vector<uint8_t> indices(0x10000 * 2, 0);
+    indices.insert(indices.end(), { 1, 0, 1, 0, 1, 0 });
+    AddArray(skin, SkinAt::VERTICES, 2, Concat({ { 0, 0 }, { 1, 0 } }));
+    AddArray(skin, SkinAt::INDICES, 0x10000 + 3, indices);
+    AddArray(skin, SkinAt::SECTIONS, 1, SkinSection(1, 0, 0, 3, 1));
+    AddArray(skin, SkinAt::BATCHES, 1, SkinBatch(0, 0, 1));
+
+    CHECK(ConvertSkin({ skin, WeightedModel(1), 0 }, out, error));
+    CHECK(GetU16(out, RecordAt(out, SkinAt::SECTIONS, 0, 0x30) + 0x10) == 2);
+}
+
 TEST(BoneCountMaxIsTheViewsStockPalette) {
     std::vector<uint8_t> out;
     std::string error;

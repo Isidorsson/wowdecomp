@@ -50,6 +50,17 @@ namespace SkinAt {
     constexpr size_t HEADER = 0x30;
 }
 
+namespace SectionAt {
+    constexpr size_t LEVEL = 0x02;   // The high half of INDEX_START.
+    constexpr size_t VERTEX_START = 0x04;
+    constexpr size_t VERTEX_COUNT = 0x06;
+    constexpr size_t INDEX_START = 0x08;
+    constexpr size_t INDEX_COUNT = 0x0A;
+    constexpr size_t BONE_COUNT = 0x0C;
+    constexpr size_t BONE_COMBO = 0x0E;
+    constexpr size_t BONE_INFLUENCES = 0x10;
+}
+
 namespace SequenceAt {
     constexpr size_t ID = 0x00;
     constexpr size_t VARIATION = 0x02;
@@ -89,6 +100,11 @@ inline T Get(const std::vector<uint8_t>& data, size_t at) {
 template <typename T>
 inline void Put(std::vector<uint8_t>& data, size_t at, T value) {
     std::memcpy(data.data() + at, &value, sizeof(T));
+}
+
+// The first index of the submesh record at, Level (its high half) included.
+inline uint32_t SectionIndexStart(const std::vector<uint8_t>& skin, size_t at) {
+    return uint32_t(Get<uint16_t>(skin, at + SectionAt::LEVEL)) << 16 | Get<uint16_t>(skin, at + SectionAt::INDEX_START);
 }
 
 inline bool Fail(std::string& error, const std::string& message) {

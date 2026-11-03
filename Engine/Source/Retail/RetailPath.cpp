@@ -1,4 +1,5 @@
 #include "Engine/Source/Retail/RetailPath.h"
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -229,8 +230,9 @@ bool ClaimsPath(const std::string& normalized, const AliasTable& aliases) {
     uint32_t id;
     RaceFileRequest request;
     WarpedBakeRequest bake;
+    PlayerAppearance appearance;
     return ParseRetailPath(normalized, id) || ParseRaceFileName(normalized, request) || ParseWarpedBakeName(normalized, bake)
-        || ParseNpcBodyPath(normalized, id) || (aliases.Size() && aliases.Find(normalized, id));
+        || ParseNpcBodyPath(normalized, id) || ParsePlayerSkinName(normalized, appearance) || (aliases.Size() && aliases.Find(normalized, id));
 }
 
 std::string SkinPathFor(const std::string& model, uint32_t view) {
@@ -260,6 +262,52 @@ bool ParseNpcBakeName(const std::string& normalized, uint32_t& fileDataId, uint3
 
 std::string NpcBodyModelName(uint32_t fileDataId) {
     return "Character\\" + RetailFileName(fileDataId) + NPC_BODY_MARK + ".m2";
+}
+
+constexpr const char* PLAYER_SKIN_MARK = "player-";
+constexpr size_t PLAYER_LOOK_FIELDS = 8;
+constexpr size_t PLAYER_GUILD_FIELDS = 6;
+constexpr size_t PLAYER_GUILD_FIRST = PLAYER_LOOK_FIELDS + PLAYER_WORN_SLOTS;
+constexpr size_t PLAYER_SKIN_FIELDS = PLAYER_GUILD_FIRST + PLAYER_GUILD_FIELDS;
+
+std::string PlayerSkinName(const PlayerAppearance& appearance) {
+    const GuildDesign& guild = appearance.guild;
+    uint32_t fields[PLAYER_SKIN_FIELDS] = { appearance.race, appearance.sex, appearance.classId, appearance.skin, appearance.face, appearance.hairStyle,
+        appearance.hairColor, appearance.facialHair };
+    std::copy(appearance.worn.begin(), appearance.worn.end(), fields + PLAYER_LOOK_FIELDS);
+    const uint32_t guildFields[PLAYER_GUILD_FIELDS] = { guild.worn, guild.background, guild.border, guild.borderColor, guild.emblem, guild.emblemColor };
+    std::copy(guildFields, guildFields + PLAYER_GUILD_FIELDS, fields + PLAYER_GUILD_FIRST);
+    std::string name = std::string(RETAIL_FILE_PREFIX) + PLAYER_SKIN_MARK;
+    for (size_t i = 0; i < PLAYER_SKIN_FIELDS; i++) {
+        name += (i ? "-" : "") + std::to_string(fields[i]);
+    }
+    return name + ".blp";
+}
+
+bool ParsePlayerSkinName(const std::string& normalized, PlayerAppearance& appearance) {
+    std::string stem;
+    std::string extension;
+    if (!RetailStem(normalized, stem, &extension) || extension != ".blp" || stem.compare(0, std::strlen(PLAYER_SKIN_MARK), PLAYER_SKIN_MARK) != 0) {
+        return false;
+    }
+    uint32_t* fields[PLAYER_SKIN_FIELDS] = { &appearance.race, &appearance.sex, &appearance.classId, &appearance.skin, &appearance.face, &appearance.hairStyle,
+        &appearance.hairColor, &appearance.facialHair };
+    for (size_t i = 0; i < PLAYER_WORN_SLOTS; i++) {
+        fields[PLAYER_LOOK_FIELDS + i] = &appearance.worn[i];
+    }
+    GuildDesign& guild = appearance.guild;
+    uint32_t* guildFields[PLAYER_GUILD_FIELDS] = { &guild.worn, &guild.background, &guild.border, &guild.borderColor, &guild.emblem, &guild.emblemColor };
+    std::copy(guildFields, guildFields + PLAYER_GUILD_FIELDS, fields + PLAYER_GUILD_FIRST);
+    std::string rest = stem.substr(std::strlen(PLAYER_SKIN_MARK));
+    for (size_t i = 0; i < PLAYER_SKIN_FIELDS; i++) {
+        size_t dash = rest.find('-');
+        bool last = i + 1 == PLAYER_SKIN_FIELDS;
+        if ((dash == std::string::npos) != last || !ParseFileDataId(rest.substr(0, dash), *fields[i])) {
+            return false;
+        }
+        rest = last ? std::string() : rest.substr(dash + 1);
+    }
+    return true;
 }
 
 // Only the model: its skins are the dependency map's, by the model's name.

@@ -60,6 +60,17 @@ bool ParseCreatureDisplays(const std::string& text, CreatureDisplays& mode) {
     return true;
 }
 
+bool ParsePlayerBodies(const std::string& text, PlayerBodies& mode) {
+    if (text == "stock") {
+        mode = PlayerBodies::Stock;
+    } else if (text == "retail") {
+        mode = PlayerBodies::Retail;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static bool Fail(std::string& error, const std::string& message) {
     error = "RetailCasc.ini: " + message;
     return false;
@@ -101,6 +112,10 @@ static bool SetValue(const std::string& key, const std::string& value, const std
     } else if (key == "creature_displays") {
         if (!ParseCreatureDisplays(value, config.creatureDisplays)) {
             return Fail(error, "creature_displays must be stock, models or all, not '" + value + "'");
+        }
+    } else if (key == "player_bodies") {
+        if (!ParsePlayerBodies(value, config.playerBodies)) {
+            return Fail(error, "player_bodies must be stock or retail, not '" + value + "'");
         }
     } else {
         return Fail(error, "unknown key '" + key + "'");

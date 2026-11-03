@@ -23,6 +23,7 @@ static CreatureDisplayInfoExtraRec* StockRecord(const WowClientDB<CreatureDispla
 #include "Engine/Source/Retail/CascSource.h"
 #include "Engine/Source/Retail/RetailBodyLook.h"
 #include "Engine/Source/Retail/RetailNpcLook.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 #include "WoW/Source/DB/RetailRaceRecords.h"
 #include "WoW/Source/DB/Rec/CharHairGeosetsRec.h"
 #include "WoW/Source/DB/Rec/CharacterFacialHairStylesRec.h"
@@ -236,6 +237,9 @@ static CreatureDisplayInfoExtraRec* ServedRecord(int32_t id) {
 }
 
 bool FindRetailBodyLook(const char* npcSkinTexture, RetailBodyLookView& look) {
+    if (FindRetailPlayerLook(npcSkinTexture, look)) {
+        return true;
+    }
     uint32_t bake = 0;
     uint32_t retailId = 0;
     if (!npcSkinTexture || !Retail::ParseNpcBakeName(Retail::NormalizePath(npcSkinTexture), bake, retailId)) {

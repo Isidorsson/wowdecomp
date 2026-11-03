@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include "Engine/Source/Retail/HelmFit.h"
+#include "Engine/Source/Retail/RetailPath.h"
 #include "Tools/Tests/Check.h"
 #include "Tools/Tests/M2Builder.h"
 
@@ -107,6 +108,16 @@ TEST(OnlyRaceNamedHeadReadsAreFitted) {
     CHECK(NoRace("item/objectcomponents/head/sub/retail-141045_huf.m2"));
     CHECK(NoRace("retail/141045.m2"));
     CHECK(!HelmFitFor(0, 0) && !HelmFitFor(12, 0) && !HelmFitFor(1, 2));
+}
+
+TEST(HelmsForARetailHeadAreServedUnmoved) {
+    std::string path = Retail::NormalizePath((std::string(Retail::RETAIL_HEAD_HELM_FOLDER) + "retail-141045_HuM.mdx").c_str());
+    Retail::RaceFileRequest request;
+    Retail::AliasTable aliases;
+
+    CHECK(NoRace(path.c_str()));
+    CHECK(Retail::ParseRaceFileName(path, request) && request.fileDataId == 141045 && request.race == 1 && request.gender == 0);
+    CHECK(Retail::ClaimsPath(path, aliases));
 }
 
 TEST(BodiesAreNamedForEachStockRace) {

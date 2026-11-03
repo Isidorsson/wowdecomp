@@ -28,12 +28,23 @@
 #include "Engine/Source/Retail/RetailItemDisplays.h"
 #include "Engine/Source/Retail/RetailNpcDisplay.h"
 #include "Engine/Source/Retail/RetailPath.h"
+#include "Engine/Source/Retail/RetailPlayerLook.h"
+#include "Engine/Source/Retail/RetailPlayerSkin.h"
 #include "Engine/Source/Retail/RetailRaces.h"
 
 namespace Retail {
 
 struct ConvertedModel;
 struct BodyMatchResult;
+
+// A player of an appearance on its race's retail body (RetailPlayerBody.h): the body and the look its choices show.
+struct PlayerBodyPlan {
+    uint32_t retailModelId = 0;   // The body's retail CreatureModelData id.
+    uint32_t fileDataId = 0;      // Its model.
+    uint32_t layout = 0;          // Its CharComponentTextureLayout.
+    std::vector<TextureLayer> layers;
+    NpcLook look;
+};
 
 // Small decoded originals kept in memory (icons, mostly): their cap and the largest file kept.
 constexpr uint64_t MEMORY_CACHE_CAP = 10 << 20;
@@ -67,6 +78,8 @@ class CascSource {
     const std::string& ConfigError() const { return this->m_configError; }
     // Stock unless configured: which source draws a stock creature display id (RetailDisplayChoice.h).
     CreatureDisplays CreatureDisplayMode() const { return this->m_configured ? this->m_config.creatureDisplays : CreatureDisplays::Stock; }
+    // Stock unless configured: which body a player draws on (RetailPlayerBody.h).
+    PlayerBodies PlayerBodyMode() const { return this->m_configured ? this->m_config.playerBodies : PlayerBodies::Stock; }
 
     // Starts the one-time loads a first use would otherwise wait for, on workers: the display and NPC tables, the animation
     // fallbacks and the storage a first decoded-cache miss opens. Callers that arrive before one finishes wait for
@@ -104,6 +117,10 @@ class CascSource {
 
     // The retail races (ChrRaces with their body displays), read on first use; null as NpcTables is.
     const RetailRaces* Races();
+
+    // The retail body and look of a player of appearance (CascSourcePlayer.cpp), from the race, display, NPC and
+    // player tables; false with the reason when one is missing.
+    bool PlayerBody(const PlayerAppearance& appearance, PlayerBodyPlan& plan, std::string& error);
 
     // The geoset ids of a retail model's first view (its SFID skin), read once per model; empty when unreadable,
     // which a warning explains.
@@ -215,6 +232,14 @@ class CascSource {
     void StopPrefetch();
     bool ReadWarpedBake(const WarpedBakeRequest& request, std::vector<uint8_t>& bytes, std::string& error);
     bool LoadNpcTables(std::string& error);
+    bool LoadPlayerTables(std::string& error);
+    bool HasPlayerTables();
+    const RetailRace* PlayerRace(uint32_t raceId, uint32_t sex, std::string& error);
+    // A player's composed skin (PlayerSkinName), kept in memory once composed.
+    bool ReadPlayerSkin(const std::string& normalized, const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error);
+    WornDisplays WornDisplaysOf(const std::string& normalized, const WornItems& items);
+    // The guild tabard tables, read on first use; null when they did not load (guild designs then draw nothing).
+    const RetailGuildTabards* GuildTabards();
     // The helm fit of a stock race and gender, chosen once.
     HelmFit FitFor(uint32_t race, uint32_t gender);
     HelmFit ChooseFit(uint32_t race, uint32_t gender);
@@ -297,6 +322,16 @@ class CascSource {
     std::once_flag m_raceTablesRead;
     RetailRaces m_races;
     bool m_hasRaces = false;
+    std::once_flag m_playerTablesRead;
+    RetailPlayerOptions m_playerOptions;
+    RetailPlayerRequirements m_playerRequirements;
+    RetailSkinLayouts m_skinLayouts;
+    bool m_hasPlayerTables = false;
+    std::once_flag m_guildTabardsRead;
+    RetailGuildTabards m_guildTabards;
+    bool m_hasGuildTabards = false;
+    std::mutex m_playerSkinMutex;
+    std::map<std::string, std::vector<uint8_t>> m_playerSkins;   // By normalized name.
     std::mutex m_geosetMutex;
     std::map<uint32_t, std::vector<uint32_t>> m_modelGeosets;
     std::mutex m_fitMutex;

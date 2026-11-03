@@ -56,6 +56,7 @@
 #include "WoW/Source/DB/RetailHelmetRecords.h"
 #include "WoW/Source/DB/RetailItemRecords.h"
 #include "WoW/Source/DB/RetailNpcRecords.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 #include "WoW/Source/DB/RetailRaceRecords.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WarcraftXL/Seams.h"
@@ -93,6 +94,20 @@ static const uint32_t s_retailLookGroups[] = { CHARGEOSET_HAIR, CHARGEOSET_BEARD
 static const uint32_t GEOSET_GROUP_SIZE = 100;
 static const uint32_t LAST_GEOSET_ID = 0xFFFF;
 
+static void ReplaceRetailBodyTextures(const ComponentData& data) {
+    RetailBodyLookView look;
+    if (!(data.m_flags & 0x1) || !FindRetailBodyLook(data.m_npcSkinTexture, look)) {
+        return;
+    }
+    for (size_t i = 0; i < look.textureCount; i++) {
+        CTexture* texture = CreateTexture(look.textures[i].path, &s_status);
+        if (texture) {
+            data.m_model->ReplaceTexture(look.textures[i].type, texture);
+            HandleClose(reinterpret_cast<HOBJECT>(texture));
+        }
+    }
+}
+
 static void ApplyRetailBodyLook(ComponentData& data) {
     RetailBodyLookView look;
     if (!(data.m_flags & 0x1) || !FindRetailBodyLook(data.m_npcSkinTexture, look)) {
@@ -106,13 +121,7 @@ static void ApplyRetailBodyLook(ComponentData& data) {
             }
         }
     }
-    for (size_t i = 0; i < look.textureCount; i++) {
-        CTexture* texture = CreateTexture(look.textures[i].path, &s_status);
-        if (texture) {
-            data.m_model->ReplaceTexture(look.textures[i].type, texture);
-            HandleClose(reinterpret_cast<HOBJECT>(texture));
-        }
-    }
+    ReplaceRetailBodyTextures(data);
 }
 
 static void ShowRetailBodyGroups(const ComponentData& data) {
@@ -835,6 +844,22 @@ int32_t CCharacterComponent::GetNumFacesForSkin(int32_t raceID, int32_t sexID, i
     }
 
     return count;
+}
+
+// Not in the original. The value a look part (RetailLookPart) of these preferences holds.
+static uint32_t& RetailLookValue(CharacterPreferences& prefs, uint32_t part) {
+    switch (part) {
+        case RETAIL_LOOK_FACE:
+            return prefs.m_faceId;
+        case RETAIL_LOOK_HAIR_STYLE:
+            return prefs.m_hairStyleId;
+        case RETAIL_LOOK_HAIR_COLOR:
+            return prefs.m_hairColorId;
+        case RETAIL_LOOK_FACIAL_HAIR:
+            return prefs.m_facialHairId;
+        default:
+            return prefs.m_skinID;
+    }
 }
 
 // VERIFY: 4a05dc36 manual
@@ -1928,6 +1953,11 @@ void CCharacterComponent::LoadBaseVariation(CHARTEXTUREVARIATIONS variation, int
 // VERIFY: 63815769 auto
 // OFFSET: 0x004EA2F0
 void CCharacterComponent::SetHairColor(int32_t hairColorID, bool loadHair, const char* debug) {
+    if (this->HasRetailLook()) {
+        this->SetRetailLook(RETAIL_LOOK_HAIR_COLOR, hairColorID);
+        return;
+    }
+
     if (!ComponentValidateBase(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, CHARTEXTUREVAR_HAIR, this->m_data.m_preferences.m_hairStyleId, hairColorID)) {
         return;
     }
@@ -1958,6 +1988,11 @@ void CCharacterComponent::SetHairColor(int32_t hairColorID, bool loadHair, const
 // VERIFY: 2d880572 manual
 // OFFSET: 0x004EA3E0
 void CCharacterComponent::SetHairStyle(int32_t hairStyleID, const char* debug) {
+    if (this->HasRetailLook()) {
+        this->SetRetailLook(RETAIL_LOOK_HAIR_STYLE, hairStyleID);
+        return;
+    }
+
     if (!ComponentValidateBase(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, CHARTEXTUREVAR_HAIR, hairStyleID, this->m_data.m_preferences.m_hairColorId)) {
         return;
     }
@@ -1978,6 +2013,11 @@ void CCharacterComponent::SetHairStyle(int32_t hairStyleID, const char* debug) {
 // VERIFY: 901d909d auto
 // OFFSET: 0x004EA490
 void CCharacterComponent::SetFace(int32_t faceID, bool loadHair, const char* debug) {
+    if (this->HasRetailLook()) {
+        this->SetRetailLook(RETAIL_LOOK_FACE, faceID);
+        return;
+    }
+
     if (this->m_data.m_flags & 0x1) {
         return;
     }
@@ -2008,6 +2048,11 @@ void CCharacterComponent::SetFace(int32_t faceID, bool loadHair, const char* deb
 // VERIFY: 336da2ea auto
 // OFFSET: 0x004EA590
 void CCharacterComponent::SetBeardStyle(int32_t facialHairID, bool loadVariation, const char* debug) {
+    if (this->HasRetailLook()) {
+        this->SetRetailLook(RETAIL_LOOK_FACIAL_HAIR, facialHairID);
+        return;
+    }
+
     if (facialHairID < 0 || facialHairID > static_cast<int32_t>(CCharacterComponent::s_characterFacialHairStylesList[this->m_data.m_preferences.m_raceID * 2 + this->m_data.m_preferences.m_sexID])) {
         return;
     }
@@ -2043,6 +2088,11 @@ void CCharacterComponent::SetBeardStyle(int32_t facialHairID, bool loadVariation
 // VERIFY: 3c40af57 auto
 // OFFSET: 0x004EA6B0
 void CCharacterComponent::SetSkinColor(int32_t skinID, bool loadHair, bool renderAll, const char* debug) {
+    if (this->HasRetailLook()) {
+        this->SetRetailLook(RETAIL_LOOK_SKIN, skinID);
+        return;
+    }
+
     this->m_data.m_preferences.m_skinID = skinID;
 
     if ((this->m_data.m_flags & 0x1) || !ComponentValidateBase(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, CHARTEXTUREVAR_SKIN, 0, skinID)) {
@@ -2897,6 +2947,12 @@ bool CCharacterComponent::SetRandomFacialFeature(COMPONENT_CONTEXT context) {
 // VERIFY: e78a94ea manual
 // OFFSET: 0x004EC0E0
 void CCharacterComponent::ClearGuildTexture(int32_t count) {
+    // Not in the original: on a retail body the design leaves the composed skin (WearRetailItems).
+    if (this->m_hasRetailGuild) {
+        this->m_hasRetailGuild = false;
+        this->m_flags |= 0x4;
+    }
+
     for (int32_t layer = count; layer > 1; layer--) {
         if (this->m_section[SECTION_TORSO_UPPER].m_layerTex[layer]) {
             TextureCacheDestroyTexture(this->m_section[SECTION_TORSO_UPPER].m_layerTex[layer]);
@@ -2924,6 +2980,14 @@ void CCharacterComponent::ClearGuildTexture(int32_t count) {
 // OFFSET: 0x004EC1C0
 void CCharacterComponent::ApplyGuildColor(int32_t emblem, int32_t emblemColor, int32_t border, int32_t borderColor, int32_t background) {
     this->ClearGuildTexture(4);
+
+    // Not in the original: a retail body wears the design in its composed skin (WearRetailItems), not its sections.
+    if (this->HasRetailLook()) {
+        this->m_retailGuild = { emblem, emblemColor, border, borderColor, background };
+        this->m_hasRetailGuild = true;
+        this->m_flags |= 0x4;
+        return;
+    }
 
     CCharacterComponent::GetTabardBackgroundFileName(SECTION_TORSO_UPPER, background, s_buffer, sizeof(s_buffer));
     SStrPack(s_buffer, ".blp", sizeof(s_buffer));
@@ -3558,7 +3622,7 @@ static void ShowItemGeoset(CM2Model* model, uint32_t requested) {
         std::vector<uint32_t> geosets;
         geosets.reserve(skin->m_skinSections.m_count);
         for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
-            geosets.push_back(skin->m_skinSections[i].m_skinSectionId);
+            geosets.push_back(M2SkinSectionGeosetId(*skin, skin->m_skinSections[i]));
         }
         drawn = ChooseItemGeoset(requested, geosets);
         if (drawn != requested) {
@@ -3600,10 +3664,14 @@ void CCharacterComponent::GeosRenderPrep() {
     model->SetGeometryVisible(0, 2999, 0);
     model->SetGeometryVisible(0, 0, 1);
 
+    // Not in the original: a retail body's eye group follows its look (RetailBodyLook.h); its 1702 is a glow, not eyes.
+    RetailBodyLookView retailLook;
+    bool retailBody = FindRetailBodyLook(this->m_data.m_npcSkinTexture, retailLook);
+
     for (int32_t i = 0; i < NUM_CHARGEOSETS; i++) {
         if (i == CHARGEOSET_EYEEFFECTS && eyeGlow) {
             this->m_data.m_model->SetGeometryVisible(1703, 1703, 1);
-        } else if (i == 17 && this->m_data.m_geosets[i] == 1700) {
+        } else if (i == 17 && this->m_data.m_geosets[i] == 1700 && !retailBody) {
             // WarcraftXL: no eye geoset named: the newer bodies' own eyes (1702); a body without
             // them has no such geoset and shows nothing more
             this->m_data.m_model->SetGeometryVisible(1702, 1702, 1);
@@ -3617,6 +3685,15 @@ void CCharacterComponent::GeosRenderPrep() {
     }
 
     ShowRetailBodyGroups(this->m_data);
+
+    // Not in the original: a retail body's feet follow its boots, as retail's do (RetailFeetGeoset).
+    if (retailBody && this->m_itemDisplayID[ITEMSLOT_BOOTS]) {
+        uint32_t feet = RetailFeetGeoset(this->m_itemDisplayID[ITEMSLOT_BOOTS]);
+        this->m_data.m_model->SetGeometryVisible(2000, 2099, 0);
+        if (feet) {
+            this->m_data.m_model->SetGeometryVisible(feet, feet, 1);
+        }
+    }
 
     ItemDisplayInfoRec rec;
 
@@ -3980,7 +4057,11 @@ int32_t CCharacterComponent::GetHelmModelFilePath(ItemDisplayInfoRec& rec, const
         return 0;
     }
 
-    if (!g_itemDisplayInfoDB.GetRecord(this->m_itemDisplayID[ITEMSLOT_HEAD], &rec) || !*rec.m_modelName[0]) {
+    // Not in the original: a player on a retail body wears retail's helm of the display (made for the retail head), and
+    // its hide rules; a display retail lacks keeps the stock helm.
+    int32_t displayID = this->m_itemDisplayID[ITEMSLOT_HEAD];
+    bool retailHelm = this->HasRetailLook() && RetailItemDisplayRecord(displayID, &rec);
+    if ((!retailHelm && !g_itemDisplayInfoDB.GetRecord(displayID, &rec)) || !*rec.m_modelName[0]) {
         return 0;
     }
 
@@ -3991,7 +4072,11 @@ int32_t CCharacterComponent::GetHelmModelFilePath(ItemDisplayInfoRec& rec, const
         return 0;
     }
 
-    return this->ComposeHelmModelFilePath(raceRec, &rec, s_pathEnd, 260);
+    int32_t composed = this->ComposeHelmModelFilePath(raceRec, &rec, s_pathEnd, 260);
+    if (composed && retailHelm) {
+        RetailHeadHelmPath(s_pathEnd, 260);
+    }
+    return composed;
 }
 
 // VERIFY: 05b10ee3 auto
@@ -4042,9 +4127,13 @@ void CCharacterComponent::AddHelm(int32_t itemVisual) {
         return;
     }
 
+    // Not in the original: a retail body hides a group whole, as retail does (its x01 meshes are real ones, 701 an ear),
+    // by naming the group's empty x00 id.
+    bool retailHead = this->HasRetailLook();
     for (size_t slot = 0; slot < HELM_HIDE_SLOTS; slot++) {
         if (HelmHides(visRec, this->m_data.m_preferences.m_raceID, slot)) {
-            this->m_data.m_geosets[s_helmHideGeosets[slot].geoset] = s_helmHideGeosets[slot].hidden;
+            uint32_t geoset = s_helmHideGeosets[slot].geoset;
+            this->m_data.m_geosets[geoset] = retailHead ? geoset * GEOSET_GROUP_SIZE : s_helmHideGeosets[slot].hidden;
         }
     }
 }
@@ -5278,6 +5367,7 @@ void CCharacterComponent::RenderPrepSections() {
 bool CCharacterComponent::RenderPrep(int32_t wait) {
     if (this->m_data.m_flags & 0x1) {
         if (this->m_flags & 0x4) {
+            this->WearRetailItems();
             this->GeosRenderPrep();
         }
 
@@ -5565,6 +5655,50 @@ bool CCharacterComponent::SkinNpc(const char* debug) {
     return true;
 }
 
+bool CCharacterComponent::HasRetailLook() const {
+    return (this->m_data.m_flags & 0x1) && IsRetailPlayerSkin(this->m_data.m_npcSkinTexture);
+}
+
+static RetailPlayerOutfit OutfitOf(const CCharacterComponent& component) {
+    RetailPlayerOutfit outfit;
+    outfit.worn = &component.m_itemDisplayID[ITEMSLOT_SHIRT];
+    outfit.guild = component.m_hasRetailGuild ? &component.m_retailGuild : nullptr;
+    return outfit;
+}
+
+// Not in the original: a player on a retail body wears its items in its composed skin (the classic sections, which the
+// bake replaces, never paint them), so the skin is named after them and drawn again when they change.
+void CCharacterComponent::WearRetailItems() {
+    char path[sizeof(this->m_data.m_npcSkinTexture)];
+    if (!this->HasRetailLook() || !RetailPlayerSkinPath(this->m_data.m_preferences, OutfitOf(*this), path, sizeof(path))
+        || !strcmp(path, this->m_data.m_npcSkinTexture)) {
+        return;
+    }
+    strcpy(this->m_data.m_npcSkinTexture, path);
+    this->SkinNpc(nullptr);
+    ReplaceRetailBodyTextures(this->m_data);
+}
+
+// The groups a facial hair choice may leave out, shown as none before the look sets them.
+static const uint32_t s_retailFacialHairGroups[] = { CHARGEOSET_BEARD, CHARGEOSET_SIDEBURN, CHARGEOSET_MOUSTACHE };
+
+void CCharacterComponent::SetRetailLook(uint32_t part, int32_t value) {
+    CharacterPreferences& prefs = this->m_data.m_preferences;
+    uint32_t& held = RetailLookValue(prefs, part);
+    if (value < 0 || held == static_cast<uint32_t>(value)) {
+        return;
+    }
+
+    held = static_cast<uint32_t>(value);
+    RetailPlayerSkinPath(prefs, OutfitOf(*this), this->m_data.m_npcSkinTexture, sizeof(this->m_data.m_npcSkinTexture));
+    this->SkinNpc(nullptr);
+    for (uint32_t group : s_retailFacialHairGroups) {
+        this->m_data.m_geosets[group] = group * GEOSET_GROUP_SIZE;
+    }
+    ApplyRetailBodyLook(this->m_data);
+    this->m_flags |= 0x4;
+}
+
 // VERIFY: 505c73ad manual
 // OFFSET: 0x004F20C0
 void CCharacterComponent::ReplaceMonsterSkin(CM2Model* model, const CreatureDisplayInfoRec* displayRec, const CreatureModelDataRec* modelRec) {
@@ -5707,9 +5841,16 @@ bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
     this->m_handItemDisplayID[1] = 0;
     this->m_handItemDisplayID[2] = 0;
 
+    // Not in the original: a player on a retail body (RetailPlayerBody.h) draws its composed skin as an NPC draws its
+    // bake, so the classic sections never paint the retail layout.
+    if (!(this->m_data.m_flags & 0x1)
+        && RetailPlayerSkinPath(this->m_data.m_preferences, RetailPlayerOutfit(), this->m_data.m_npcSkinTexture, sizeof(this->m_data.m_npcSkinTexture))) {
+        this->m_data.m_flags |= 0x1;
+    }
+
     // Not in the original: the race must fit the race-sized tables (the original compared it to ChrRaces' highest id only,
     // not the sex), and a baked served race has no CharSections base skin to validate.
-    bool baked = (data->m_flags & 0x1) != 0;
+    bool baked = (this->m_data.m_flags & 0x1) != 0;
     if (!CCharacterComponent::RaceFitsTables(this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID)
         || (ChrRaceNeedsCharSections(this->m_data.m_preferences.m_raceID, baked) && !ComponentValidateBase(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, CHARTEXTUREVAR_SKIN, 0, this->m_data.m_preferences.m_skinID))) {
         return false;

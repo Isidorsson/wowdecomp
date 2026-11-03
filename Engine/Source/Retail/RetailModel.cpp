@@ -6,7 +6,6 @@
 #include "Engine/Source/Retail/RetailRecords.h"
 #include "Engine/Source/Retail/RetailShading.h"
 #include "Engine/Source/Retail/RetailSkeleton.h"
-#include "Engine/Source/Retail/RetailSkinLayout.h"
 #include "Engine/Source/Retail/RetailViews.h"
 #include <algorithm>
 #include <cstring>
@@ -255,8 +254,8 @@ static bool FitInfluences(std::vector<uint8_t>& skin, size_t section, const std:
         return false;
     }
 
-    uint32_t start = Get<uint16_t>(skin, section + 0x08);
-    uint32_t count = Get<uint16_t>(skin, section + 0x0A);
+    uint32_t start = SectionIndexStart(skin, section);
+    uint32_t count = Get<uint16_t>(skin, section + SectionAt::INDEX_COUNT);
     if (start + count > indices.count) {
         return Fail(error, "a submesh runs past the skin's indices");
     }
@@ -282,7 +281,7 @@ static bool FitInfluences(std::vector<uint8_t>& skin, size_t section, const std:
         used = std::max(used, weights);
     }
 
-    Put<uint16_t>(skin, section + 0x10, used);
+    Put<uint16_t>(skin, section + SectionAt::BONE_INFLUENCES, used);
     return true;
 }
 
@@ -336,21 +335,14 @@ static bool IsSkin(const std::vector<uint8_t>& skin) {
     return skin.size() >= SkinAt::HEADER && std::memcmp(skin.data(), "SKIN", 4) == 0;
 }
 
-// Every kept view's skin as ConvertSkin converts it from the same originals, and the warning of each view whose
-// submeshes LayOutSections moves once split. A view that does not convert keeps none, so its read converts it again
-// and reports why.
+// Every kept view's skin as ConvertSkin converts it from the same originals. A view that does not convert keeps none,
+// so its read converts it again and reports why.
 static void ConvertViews(const std::vector<uint8_t>& m2, const ViewSkins& chosen, ConvertedModel& converted) {
     uint32_t views = static_cast<uint32_t>(chosen.originals.size());
     for (uint32_t view = 0; view < views; view++) {
         std::vector<uint8_t> skin = chosen.originals[view];
-        SkinLayout layout;
         std::string error;
-        bool laid = SplitSections(skin, m2, chosen.plan, view, error) && LayOutSections(skin, m2, layout, error);
-        if (laid) {
-            ReportLayout(view, skin, layout, converted.warnings);
-        }
-
-        bool done = laid && IsSkin(chosen.originals[view]) && FinishSkin(skin, m2, view, views, error);
+        bool done = SplitSections(skin, m2, chosen.plan, view, error) && IsSkin(chosen.originals[view]) && FinishSkin(skin, m2, view, views, error);
         converted.skinBytes.push_back(done ? std::move(skin) : std::vector<uint8_t>());
     }
 }
@@ -369,12 +361,11 @@ static bool ConvertForViews(std::vector<uint8_t>& m2, const std::vector<uint32_t
     }
 
     std::vector<std::string>& warnings = converted.warnings;
-    warnings.insert(warnings.end(), chosen.warnings.begin(), chosen.warnings.end());
     if (!converted.skins.empty()) {
         Put<uint32_t>(m2, M2At::VIEWS, static_cast<uint32_t>(converted.skins.size()));
     }
 
-    if (!chosen.planned && !PlanBoneWindows(m2, chosen.originals, chosen.plan, error)) {
+    if (!PlanBoneWindows(m2, chosen.originals, chosen.plan, error)) {
         return false;
     }
 
@@ -447,7 +438,7 @@ bool ConvertModel(const std::vector<uint8_t>& file, const ModelSources& sources,
     return true;
 }
 
-// The original skin of every view the model keeps, as ChooseViews picks and plans them on the model side. Without a
+// The original skin of every view the model keeps, as ChooseViews picks them on the model side. Without a
 // reader, the skin of a one-view model alone, and none for more views, which the model side then does not split either.
 static ViewSkins OriginalSkins(const SkinInput& input, const std::vector<uint8_t>& m2) {
     std::vector<uint32_t> sfid = U32s(ReadChunks(input.modelFile)["SFID"]);
@@ -482,9 +473,8 @@ bool ConvertSkin(const SkinInput& input, std::vector<uint8_t>& out, std::string&
     }
 
     std::vector<uint8_t> converted = chosen.originals.empty() ? input.skin : chosen.originals[view];
-    SkinLayout layout;
-    if ((!chosen.planned && !PlanBoneWindows(m2, chosen.originals, chosen.plan, error)) || !SplitSections(converted, m2, chosen.plan, view, error)
-        || !LayOutSections(converted, m2, layout, error) || !FinishSkin(converted, m2, view, views, error)) {
+    if (!PlanBoneWindows(m2, chosen.originals, chosen.plan, error) || !SplitSections(converted, m2, chosen.plan, view, error)
+        || !FinishSkin(converted, m2, view, views, error)) {
         return false;
     }
 

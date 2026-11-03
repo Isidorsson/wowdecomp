@@ -1,6 +1,5 @@
 #include "Engine/Source/Retail/RetailBoneWindows.h"
 #include "Engine/Source/Retail/RetailModelData.h"
-#include "Engine/Source/Retail/RetailSkinLayout.h"
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -14,16 +13,6 @@ constexpr uint32_t CPU_SKINNED_PALETTE = 256;
 constexpr size_t PROPERTY_SIZE = 4;
 constexpr uint32_t MAX_SKIN_VERTICES = 0x10000;   // What 16-bit indices name.
 const char* const TOO_MANY_VERTICES = "the view needs more than 65,536 vertices once its pieces copy the vertices they share";
-
-namespace SectionAt {
-    constexpr size_t LEVEL = 0x02;
-    constexpr size_t VERTEX_START = 0x04;
-    constexpr size_t VERTEX_COUNT = 0x06;
-    constexpr size_t INDEX_START = 0x08;
-    constexpr size_t INDEX_COUNT = 0x0A;
-    constexpr size_t BONE_COUNT = 0x0C;
-    constexpr size_t BONE_COMBO = 0x0E;
-}
 
 namespace BatchAt {
     constexpr size_t SECTION = 0x04;

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "Engine/Source/Retail/Db2Table.h"
+#include "Engine/Source/Retail/RetailCustomization.h"
 
 namespace Retail {
 
@@ -52,31 +53,6 @@ struct NpcTables {
     const Db2Table& textureFiles;   // TextureFileData: material resource to file.
 };
 
-// A geoset a choice shows: retail GeosetType (0 hair, 1 beard, 2 sideburns, 3 moustache, 24 tauren horns) and id.
-struct CustomizationGeoset {
-    uint32_t type;
-    uint32_t id;
-
-    bool operator==(const CustomizationGeoset& other) const { return type == other.type && id == other.id; }
-};
-
-// A chosen material: its ChrModelTextureTarget and file, which a retail body places by its texture layers.
-struct ChosenMaterial {
-    uint32_t target;
-    uint32_t file;
-
-    bool operator==(const ChosenMaterial& other) const { return target == other.target && file == other.file; }
-};
-
-// What an Extra row's customization choices show that a 3.3.5 NPC can: geosets and the hair colour.
-struct NpcLook {
-    std::vector<CustomizationGeoset> geosets;
-    std::vector<ChosenMaterial> materials;   // Every chosen material with a file.
-    bool hasHairColor = false;
-    uint32_t hairColorOrder = 0;   // The Hair Color choice's order index, which is the installed colour index.
-    uint32_t hairTexture = 0;      // Its texture (target 10), for the log.
-};
-
 // A retail Extra row and what hangs off it. Bakes are files: the material's first usage-0 TextureFileData row.
 struct NpcExtra {
     uint32_t id = 0;
@@ -95,9 +71,12 @@ class RetailNpcTables {
 
     // Null for an unknown id.
     const NpcExtra* Extra(uint32_t id) const;
+    // The customization tables the looks were built from, for players' looks (RetailPlayerLook.h).
+    const CustomizationIndex& Customization() const { return this->m_customization; }
 
     private:
     std::vector<NpcExtra> m_extras;   // By id.
+    CustomizationIndex m_customization;
 };
 
 // How a served display draws a retail Extra row on the installed client.

@@ -194,7 +194,7 @@ static Corner CornerAt(const std::vector<uint8_t>& skin, const std::vector<uint8
 static std::vector<Triangle> Drawn(const std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2) {
     std::vector<Triangle> drawn;
     for (uint32_t s = 0; s < Sections(skin); s++) {
-        uint32_t start = SectionField(skin, s, SectionAt::INDEX_START);
+        uint32_t start = uint32_t(SectionField(skin, s, SectionAt::LEVEL)) << 16 | SectionField(skin, s, SectionAt::INDEX_START);
         uint32_t end = start + SectionField(skin, s, SectionAt::INDEX_COUNT);
         for (uint32_t i = start; i + 2 < end; i += 3) {
             Triangle triangle;
@@ -382,13 +382,16 @@ TEST(SplitsPastTheSkinsLimitsAreRefusedByName) {
     CHECK(SkinError(MakeStrip(64, 1, 65406), 0).find("65,536 vertices") != std::string::npos);
 }
 
-TEST(PiecesPastIndex65535AreLaidOutWithTheLargestLast) {
+TEST(PiecesPastIndex65535DrawEveryTriangle) {
+    // Pieces starting past index 65535 say so in Level; the client reads 32-bit indices, so none is moved first.
     Strip strip = MakeStrip(64, 1, 65340);
     std::vector<uint8_t> skin = SkinFor(strip, 0, {});
-    uint32_t last = Sections(skin) - 1;
+    bool leveled = false;
+    for (uint32_t s = 0; s < Sections(skin); s++) {
+        leveled |= SectionField(skin, s, SectionAt::LEVEL) != 0;
+    }
 
-    CHECK(Sections(skin) >= 3 && SectionField(skin, last, SectionAt::INDEX_COUNT) == 65340);
-    CHECK(SectionField(skin, last, SectionAt::INDEX_START) + 65340u == GetU32(skin, SkinAt::INDICES));
+    CHECK(Sections(skin) >= 3 && leveled);
     CHECK(Drawn(skin, ModelOf(strip, ReaderOf(strip)).m2) == Drawn(strip.skin, strip.md20));
 }
 

@@ -1,6 +1,7 @@
 #ifndef ENGINE_SOURCE_RETAIL_RETAILPATH_H
 #define ENGINE_SOURCE_RETAIL_RETAILPATH_H
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -42,6 +43,10 @@ struct RaceFileRequest {
 // a served race's (a retail ClientPrefix, "kt") by RetailRaces.
 bool ParseRaceFileName(const std::string& normalized, RaceFileRequest& request);
 
+// Where a player on a retail body asks for its helms: the race file in a folder of its own, so it hangs as retail made
+// it for the retail head, where one asked for from the head folder is refit to the 3.3.5 head (HelmFit.h).
+constexpr const char* RETAIL_HEAD_HELM_FOLDER = "Item\\ObjectComponents\\Head\\RetailHead\\";
+
 // A retail HD bake warped onto an installed body, as a served Extra row names it: "retail-<fdid>_bake<race><m|f>.blp"
 // in any folder (the client puts Textures\BakedNpcTextures\ before it).
 struct WarpedBakeRequest {
@@ -64,6 +69,52 @@ bool ParseNpcBakeName(const std::string& normalized, uint32_t& fileDataId, uint3
 std::string NpcBodyModelName(uint32_t fileDataId);
 bool ParseNpcBodyPath(const std::string& normalized, uint32_t& fileDataId);
 
+// The slots whose items paint a player's skin, in the character component's ITEM_SLOT order from the shirt: shirt,
+// chest, belt, pants, boots, bracers, gloves and tabard.
+constexpr size_t PLAYER_WORN_SLOTS = 8;
+using WornItems = std::array<uint32_t, PLAYER_WORN_SLOTS>;   // Item display ids, 0 for none.
+
+// The guild tabard design a player wears (ApplyGuildColor's values); worn 0 for none, the rest 0 then.
+struct GuildDesign {
+    uint32_t worn = 0;
+    uint32_t background = 0;
+    uint32_t border = 0;
+    uint32_t borderColor = 0;
+    uint32_t emblem = 0;
+    uint32_t emblemColor = 0;
+
+    bool operator==(const GuildDesign& other) const {
+        return worn == other.worn && background == other.background && border == other.border && borderColor == other.borderColor && emblem == other.emblem
+            && emblemColor == other.emblemColor;
+    }
+};
+
+// A player's 3.3.5 appearance, which a player on a retail body (RetailPlayerBody.h) draws its composed skin from.
+struct PlayerAppearance {
+    uint32_t race = 0;
+    uint32_t sex = 0;
+    uint32_t classId = 0;   // Which customization choices the look may pick (ChrCustomizationReq).
+    uint32_t skin = 0;
+    uint32_t face = 0;
+    uint32_t hairStyle = 0;
+    uint32_t hairColor = 0;
+    uint32_t facialHair = 0;
+    WornItems worn = {};
+    GuildDesign guild;
+
+    bool operator==(const PlayerAppearance& other) const {
+        return race == other.race && sex == other.sex && classId == other.classId && skin == other.skin && face == other.face && hairStyle == other.hairStyle
+            && hairColor == other.hairColor && facialHair == other.facialHair && worn == other.worn
+            && guild == other.guild;
+    }
+};
+
+// The composed skin of a player on a retail body: "retail-player-<race>-<sex>-<class>-<skin>-<face>-<hair style>-<hair
+// colour>-<facial hair>-<the worn items>-<the guild design>.blp" in any folder (the character component puts Textures\BakedNpcTextures\ before it and draws
+// it as an NPC's bake). The name is the whole request, so the same look shares one texture.
+std::string PlayerSkinName(const PlayerAppearance& appearance);
+bool ParsePlayerSkinName(const std::string& normalized, PlayerAppearance& appearance);
+
 // The stock race's ClientPrefix, lowercase as a normalized path has it: "hu" for 1 to "dr" for 11; empty otherwise.
 std::string RacePrefix(uint32_t race);
 
@@ -78,8 +129,8 @@ class AliasTable {
     std::map<std::string, uint32_t> m_ids;
 };
 
-// What CASC serves: retail/<FileDataID>.<ext> directly under retail/, retail file names (helms and warped bakes
-// included) in any folder, and aliased stock paths. Named paths
+// What CASC serves: retail/<FileDataID>.<ext> directly under retail/, retail file names (helms, warped bakes and
+// player skins included) in any folder, and aliased stock paths. Named paths
 // under retail/ stay with the MPQs, where downported content already lives.
 bool ClaimsPath(const std::string& normalized, const AliasTable& aliases);
 

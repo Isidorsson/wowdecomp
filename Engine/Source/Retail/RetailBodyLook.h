@@ -12,8 +12,9 @@ namespace Retail {
 // A retail body (a Goblin or retail race NPC, slice b) carries every variant of every customization group: faces,
 // ears, eyebrows, horns, tails. The installed client knows none of its choices, so the served look names the meshes
 // to draw: per geoset group the model has, the chosen variant (a choice of GeosetType t and id g is mesh
-// t * 100 + g, id 0 none: x00, which no model has), else the group's default (x01, or its lowest variant without
-// one; none for the eye glows 17xx, which retail bodies made additive glows). The body mesh 0 is the client's own.
+// t * 100 + g, id 0 none: x00, which no model has), else the group's default (x01, or nothing without one save the
+// ears' lowest variant; none for the eye glows 17xx, which retail bodies made additive glows). The body mesh 0 is the
+// client's own.
 std::vector<uint32_t> RetailBodyGeosets(const NpcLook& look, const std::vector<uint32_t>& modelGeosets);
 
 // The meshes of RetailBodyGeosets whose group a choice names (a default variant is not chosen), ascending: they win on

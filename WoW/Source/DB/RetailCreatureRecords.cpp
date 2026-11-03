@@ -25,7 +25,9 @@ static T* StockRecord(const WowClientDB<T>& db, int32_t id) {
 #include <string>
 #include "Engine/Source/Retail/CascSource.h"
 #include "Engine/Source/Retail/RetailDisplayChoice.h"
+#include "Engine/Source/Retail/RetailPlayerBody.h"
 #include "WoW/Source/DB/RetailNpcRecords.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 
 // Built once per id and kept for the session: callers hold the record and its strings. Map nodes never move.
 struct ServedDisplay {
@@ -84,8 +86,13 @@ static void FillDisplay(ServedDisplay& served, const Retail::RetailDisplay& disp
     }
 }
 
+// CreatureModelData flag of a character model: a player drawing it gets a character component (CGUnit_C::
+// InitializeComponent), which dresses its geosets and skin. Stock player rows carry it.
+static const uint32_t CHARACTER_MODEL_FLAG = 0x4;
+
 // Footprints, foley, camera shakes and sounds are retail ids too, so they stay 0; effect scales are 1. An NPC body
-// (a player race model drawn with an NPC's bake) has a name of its own, which the converter takes as one.
+// (a player race model drawn with an NPC's bake) has a name of its own, which the converter takes as one, and is a
+// character model, so a player on a retail body is dressed as on a stock one.
 static void FillModel(ServedModel& served, int32_t id, const Retail::RetailCreatureModel& model, bool npcBody) {
     CreatureModelDataRec& rec = served.record;
     // The record's constructor leaves its fields as they were, so {} would not clear what the row does not set.
@@ -93,6 +100,7 @@ static void FillModel(ServedModel& served, int32_t id, const Retail::RetailCreat
     served.name = npcBody ? Retail::NpcBodyModelName(model.fileDataId) : Retail::CreatureModelName(model.fileDataId);
     rec.m_id = id;
     rec.m_modelName = served.name.c_str();
+    rec.m_flags = npcBody ? static_cast<int32_t>(CHARACTER_MODEL_FLAG) : 0;
     rec.m_sizeClass = model.sizeClass;
     rec.m_modelScale = model.modelScale;
     rec.m_collisionWidth = model.collisionWidth;
@@ -175,8 +183,25 @@ static const Retail::RetailDisplay* ChosenRetailDisplay(const CreatureDisplayInf
     return wins ? display : nullptr;
 }
 
-// A stock row that creature_displays hands to retail, or the stock row itself.
+// A stock player display that player_bodies draws on the retail body (RetailPlayerBody.h), null for any other row.
+static CreatureDisplayInfoRec* PlayerBodyRecord(const CreatureDisplayInfoRec& stock) {
+    int32_t modelId = 0;
+    if (!RetailPlayerBodyModel(stock.m_id, modelId)) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(s_servedMutex);
+    auto [served, added] = s_displays.try_emplace(stock.m_id);
+    if (added) {
+        FillRow(served->second, Retail::PlayerBodyDisplay(RowOf(stock), modelId));
+    }
+    return &served->second.record;
+}
+
+// A stock row that creature_displays hands to retail, a player display on the retail body, or the stock row itself.
 static CreatureDisplayInfoRec* ChosenStockRecord(CreatureDisplayInfoRec* stock) {
+    if (CreatureDisplayInfoRec* player = PlayerBodyRecord(*stock)) {
+        return player;
+    }
     const Retail::RetailDisplay* display = ChosenRetailDisplay(*stock);
     if (!display) {
         return stock;

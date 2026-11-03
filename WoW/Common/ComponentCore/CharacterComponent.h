@@ -12,6 +12,7 @@
 #include "WoW/Common/ComponentCore/Types.h"
 #include "WoW/Common/TextureCache.h"
 #include "WoW/Source/Glue/ComponentData.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 
 class CCharacterComponent;
 class CComponentMipBits;
@@ -160,6 +161,9 @@ class CCharacterComponent {
     /* 0458 */ uint32_t m_handItemDisplayID [3];
     /* 0464 */ int32_t m_itemSlotForAttachSlot [50];
     /* 052C */ CComponentRequest* m_request;
+    // Not in the original: the guild design a player on a retail body wears in its composed skin (ApplyGuildColor).
+    RetailGuildDesign m_retailGuild = {};
+    bool m_hasRetailGuild = false;
 
     CCharacterComponent();
     ~CCharacterComponent();
@@ -251,6 +255,12 @@ class CCharacterComponent {
     void SetSkinColor(int32_t skinID, bool loadHair, bool renderAll, const char* debug);
     void SetTexturesDirty();
     bool SkinNpc(const char* debug);
+    // Not in the original: a player on a retail body keeps its classic look values (which the server checks against
+    // CharSections) and draws each as a retail choice, recomposing its skin and dressing its face and hair meshes
+    // (RetailPlayerRecords.h).
+    bool HasRetailLook() const;
+    void SetRetailLook(uint32_t part, int32_t value);
+    void WearRetailItems();
     void TurnOffGuildTabardPurchase();
     void UpdateItem(ITEM_SLOT itemSlot, COMPONENT_SECTIONS section, const ItemDisplayInfoRec* displayRec, bool apply);
     void UpdateItemAL(ITEM_SLOT itemSlot, const ItemDisplayInfoRec* displayRec, bool apply);

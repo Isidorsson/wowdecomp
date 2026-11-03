@@ -34,11 +34,15 @@ struct RaceTables {
     const Db2Table& layers;       // ChrModelTextureLayer: per layout, what each texture target draws on.
 };
 
-// A ChrModelTextureLayer row: a customization material of target is drawn on the model's textures of type, at layer.
+// A ChrModelTextureLayer row: a customization material of target is drawn on the model's textures of type, at layer,
+// with its blend mode (RetailComposite.h) over the sections its mask names (bit = CharComponentTextureSections type;
+// all bits set: the whole texture).
 struct TextureLayer {
     uint32_t type;
     uint32_t layer;
     uint32_t target;
+    uint32_t blend = 0;
+    uint32_t sectionMask = 0;
 };
 
 struct RetailRace {
@@ -47,6 +51,7 @@ struct RetailRace {
     std::string name;
     std::array<uint32_t, 2> displays = {};  // The body's CreatureDisplayInfo id, male then female; 0 for none.
     std::array<uint32_t, 2> layouts = {};   // The body's CharComponentTextureLayout, male then female.
+    std::array<uint32_t, 2> chrModels = {}; // The body's ChrModel (its customization options), male then female.
 };
 
 class RetailRaces {

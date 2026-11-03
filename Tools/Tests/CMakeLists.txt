@@ -34,8 +34,7 @@ if (TARGET RetailCore)
         RetailOverlayTests.cpp
         RetailBoneWindowsTests.cpp
         RetailPhysicsTests.cpp
-        RetailSkinLayoutTests.cpp
-        DecimateTests.cpp
+        RetailWideSkinTests.cpp
         ModelSkinsTests.cpp
         ItemSkinsTests.cpp
         RetailDisplaysTests.cpp
@@ -61,6 +60,11 @@ if (TARGET RetailCore)
         BuildSqlTests.cpp
         BrowserBuildTests.cpp
         DisplayAuditTests.cpp
+        RetailPlayerBodyTests.cpp
+        RetailPlayerLookTests.cpp
+        RetailCompositeTests.cpp
+        RetailPlayerSkinTests.cpp
+        RetailGuildTabardTests.cpp
     )
     target_link_libraries(WowdecompTests PRIVATE RetailCore)
     target_sources(WowdecompTests PRIVATE

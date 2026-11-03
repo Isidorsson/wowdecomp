@@ -18,21 +18,6 @@ constexpr size_t EXTRA_HD_MATERIAL = 6;
 constexpr size_t ITEM_DISPLAY = 0;
 constexpr size_t ITEM_SLOT = 1;
 constexpr size_t OPTION_CHOICE = 1;
-constexpr size_t CHOICE_ORDER = 5;
-constexpr size_t ELEMENT_CHOICE = 0;
-constexpr size_t ELEMENT_RELATED = 1;
-constexpr size_t ELEMENT_GEOSET = 2;
-constexpr size_t ELEMENT_MATERIAL = 4;
-constexpr size_t GEOSET_TYPE = 0;
-constexpr size_t GEOSET_ID = 1;
-constexpr size_t MATERIAL_TARGET = 0;
-constexpr size_t MATERIAL_RESOURCE = 1;
-constexpr size_t TEXTURE_USAGE = 1;
-constexpr size_t TEXTURE_MATERIAL = 2;
-
-constexpr uint32_t BAKE_USAGE = 0;
-// ChrModelTextureLayer: target 10 is texture type 6, the hair, on every player-race layout.
-constexpr uint32_t HAIR_TARGET = 10;
 
 // Stock CreatureModelData ids of the bodies, male then female, races 1 to 21 (ChrRaces display ids; FACTS.md Q4).
 // Goblin (9) is slice (b): its installed body is not a port of the retail goblin.
@@ -76,77 +61,10 @@ static bool CheckLayouts(const NpcTables& tables, std::string& error) {
         && KnownLayout(tables.textureFiles, TEXTURE_FILE_DATA_LAYOUT, "TextureFileData", error);
 }
 
-// The lowest usage-0 file of each material resource.
-static std::map<uint32_t, uint32_t> FilesByMaterial(const Db2Table& textureFiles) {
-    std::map<uint32_t, uint32_t> files;
-    for (size_t row = 0; row < textureFiles.RowCount(); row++) {
-        if (textureFiles.Value(row, TEXTURE_USAGE) != BAKE_USAGE) {
-            continue;
-        }
-        uint32_t& file = files[textureFiles.Value(row, TEXTURE_MATERIAL)];
-        uint32_t id = textureFiles.RowId(row);
-        file = file ? std::min(file, id) : id;
-    }
-    return files;
-}
-
 template <typename Value>
 static Value Find(const std::map<uint32_t, Value>& map, uint32_t key, Value fallback = {}) {
     auto found = map.find(key);
     return found == map.end() ? fallback : found->second;
-}
-
-// The customization tables, indexed for building looks.
-struct CustomizationIndex {
-    std::map<uint32_t, uint32_t> order;                    // Choice to order index.
-    std::map<uint32_t, std::vector<size_t>> elementsOf;    // Choice to element rows.
-    std::map<uint32_t, CustomizationGeoset> geosets;
-    std::map<uint32_t, std::pair<uint32_t, uint32_t>> materials;   // Id to (target, resource).
-};
-
-static CustomizationIndex IndexCustomization(const NpcTables& tables) {
-    CustomizationIndex index;
-    for (size_t row = 0; row < tables.choices.RowCount(); row++) {
-        index.order[tables.choices.RowId(row)] = tables.choices.Value(row, CHOICE_ORDER);
-    }
-    for (size_t row = 0; row < tables.elements.RowCount(); row++) {
-        index.elementsOf[tables.elements.Value(row, ELEMENT_CHOICE)].push_back(row);
-    }
-    for (size_t row = 0; row < tables.geosets.RowCount(); row++) {
-        index.geosets[tables.geosets.RowId(row)] = { tables.geosets.Value(row, GEOSET_TYPE), tables.geosets.Value(row, GEOSET_ID) };
-    }
-    for (size_t row = 0; row < tables.materials.RowCount(); row++) {
-        index.materials[tables.materials.RowId(row)] = { tables.materials.Value(row, MATERIAL_TARGET), tables.materials.Value(row, MATERIAL_RESOURCE) };
-    }
-    return index;
-}
-
-// What the chosen choices show: an element counts when it needs no other choice or its other choice is chosen too.
-static NpcLook LookOf(const std::set<uint32_t>& chosen, const NpcTables& tables, const CustomizationIndex& index, const std::map<uint32_t, uint32_t>& files) {
-    NpcLook look;
-    for (uint32_t choice : chosen) {
-        for (size_t row : Find(index.elementsOf, choice, std::vector<size_t>())) {
-            uint32_t related = tables.elements.Value(row, ELEMENT_RELATED);
-            if (related && !chosen.count(related)) {
-                continue;
-            }
-            auto geoset = index.geosets.find(tables.elements.Value(row, ELEMENT_GEOSET));
-            if (geoset != index.geosets.end()) {
-                look.geosets.push_back(geoset->second);
-            }
-            auto material = index.materials.find(tables.elements.Value(row, ELEMENT_MATERIAL));
-            uint32_t file = material == index.materials.end() ? 0 : Find(files, material->second.second, 0u);
-            if (file) {
-                look.materials.push_back({ material->second.first, file });
-            }
-            if (material != index.materials.end() && material->second.first == HAIR_TARGET) {
-                look.hasHairColor = true;
-                look.hairColorOrder = Find(index.order, choice, 0u);
-                look.hairTexture = Find(files, material->second.second, 0u);
-            }
-        }
-    }
-    return look;
 }
 
 static std::map<uint32_t, std::array<uint32_t, NPC_ITEM_SLOTS>> ItemsByExtra(const Db2Table& itemSlots) {
@@ -173,10 +91,10 @@ bool RetailNpcTables::Load(const NpcTables& tables, std::string& error) {
         return false;
     }
 
-    std::map<uint32_t, uint32_t> files = FilesByMaterial(tables.textureFiles);
     std::map<uint32_t, std::array<uint32_t, NPC_ITEM_SLOTS>> items = ItemsByExtra(tables.itemSlots);
     std::map<uint32_t, std::set<uint32_t>> chosen = ChoicesByExtra(tables.options);
-    CustomizationIndex index = IndexCustomization(tables);
+    this->m_customization.Build({ tables.choices, tables.elements, tables.geosets, tables.materials, tables.textureFiles });
+    const CustomizationIndex& index = this->m_customization;
 
     this->m_extras.clear();
     for (size_t row = 0; row < tables.extra.RowCount(); row++) {
@@ -185,12 +103,12 @@ bool RetailNpcTables::Load(const NpcTables& tables, std::string& error) {
         extra.race = tables.extra.Value(row, EXTRA_RACE);
         extra.sex = tables.extra.Value(row, EXTRA_SEX);
         extra.flags = tables.extra.Value(row, EXTRA_FLAGS);
-        extra.sdBake = Find(files, tables.extra.Value(row, EXTRA_SD_MATERIAL), 0u);
-        extra.hdBake = Find(files, tables.extra.Value(row, EXTRA_HD_MATERIAL), 0u);
+        extra.sdBake = index.FileOf(tables.extra.Value(row, EXTRA_SD_MATERIAL));
+        extra.hdBake = index.FileOf(tables.extra.Value(row, EXTRA_HD_MATERIAL));
         extra.items = Find(items, extra.id, std::array<uint32_t, NPC_ITEM_SLOTS>());
         auto choices = chosen.find(extra.id);
         if (choices != chosen.end()) {
-            extra.look = LookOf(choices->second, tables, index, files);
+            extra.look = index.LookOf(choices->second);
         }
         this->m_extras.push_back(std::move(extra));
     }

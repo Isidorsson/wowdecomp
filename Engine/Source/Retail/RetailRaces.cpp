@@ -15,6 +15,8 @@ constexpr size_t MODEL_DISPLAY = 4;
 constexpr size_t MODEL_LAYOUT = 5;
 constexpr size_t LAYER_TYPE = 0;
 constexpr size_t LAYER_LAYER = 1;
+constexpr size_t LAYER_BLEND = 3;
+constexpr size_t LAYER_SECTIONS = 4;
 constexpr size_t LAYER_TARGETS = 7;
 
 static std::string Lowercase(std::string text) {
@@ -24,13 +26,17 @@ static std::string Lowercase(std::string text) {
     return text;
 }
 
-// A ChrModel's display and texture layout.
-using ModelBody = std::pair<uint32_t, uint32_t>;
+// A ChrModel's display and texture layout, and the ChrModel itself.
+struct ModelBody {
+    uint32_t display = 0;
+    uint32_t layout = 0;
+    uint32_t model = 0;
+};
 
 static std::map<uint32_t, ModelBody> BodiesByModel(const Db2Table& models) {
     std::map<uint32_t, ModelBody> bodies;
     for (size_t row = 0; row < models.RowCount(); row++) {
-        bodies[models.RowId(row)] = { models.Value(row, MODEL_DISPLAY), models.Value(row, MODEL_LAYOUT) };
+        bodies[models.RowId(row)] = { models.Value(row, MODEL_DISPLAY), models.Value(row, MODEL_LAYOUT), models.RowId(row) };
     }
     return bodies;
 }
@@ -52,7 +58,8 @@ static std::map<uint32_t, std::array<ModelBody, 2>> BodiesByRace(const RaceTable
 static std::map<uint32_t, std::vector<TextureLayer>> LayersByLayout(const Db2Table& layers) {
     std::map<uint32_t, std::vector<TextureLayer>> byLayout;
     for (size_t row = 0; row < layers.RowCount(); row++) {
-        byLayout[layers.Relation(row)].push_back({ layers.Value(row, LAYER_TYPE), layers.Value(row, LAYER_LAYER), layers.Value(row, LAYER_TARGETS) });
+        byLayout[layers.Relation(row)].push_back({ layers.Value(row, LAYER_TYPE), layers.Value(row, LAYER_LAYER), layers.Value(row, LAYER_TARGETS),
+            layers.Value(row, LAYER_BLEND), layers.Value(row, LAYER_SECTIONS) });
     }
     return byLayout;
 }
@@ -74,8 +81,9 @@ bool RetailRaces::Load(const RaceTables& tables, std::string& error) {
         race.name = tables.races.String(row, RACE_NAME);
         auto found = bodies.find(race.id);
         for (size_t sex = 0; sex < 2 && found != bodies.end(); sex++) {
-            race.displays[sex] = found->second[sex].first;
-            race.layouts[sex] = found->second[sex].second;
+            race.displays[sex] = found->second[sex].display;
+            race.layouts[sex] = found->second[sex].layout;
+            race.chrModels[sex] = found->second[sex].model;
         }
         this->m_races.push_back(std::move(race));
     }
