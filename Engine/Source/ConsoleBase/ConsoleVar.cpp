@@ -715,6 +715,18 @@ int32_t CVar::LogAll(char* buffer, uint32_t size, uint32_t category, uint32_t ex
     return CVar::IterateForArchive(category, excludeFlags, CVar::LogCvar, &log);
 }
 
+// Not in the original client: it left the command behind, keyed by the name freed here, and the next
+// CVar::Register of that name read the freed memory. A command registered before the CVar has its own key and stays.
+static CVar* DeleteCVarAndCommand(CVar* var) {
+    CONSOLECOMMAND* cmd = g_consoleCommandHash.Ptr(var->m_key.m_str);
+
+    if (cmd && cmd->m_key.m_str == var->m_key.m_str) {
+        g_consoleCommandHash.Delete(cmd);
+    }
+
+    return s_registeredCVars.DeleteNode(var);
+}
+
 // VERIFY: da3d65c9 manual
 // OFFSET: 0x00767350
 void CVar::DeleteCharacterCVars() {
@@ -722,7 +734,7 @@ void CVar::DeleteCharacterCVars() {
 
     while (var) {
         if ((var->m_flags & CVAR_FLAGS::CVAR_ARCHIVE) && (var->m_flags & CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_MASK) == CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_CHARACTER) {
-            var = s_registeredCVars.DeleteNode(var);
+            var = DeleteCVarAndCommand(var);
         } else {
             var = s_registeredCVars.Next(var);
         }
@@ -738,7 +750,7 @@ void CVar::DeleteAccountCVars() {
 
     while (var) {
         if ((var->m_flags & CVAR_FLAGS::CVAR_ARCHIVE) && (var->m_flags & CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_MASK) == CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_ACCOUNT) {
-            var = s_registeredCVars.DeleteNode(var);
+            var = DeleteCVarAndCommand(var);
         } else {
             var = s_registeredCVars.Next(var);
         }

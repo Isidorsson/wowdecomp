@@ -86,3 +86,22 @@ if (TARGET casc_static)
 endif ()
 
 add_test(NAME wowdecomp-tests COMMAND WowdecompTests)
+
+# The real ConsoleBase sources around their stubs: the CVar seams shadowed, Storm's memory and the OS answered here.
+add_executable(ConsoleBaseTests
+    TestMain.cpp
+    ConsoleCommandLifetimeTests.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/ConsoleBase/ConsoleCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/ConsoleBase/ConsoleVar.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Base/ConvertUTF.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Base/RCString.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Base/RefCount.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Storm/Source/SOption.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Storm/Source/SStr.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Storm/Source/soprintf.cpp
+)
+
+target_include_directories(ConsoleBaseTests BEFORE PRIVATE ConsoleBaseStubs)
+target_include_directories(ConsoleBaseTests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/Engine/Source/Storm/Source)
+
+add_test(NAME console-base-tests COMMAND ConsoleBaseTests)
