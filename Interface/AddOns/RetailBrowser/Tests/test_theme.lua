@@ -6,19 +6,29 @@ local THEME = RB.THEME
 -- Groups hold colours by key (quality[3], rank[1], badge.served) rather than being colours themselves.
 local GROUPS = { quality = true, rank = true, badge = true }
 
--- Tokens later phases use that no file reads yet.
-local NEW_TOKENS = { "rail", "accent", "accentFill", "section", "button", "buttonBorder", "buttonText", "buttonPressed",
-    "primary", "primaryText", "primaryPressed", "pending", "confirm", "confirmBorder", "confirmText", "confirmButton",
-    "confirmButtonText" }
+-- Tokens the redesign's later steps read (dialog chrome, bottom tabs, chips, source tags, segments, raw text).
+local NEW_TOKENS = { "accent", "section", "pending", "confirm", "confirmBorder", "confirmText",
+    "tabActive", "tabInactive", "chip", "segmentOn", "mono" }
 
--- The Ledger palette (approved mockups), as RB.Hex renders it.
-local LEDGER = {
-    panel = "12161c", well = "0f1318", band = "0b0e12", border = "2a313b", borderDim = "1e242c",
-    title = "4fd1c5", accent = "4fd1c5", section = "4fd1c5", text = "e6e9ee", label = "7d8696", value = "b4bcc8",
-    selectedEdge = "4fd1c5", input = "151a21", inputBorder = "2f3a44", inputFocus = "4fd1c5",
-    rail = "0b0e12", accentFill = "16211f",
-    button = "151a21", buttonBorder = "2a313b", buttonText = "d5dae2", primary = "4fd1c5", primaryText = "0b0e12",
+-- The native palette (classic dialog, mockup board A), as RB.Hex renders it.
+local NATIVE = {
+    panel = "0d0b08", well = "080706", band = "18130c", border = "4d3e22", borderDim = "2e271b",
+    title = "ffd100", accent = "ffd100", section = "ffd100", text = "ffffff", label = "9d9d9d", value = "c8c8c8",
+    selected = "1f3159", input = "000000", inputBorder = "5d5d5d", inputFocus = "ffd100",
+    chip = "262014", tabActive = "ffffff", tabInactive = "ffd100",
 }
+
+-- Colour literals with an alpha below 1 ("{ r, g, b, 0.3 }") in a file, as "file:line" strings.
+local function FadedLiterals(file)
+    local found, n = {}, 0
+    for line in io.lines(file) do
+        n = n + 1
+        if line:match("{[^{}]*,[^{}]*,[^{}]*,%s*0?%.%d+%s*}") then
+            found[#found + 1] = file .. ":" .. n
+        end
+    end
+    return found
+end
 
 local function IsColour(value)
     if type(value) ~= "table" or (#value ~= 3 and #value ~= 4) then
@@ -131,6 +141,17 @@ h.describe("Theme tokens", function()
         h.assertEq(BadReads(THEME, reads), {})
     end)
 
+    h.it("every token is read by the addon", function()
+        local read = {}
+        for _, r in ipairs(reads) do read[r.token] = true end
+        local unread = {}
+        for key in pairs(THEME) do
+            if not read[key] then unread[#unread + 1] = key end
+        end
+        table.sort(unread)
+        h.assertEq(unread, {})
+    end)
+
     h.it("a missing token is reported", function()
         h.assertTrue(#BadReads(Without(THEME, "label"), reads) > 0)
         h.assertTrue(#BadReads(Without(THEME, "badge"), reads) > 0)
@@ -148,33 +169,61 @@ h.describe("Theme tokens", function()
         end
     end)
 
-    h.it("has the Ledger tokens later phases use", function()
+    h.it("has the tokens the redesign uses", function()
         for _, key in ipairs(NEW_TOKENS) do
             h.assertTrue(IsColour(THEME[key]), key)
         end
     end)
 end)
 
-h.describe("Ledger palette", function()
+h.describe("Opaque window", function()
+    h.it("every theme colour is opaque", function()
+        for key, value in pairs(THEME) do
+            local colours = GROUPS[key] and value or { value }
+            for sub, colour in pairs(colours) do
+                local alpha = colour[4]
+                h.assertTrue(alpha == nil or alpha == 1, key .. (GROUPS[key] and "." .. tostring(sub) or "") .. " alpha")
+            end
+        end
+    end)
+
+    h.it("no addon file writes a faded colour literal", function()
+        local found = {}
+        for _, file in ipairs(TocFiles()) do
+            for _, where in ipairs(FadedLiterals(file)) do found[#found + 1] = where end
+        end
+        h.assertEq(found, {})
+    end)
+
+    h.it("the faded-literal scan catches one", function()
+        local path = os.tmpname()
+        local out = assert(io.open(path, "w"))
+        out:write("local FILL = { 1, 1, 1, 0.1 }\nlocal SOLID = { 1, 1, 1 }\n")
+        out:close()
+        local found = FadedLiterals(path)
+        os.remove(path)
+        h.assertEq(#found, 1)
+    end)
+
+    h.it("a row's selection stands out from the well it sits on", function()
+        h.assertTrue(RB.Hex(THEME.selected) ~= RB.Hex(THEME.well), "selected vs well")
+    end)
+end)
+
+h.describe("Native palette", function()
     local keys = {}
-    for key in pairs(LEDGER) do keys[#keys + 1] = key end
+    for key in pairs(NATIVE) do keys[#keys + 1] = key end
     table.sort(keys)
     for _, key in ipairs(keys) do
-        local hex = LEDGER[key]
+        local hex = NATIVE[key]
         h.it(key .. " is #" .. hex, function()
             h.assertTrue(IsColour(THEME[key]), key)
             h.assertEq(RB.Hex(THEME[key]), "|cff" .. hex)
         end)
     end
 
-    h.it("selection and hover are the accent, faint", function()
-        h.assertEq(RB.Hex(THEME.selected), "|cff4fd1c5")
-        h.assertEq(RB.Hex(THEME.hover), "|cff4fd1c5")
-        h.assertTrue(THEME.selected[4] > 0.1 and THEME.selected[4] < 0.25, "selected alpha")
-        h.assertTrue(THEME.hover[4] > 0.04 and THEME.hover[4] < THEME.selected[4], "hover alpha")
-    end)
-
-    h.it("a served badge is the accent", function()
-        h.assertEq(RB.Hex(THEME.badge.served), "|cff4fd1c5")
+    h.it("source badges: served is retail green, a stock 3.3.5 row is amber", function()
+        h.assertEq(RB.Hex(THEME.badge.served), "|cff1eff00")
+        h.assertEq(RB.Hex(THEME.badge["3.3.5"]), "|cffffb84d")
     end)
 end)

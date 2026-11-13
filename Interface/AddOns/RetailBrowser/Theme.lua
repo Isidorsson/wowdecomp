@@ -1,41 +1,38 @@
--- Every colour the Retail Browser draws, in the "Ledger" look: flat blue-slate panels a step apart (rail and bands
--- darkest, wells just below the panel), thin cool-grey hairline borders, one teal accent for titles, section heads,
--- focus and the selection (a faint teal wash with a solid teal edge), off-white body text, muted grey labels, pale
--- steel ids and numbers, the item quality colours. Buttons are flat: a dark fill with a hairline border that turns
--- teal on hover, a darker fill pressed, faded when disabled; the primary action is solid teal with dark text.
--- Frames read colours only from here: { r, g, b [, a] } in 0..1.
+-- Every colour the Retail Browser draws, in the native look of a 3.3.5 dialog (CharacterFrame): near-black warm
+-- panels, dim bronze borders, gold for titles, section heads, focus and button text, white body text, grey labels,
+-- the stock blue list selection, the item quality colours. Every colour is opaque: the window never shows the world
+-- through it, so overlays (the selected rows of the inspector lists and the build queue, disabled buttons) are solid
+-- pre-mixed colours. The browse list draws its rows with retail art (Kit.lua).
+-- Buttons: a dark bronze fill with gold text; the primary action is the stock red with gold text.
+-- Frames read colours only from here: { r, g, b } in 0..1.
 
 local RB = RetailBrowser
 
--- { r, g, b, a } in 0..1 from "rrggbb", so the palette reads as the mockups write it.
-local function FromHex(hex, alpha)
-    return {
-        tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255,
-        alpha or 1,
-    }
+-- { r, g, b } in 0..1 from "rrggbb", so the palette reads as the mockups write it.
+local function FromHex(hex)
+    return { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 }
 end
 
-local ACCENT = FromHex("4fd1c5")
-local GOLD = { 1, 0.82, 0 }
+local GOLD = FromHex("ffd100")
 local PALE_GOLD = { 0.90, 0.80, 0.50 }
-local DISABLED_ALPHA = 0.4
+local RETAIL_GREEN = FromHex("1eff00")
+local STOCK_AMBER = FromHex("ffb84d")
 
 RB.THEME = {
-    panel = FromHex("12161c", 0.97),
-    well = FromHex("0f1318"),
-    band = FromHex("0b0e12"),
-    rail = FromHex("0b0e12"),
-    border = FromHex("2a313b"),
-    borderDim = FromHex("1e242c"),
+    panel = FromHex("0d0b08"),
+    well = FromHex("080706"),
+    band = FromHex("18130c"),
+    border = FromHex("4d3e22"),
+    borderDim = FromHex("2e271b"),
 
-    accent = ACCENT,
-    accentFill = FromHex("16211f"), -- A solid teal-tinted fill: the active rail entry, chips.
-    title = ACCENT,
-    section = ACCENT,               -- Inspector section heads.
-    text = FromHex("e6e9ee"),
-    label = FromHex("7d8696"),
-    disabled = FromHex("4e5663"),
-    value = FromHex("b4bcc8"),
+    accent = GOLD,
+    title = GOLD,
+    section = GOLD,                 -- Inspector section heads.
+    text = FromHex("ffffff"),
+    label = FromHex("9d9d9d"),
+    disabled = FromHex("5e5a52"),
+    value = FromHex("c8c8c8"),
+    mono = FromHex("d8d8d8"),       -- Raw values and the SQL box.
     good = { 0, 1, 0 },
     bad = { 1, 0.13, 0.13 },
     picked = { 0.25, 1, 0.25 },     -- The display the preview and the actions use.
@@ -48,64 +45,47 @@ RB.THEME = {
     },
     -- By rank group: 0 normal, 1 elite, 2 rare, 3 rare elite.
     rank = { [0] = { 1, 1, 1 }, [1] = GOLD, [2] = { 0.78, 0.78, 0.85 }, [3] = { 0.60, 0.80, 1 } },
-    badge = { served = ACCENT, custom = { 1, 0.50, 0 }, ["3.3.5"] = { 0.75, 0.75, 0.75 } },
+    -- Where a row's look comes from: served by retail CASC, a custom row, or the stock 3.3.5 one.
+    badge = { served = RETAIL_GREEN, custom = { 1, 0.50, 0 }, ["3.3.5"] = STOCK_AMBER },
 
-    stripe = { 1, 1, 1, 0.02 },
-    hover = FromHex("4fd1c5", 0.08),
-    selected = FromHex("4fd1c5", 0.18),
-    selectedEdge = ACCENT,
-    checked = FromHex("4fd1c5", 0.05),
+    -- The selected row of a list drawn with fills (stock list blue).
+    selected = FromHex("1f3159"),
+    hover = FromHex("1c1708"),      -- Drawn with the ADD blend, so it brightens what is under it.
 
-    input = FromHex("151a21"),
-    inputBorder = FromHex("2f3a44"),
-    inputFocus = ACCENT,
-    inputActive = FromHex("4fd1c5", 0.55), -- A filter that holds a value.
+    input = FromHex("000000"),
+    inputBorder = FromHex("5d5d5d"),
+    inputFocus = GOLD,
+    inputActive = FromHex("c9a227"), -- A filter that holds a value.
+    chip = FromHex("262014"),
 
-    warning = FromHex("3a1517", 0.95),
-    warningText = FromHex("f2b3b3"),
-    preview = { 0, 0, 0, 0.6 },
+    tabActive = FromHex("ffffff"),
+    tabInactive = GOLD,
+    segmentOn = GOLD,
 
-    button = FromHex("151a21"),
-    buttonBorder = FromHex("2a313b"),
-    buttonText = FromHex("d5dae2"),
-    buttonPressed = FromHex("0f1318"),
-    primary = ACCENT,
-    primaryText = FromHex("0b0e12"),
-    primaryPressed = FromHex("3aa89e"),
+    warning = FromHex("33140f"),
+    warningText = FromHex("ffb3a6"),
+    preview = FromHex("050505"),
 
     pending = FromHex("f6c453"),            -- A build row that needs a look (an installed row wins, several displays).
     confirm = FromHex("2a1f0d"),            -- The yellow confirm bar before writing to the world DB.
     confirmBorder = FromHex("5a4316"),
     confirmText = FromHex("f6d38a"),
-    confirmButton = FromHex("f6c453"),
-    confirmButtonText = FromHex("1a1306"),
-    confirmButtonPressed = FromHex("d9a838"),
 }
 
--- A button's colours: variant normal or primary, state normal, hover, pressed, disabled or on (a toggle that is set).
--- Returns { fill, border, text, alpha }.
--- Solid variants: the fill, its text and its pressed fill (primary: the teal main action; confirm: the yellow go-ahead).
-local SOLID = {
-    primary = { "primary", "primaryText", "primaryPressed" },
-    confirm = { "confirmButton", "confirmButtonText", "confirmButtonPressed" },
+-- How a button draws (retail art from Art.lua, not colours): variant normal (the red button) or primary / confirm (the
+-- gold-rimmed one); state normal, hover, pressed, disabled or on (a set toggle, drawn pressed). Returns the art, the
+-- slice suffix of its atlas pieces and the label's font.
+local BUTTON_STATES = {
+    normal = { "", "GameFontNormalSmall" },
+    hover = { "", "GameFontHighlightSmall" },
+    pressed = { "-pressed", "GameFontHighlightSmall" },
+    on = { "-pressed", "GameFontHighlightSmall" },
+    disabled = { "-disabled", "GameFontDisableSmall" },
 }
 
 function RB.ButtonStyle(variant, state)
-    local T = RB.THEME
-    local solid = SOLID[variant]
-    local fill = solid and T[solid[1]] or T.button
-    local style = { fill = fill, border = solid and fill or T.buttonBorder, text = solid and T[solid[2]] or T.buttonText, alpha = 1 }
-    if state == "hover" then
-        style.border = solid and T.buttonText or T.accent
-    elseif state == "pressed" then
-        style.fill = solid and T[solid[3]] or T.buttonPressed
-        style.border = solid and style.fill or T.accent
-    elseif state == "on" and not solid then
-        style.text, style.border, style.fill = T.accent, T.accent, T.accentFill
-    elseif state == "disabled" then
-        style.alpha = DISABLED_ALPHA
-    end
-    return style
+    local look = BUTTON_STATES[state] or BUTTON_STATES.normal
+    return { art = variant == "normal" and "red" or "goldred", slice = look[1], font = look[2] }
 end
 
 -- "|cffrrggbb" of a theme colour, for text that mixes colours.

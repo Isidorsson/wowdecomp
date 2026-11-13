@@ -48,6 +48,19 @@ function RB.Pick(details, index)
     end
 end
 
+-- The Overview picker's caption: "Display 126134, 2 of 8" (a model's user: "Item 19019, 1 of 3"), no place for a single
+-- one, nil when there is nothing to pick.
+function RB.PickerText(details)
+    local list = RB.PickList(details)
+    local picked, index = RB.Picked(details)
+    if not picked then
+        return nil
+    end
+    local name = picked.kind and (RB.ChoiceText(RB.SAVED_KINDS, picked.kind) or picked.kind) .. " " .. picked.id
+        or "Display " .. (picked.displayId or 0)
+    return #list > 1 and string.format("%s, %d of %d", name, index, #list) or name
+end
+
 -- The creature display an action uses: the picked one (a model's creature users count), nil for items and sets.
 function RB.ActionDisplay(details)
     if not details or details.kind == "item" or details.kind == "set" then

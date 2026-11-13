@@ -17,6 +17,12 @@ local function Section(sections, title)
     end
 end
 
+local function Row(section, label)
+    for _, row in ipairs(section.rows) do
+        if row[1] == label then return row end
+    end
+end
+
 local function LineWith(section, pattern)
     for _, line in ipairs(section.lines) do
         if (line.left or ""):match(pattern) or (line.right or ""):match(pattern) then return line end
@@ -28,32 +34,55 @@ h.describe("Overview sections", function()
         h.assertEq(RB.OverviewSections(nil), {})
     end)
 
-    h.it("creature: ids, model slots, creature, picked display", function()
-        h.assertEq(Titles(RB.OverviewSections(Creature(1))), { "Ids", "Model slots", "Creature", "Picked display" })
+    h.it("creature: one fact grid", function()
+        local sections = RB.OverviewSections(Creature(2))
+        h.assertEq(Titles(sections), { "Creature" })
+        h.assertEq(sections[1].kind, "kv")
+        h.assertEq(sections[1].layout, "grid2")
     end)
 
-    h.it("creature model slots list modelid1-4, empty ones greyed", function()
-        local slots = Section(RB.OverviewSections(Creature(2)), "Model slots")
-        h.assertEq(slots.kind, "list")
-        h.assertEq(#slots.entries, 4)
-        h.assertEq(slots.entries[1].cells[1], "modelid1")
-        h.assertEq(slots.entries[1].pick, 1)
-        h.assertTrue(not slots.entries[2].dim, "slot 2 holds a display")
-        h.assertTrue(slots.entries[3].dim, "slot 3 is empty")
-        h.assertEq(slots.more, nil)
+    h.it("creature facts: ids, the picked display and the creature, no pick row", function()
+        local facts = RB.OverviewSections(Creature(2))[1]
+        h.assertTrue(Row(facts, "Creature id") ~= nil, "creature id")
+        h.assertEq(Row(facts, "Display")[3], "111839")
+        h.assertTrue(Row(facts, "Probability") ~= nil, "probability")
+        h.assertTrue(Row(facts, "Rank") ~= nil, "rank")
+        h.assertEq(Row(facts, "Picked"), nil)
     end)
 
-    h.it("creature with more than 4 displays says how many more", function()
-        local slots = Section(RB.OverviewSections(Creature(6)), "Model slots")
-        h.assertEq(#slots.entries, 4)
-        h.assertTrue(slots.more and slots.more:match("^%+2 more") ~= nil, tostring(slots.more))
+    h.it("no section is a list: the lists live in the list tabs", function()
+        for _, d in ipairs({ Creature(6), Item(), Set(), Model(), Mount() }) do
+            for _, section in ipairs(RB.OverviewSections(d)) do
+                h.assertTrue(section.kind ~= "list", d.kind .. ": " .. tostring(section.title))
+            end
+        end
     end)
 
-    h.it("item: tooltip, ids, item", function()
+    h.it("every fact section is a 2-column grid", function()
+        for _, d in ipairs({ Creature(1), Item(), Set(), Model(), Mount() }) do
+            for _, section in ipairs(RB.OverviewSections(d)) do
+                if section.kind == "kv" then
+                    h.assertEq(section.layout, "grid2", d.kind)
+                end
+            end
+        end
+    end)
+
+    h.it("item: tooltip, then the item facts", function()
         local sections = RB.OverviewSections(Item())
         h.assertEq(sections[1].kind, "tooltip")
-        h.assertEq(Titles(sections)[2], "Ids")
-        h.assertEq(Titles(sections)[3], "Item")
+        h.assertEq(Titles(sections)[2], "Item")
+        h.assertEq(#sections, 2)
+    end)
+
+    h.it("item facts fold in the stats: each stat, damage, weapon delay, sockets", function()
+        local facts = RB.OverviewSections(Item())[2]
+        h.assertEq(Row(facts, "Stat1")[2], "+10")
+        h.assertEq(Row(facts, "Stat8")[2], "+80")
+        h.assertEq(Row(facts, "Damage")[3], "200")
+        h.assertEq(Row(facts, "Weapon delay")[3], "1900")
+        h.assertTrue(Row(facts, "Sockets") ~= nil, "sockets")
+        h.assertTrue(Row(facts, "IDI") ~= nil, "display")
     end)
 
     h.it("item tooltip: name in quality colour, item level in gold last", function()
@@ -89,8 +118,8 @@ h.describe("Overview sections", function()
         h.assertTrue(LineWith(RB.OverviewSections(d)[1], "no ItemSparse") ~= nil)
     end)
 
-    h.it("set: ids, set, classes, pieces", function()
-        h.assertEq(Titles(RB.OverviewSections(Set())), { "Ids", "Set", "Classes", "Pieces" })
+    h.it("set: the set facts, then its classes", function()
+        h.assertEq(Titles(RB.OverviewSections(Set())), { "Set", "Classes" })
     end)
 
     h.it("set classes light the mask's classes", function()
@@ -109,28 +138,20 @@ h.describe("Overview sections", function()
         end
     end)
 
-    h.it("set pieces list each piece, click picks it", function()
-        local pieces = Section(RB.OverviewSections(Set()), "Pieces")
-        h.assertEq(#pieces.entries, 2)
-        h.assertEq(pieces.entries[2].cells[1], 16964)
-        h.assertEq(pieces.entries[2].pick, 2)
-    end)
-
-    h.it("model: ids and users, click opens a user", function()
+    h.it("model: one fact grid with its users and displays counted", function()
         local sections = RB.OverviewSections(Model())
-        h.assertEq(Titles(sections), { "Ids", "Users" })
-        h.assertEq(sections[2].entries[2].open, { kind = "item", id = 2 })
+        h.assertEq(Titles(sections), { "Model" })
+        h.assertEq(Row(sections[1], "Users")[2], "2")
     end)
 
-    h.it("mount: ids, mount, displays", function()
+    h.it("mount: one fact grid", function()
         local sections = RB.OverviewSections(Mount())
-        h.assertEq(Titles(sections), { "Ids", "Mount", "Displays" })
-        h.assertEq(#sections[3].entries, 2)
+        h.assertEq(Titles(sections), { "Mount" })
+        h.assertEq(Row(sections[1], "Spell id")[2], "458")
     end)
 
     h.it("key-value rows copy the plain value", function()
-        local ids = RB.OverviewSections(Creature(1))[1]
-        h.assertEq(ids.kind, "kv")
-        h.assertEq(ids.rows[1], { "Creature id", "203205", "203205" })
+        local facts = RB.OverviewSections(Creature(1))[1]
+        h.assertEq(facts.rows[1], { "Creature id", "203205", "203205" })
     end)
 end)

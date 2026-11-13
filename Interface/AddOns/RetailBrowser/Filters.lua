@@ -1,46 +1,23 @@
--- The search box over the main column (/ focuses it; it is the name column's filter, which has no cell of its own)
--- and the grid's filter row: one cell on top of each other column. A range cell takes 200-, -300, 100-200, >=5, >5,
--- <=5, <5 or =5; an exact cell a number; a choice cell opens a menu. Every filter goes to RetailSearch, so the index
--- filters all its entries, not the page shown. Active filters show as chips in the query row.
+-- The search box at the top of the browse column (/ focuses it; it is the name column's filter) and the Filters
+-- panel's cells (FilterPanel.lua): a labelled cell per other filtered column. A range cell takes 200-, -300, 100-200,
+-- >=5, >5, <=5, <5 or =5; an exact cell a number; a choice cell opens a menu. Every filter goes to RetailSearch, so the
+-- index filters all its entries, not the page shown. Active filters show as chips.
 
 local RB = RetailBrowser
 local L = RB.LAYOUT
 local T = RB.THEME
-local grid = RB.grid
+local FM = RB.FilterModel
+local Trim = FM.Trim
+local CELL = RB.FILTER_CELL
 
-local MAX_COLUMNS = 13
+local MAX_CELLS = 12
 local SEARCH_ICON = 14
-local CELL_TOP = -(RB.EDGE_INSET + L.headHeight + 1)
+local GAP = 4
+local TEXT_WIDTH, CHOICE_WIDTH = 92, 132
 
-local boxes, choiceButtons, favButtons = {}, {}, {}
+local blocks, boxes, choiceButtons = {}, {}, {}
 local columnsNow = {}
 local suppressText = false
-
-local function Trim(text)
-    return (text or ""):match("^%s*(.-)%s*$")
-end
-
--- min, max of a range text; ok is false for text that is not a range.
-local function ParseRange(text)
-    text = Trim(text)
-    if text == "" then
-        return nil, nil, true
-    end
-    local a, b = text:match("^(%d+)%s*%-%s*(%d+)$")
-    if a then return tonumber(a), tonumber(b), true end
-    a = text:match("^(%d+)%s*%-$") or text:match("^>=%s*(%d+)$")
-    if a then return tonumber(a), nil, true end
-    a = text:match("^%-%s*(%d+)$") or text:match("^<=%s*(%d+)$")
-    if a then return nil, tonumber(a), true end
-    a = text:match("^>%s*(%d+)$")
-    if a then return tonumber(a) + 1, nil, true end
-    a = text:match("^<%s*(%d+)$")
-    if a then return nil, math.max(0, tonumber(a) - 1), true end
-    a = text:match("^=?%s*(%d+)$")
-    if a then return tonumber(a), tonumber(a), true end
-    return nil, nil, false
-end
-RB.ParseRange = ParseRange
 
 local function FiltersChanged()
     RB.state.page = 1
@@ -48,74 +25,77 @@ local function FiltersChanged()
     RB.RefreshChips()
 end
 
-local function BoxChanged(self)
-    if suppressText then
-        return
+local function SetTextFilter(filter, text)
+    local ok
+    if filter.type == "exact" then
+        local value
+        value, ok = FM.ParseExact(text)
+        RB.state.filters[filter.key] = value
+    else
+        local min, max
+        min, max, ok = FM.ParseRange(text)
+        RB.state.filters[filter.min], RB.state.filters[filter.max] = min, max
     end
+    return ok
+end
+
+local function BoxChanged(self)
     local column = columnsNow[self.index]
     local filter = column and column.filter
-    if not filter then
+    if suppressText or not filter then
         return
     end
     local text = self:GetText()
     RB.RefreshHint(self)
-    if filter.type == "search" then
-        RB.state.text = text
-        RB.SetWellEdge(self, text ~= "" and T.inputActive or T.inputBorder)
-        FiltersChanged()
-        return
-    end
-    local min, max, ok
-    if filter.type == "exact" then
-        min = tonumber(Trim(text):match("^=?%s*(%d+)$"))
-        ok = Trim(text) == "" or min ~= nil
-        RB.state.filters[filter.key] = min
-    else
-        min, max, ok = ParseRange(text)
-        RB.state.filters[filter.min], RB.state.filters[filter.max] = min, max
-    end
+    local ok = SetTextFilter(filter, text)
     RB.SetWellEdge(self, not ok and T.bad or (Trim(text) ~= "" and T.inputActive or T.inputBorder))
     FiltersChanged()
 end
 
--- A cell's tip: its filter type's, titled with the column.
+-- A cell's tip: its filter type's, titled with the column, and what the column holds.
 local function CellTip(self)
     local column = columnsNow[self.index]
     local tip = column and column.filter and RB.TIPS["filter_" .. column.filter.type]
-    return tip and { (column.label or "") .. ": " .. tip[1], tip[2], key = tip.key }
+    return tip and { (column.label or "") .. ": " .. tip[1], tip[2], RB.COLUMN_TIPS[column.key], key = tip.key }
 end
 
--- The next (or previous) text cell after index, for Tab.
+-- The next (or previous) text cell after index that shows, for Tab (none while the panel is folded).
 local function NextBox(index, step)
     for i = index + step, step > 0 and #columnsNow or 1, step do
-        if boxes[i]:IsShown() then
+        if boxes[i] and boxes[i]:IsVisible() then
             return boxes[i]
         end
     end
 end
 
-local function CreateBox(i)
-    local box = RB.CreateCellBox(grid, "RetailBrowserFilterCell" .. i)
+local function BackToGrid(self)
+    self:ClearFocus()
+    RB.FocusGrid()
+end
+
+local function CreateBox(block, i)
+    local box = RB.CreateCellBox(block, "RetailBrowserFilterCell" .. i)
+    box:SetHeight(CELL.inputHeight)
+    box:SetPoint("BOTTOMLEFT", 0, 0)
+    box:SetPoint("BOTTOMRIGHT", 0, 0)
     box.index = i
     box:SetScript("OnTextChanged", BoxChanged)
-    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() RB.FocusGrid() end)
-    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() RB.FocusGrid() end)
+    box:SetScript("OnEnterPressed", BackToGrid)
+    box:SetScript("OnEscapePressed", BackToGrid)
     box:SetScript("OnTabPressed", function(self)
         local nextBox = NextBox(self.index, IsShiftKeyDown() and -1 or 1)
         if nextBox then nextBox:SetFocus() end
     end)
-    box:HookScript("OnEditFocusGained", function(self)
-        RB.SetKeyOwner(columnsNow[self.index] and columnsNow[self.index].filter.type == "search" and "search" or "filter")
-    end)
+    box:HookScript("OnEditFocusGained", function() RB.SetKeyOwner("filter") end)
     box:HookScript("OnEditFocusLost", function() RB.KeyOwnerLost() end)
     RB.AttachTip(box, CellTip)
     return box
 end
 
--- The search box: a full-width input with a magnifier; its text is RB.state.text.
+-- The search box: a magnifier, the shown list's placeholder; its text is RB.state.text.
 local searchBox = RB.CreateCellBox(RB.mainCol, "RetailBrowserSearchBox")
 searchBox:SetPoint("TOPLEFT", 0, 0)
-searchBox:SetPoint("TOPRIGHT", 0, 0)
+searchBox:SetPoint("RIGHT", RB.filterToggle, "LEFT", -GAP, 0)
 searchBox:SetHeight(L.searchHeight)
 searchBox:SetFontObject(RetailBrowserButtonFont)
 searchBox:SetTextInsets(SEARCH_ICON + 12, 6, 0, 0)
@@ -137,8 +117,8 @@ searchBox:SetScript("OnTextChanged", function(self)
     RB.SetWellEdge(self, RB.state.text ~= "" and T.inputActive or T.inputBorder)
     FiltersChanged()
 end)
-searchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() RB.FocusGrid() end)
-searchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() RB.FocusGrid() end)
+searchBox:SetScript("OnEnterPressed", BackToGrid)
+searchBox:SetScript("OnEscapePressed", BackToGrid)
 searchBox:SetScript("OnTabPressed", function()
     local nextBox = NextBox(0, 1)
     if nextBox then nextBox:SetFocus() end
@@ -158,7 +138,13 @@ local function ResetSearchBox()
 end
 
 local function ChoiceLabel(button)
-    return (button.text and RB.Colored(button.text, T.value) or RB.Colored("Any", T.disabled)) .. " " .. RB.Colored("v", T.title)
+    return (button.text and RB.Colored(button.text, T.value) or RB.Colored("Any", T.disabled))
+end
+
+local function SetChoice(button, value, key, text)
+    button.value, button.valueKey, button.text = value, value ~= nil and key or nil, value ~= nil and text or nil
+    button:SetLabel(ChoiceLabel(button))
+    RB.SetWellEdge(button, button.text and T.inputActive or T.inputBorder)
 end
 
 local function ChoiceClicked(self)
@@ -178,39 +164,37 @@ local function ChoiceClicked(self)
         if value ~= nil then
             RB.state.filters[key] = value
         end
-        self.value, self.valueKey, self.text = value, value ~= nil and key or nil, value ~= nil and text or nil
-        self:SetLabel(ChoiceLabel(self))
-        RB.SetWellEdge(self, self.text and T.inputActive or T.inputBorder)
+        SetChoice(self, value, key, text)
         FiltersChanged()
         RB.FocusGrid()
     end)
 end
 
-local function CreateChoice(i)
-    local button = RB.CreateChoiceButton(grid, 40, ChoiceClicked)
+local function CreateChoice(block, i)
+    local button = RB.CreateChoiceButton(block, CHOICE_WIDTH, ChoiceClicked)
+    button:SetHeight(CELL.inputHeight)
+    button:SetPoint("BOTTOMLEFT", 0, 0)
+    button:SetPoint("BOTTOMRIGHT", 0, 0)
     button.index = i
     RB.AttachTip(button, CellTip)
     return button
 end
 
-local function CreateFav(i)
-    local button = RB.CreateChoiceButton(grid, 14, function()
-        RB.ShowSaved("favourites")
-        RB.SetSavedKindFilter(RB.lastKind)
-    end)
-    button:SetLabel(RB.Colored("*", T.title))
-    button.index = i
-    RB.AttachTip(button, "filter_favourites")
-    return button
+for i = 1, MAX_CELLS do
+    local block = CreateFrame("Frame", nil, RB.filterPanel)
+    block:SetHeight(CELL.height)
+    block.label = RB.CreateText(block, "RetailBrowserLabelFont")
+    block.label:SetPoint("TOPLEFT", 0, 0)
+    block.label:SetPoint("TOPRIGHT", 0, 0)
+    block.label:SetHeight(CELL.labelHeight)
+    block:Hide()
+    blocks[i], boxes[i], choiceButtons[i] = block, CreateBox(block, i), CreateChoice(block, i)
 end
 
-for i = 1, MAX_COLUMNS do
-    boxes[i], choiceButtons[i], favButtons[i] = CreateBox(i), CreateChoice(i), CreateFav(i)
-end
-
-local HINTS = { search = "name or id", range = "min-max", exact = "=" }
+local HINTS = { range = "min-max", exact = "=" }
 
 local function ResetBox(box, filterType)
+    box:ClearFocus()
     suppressText = true
     box:SetText("")
     suppressText = false
@@ -218,125 +202,108 @@ local function ResetBox(box, filterType)
     RB.SetWellEdge(box, T.inputBorder)
 end
 
+-- One column's cell: a text box for a range or exact filter, a menu button for a choice, none for the search text.
+local function LayOutCell(i, filter, label)
+    local block, box, choice = blocks[i], boxes[i], choiceButtons[i]
+    local text = filter ~= nil and (filter.type == "range" or filter.type == "exact")
+    local isChoice = filter ~= nil and filter.type == "choice"
+    RB.Shown(box, text)
+    RB.Shown(choice, isChoice)
+    RB.Shown(block, text or isChoice)
+    if text then
+        ResetBox(box, filter.type)
+    elseif isChoice then
+        SetChoice(choice, nil)
+    end
+    block.label:SetText(label or "")
+    block:SetWidth(isChoice and CHOICE_WIDTH or TEXT_WIDTH)
+end
+
 -- Which cell each column shows, all cleared (a kind change starts without filters).
 function RB.LayOutFilterCells(columns)
     columnsNow = columns
-    RB.lastKind = RB.state.source == "search" and RB.state.kind or RB.lastKind
-    for i = 1, MAX_COLUMNS do
-        local box, choice, fav = boxes[i], choiceButtons[i], favButtons[i]
-        box:Hide()
-        choice:Hide()
-        fav:Hide()
-        local filter = columns[i] and columns[i].filter
-        if filter and (filter.type == "range" or filter.type == "exact") then
-            box:ClearFocus()
-            ResetBox(box, filter.type)
-            box:Show()
-        elseif filter and filter.type == "choice" then
-            choice.value, choice.valueKey, choice.text = nil, nil, nil
-            choice:SetLabel(ChoiceLabel(choice))
-            RB.SetWellEdge(choice, T.inputBorder)
-            choice:Show()
-        elseif filter and filter.type == "favourites" and RB.state.source == "search" then
-            fav:Show()
-        end
-        box.wanted, choice.wanted, fav.wanted = box:IsShown(), choice:IsShown(), fav:IsShown()
+    for i = 1, MAX_CELLS do
+        local column = columns[i]
+        LayOutCell(i, column and column.filter, column and column.label)
     end
     ResetSearchBox()
+    RB.RefreshSort()
+    RB.ReflowFilters()
     RB.RefreshChips()
 end
 
--- Puts the column's cell on top of it; a column left out for want of width hides its cell (its filter stays).
-function RB.PlaceFilterCells(layout)
-    for i = 1, MAX_COLUMNS do
-        local place = layout[i]
-        for _, cell in ipairs({ boxes[i], choiceButtons[i], favButtons[i] }) do
-            if cell.wanted then
-                RB.Shown(cell, place)
-            end
-            if place and cell.wanted then
-                cell:ClearAllPoints()
-                cell:SetPoint("TOPLEFT", grid, "TOPLEFT", place.x + 1, CELL_TOP)
-                cell:SetWidth(place.width - 2)
-            end
+-- The shown cells in column order, for the panel's flow: { { frame, width } }.
+function RB.FilterBlocks()
+    local list = {}
+    for _, block in ipairs(blocks) do
+        if block:IsShown() then
+            list[#list + 1] = { frame = block, width = block:GetWidth() }
         end
     end
-end
-
-function RB.SearchBox()
-    return searchBox
+    return list
 end
 
 function RB.SetSearchText(text)
-    local box = RB.SearchBox()
-    if box then
-        box:SetText(text or "")
-    end
+    searchBox:SetText(text or "")
 end
 
 function RB.FocusSearch(insert)
-    local box = RB.SearchBox()
-    if not box then
-        return
-    end
-    box:SetFocus()
+    searchBox:SetFocus()
     if insert then
-        box:Insert(insert)
+        searchBox:Insert(insert)
     end
 end
 
-function RB.SetSavedKindFilter(kind)
-    for i, column in ipairs(columnsNow) do
-        if column.key == "kind" and kind then
-            local button = choiceButtons[i]
-            RB.state.filters.kind = kind
-            button.value, button.valueKey, button.text = kind, "kind", RB.KindLabel(kind)
-            button:SetLabel(ChoiceLabel(button))
-            FiltersChanged()
-        end
+-- The text a column's filter holds now, or nil.
+local function ActiveText(i, filter)
+    if filter.type == "search" then
+        local text = Trim(searchBox:GetText())
+        return text ~= "" and text or nil
+    elseif filter.type == "choice" then
+        return choiceButtons[i] and choiceButtons[i]:IsShown() and choiceButtons[i].text or nil
     end
+    local text = boxes[i] and boxes[i]:IsShown() and Trim(boxes[i]:GetText()) or ""
+    return text ~= "" and text or nil
 end
 
--- Chips: one per active cell.
+-- Chips: one per active filter.
 function RB.RefreshChips()
-    local chips = {}
+    local chips, cells = {}, 0
     for i, column in ipairs(columnsNow) do
         local filter = column.filter
-        local box, choice = boxes[i], choiceButtons[i]
-        local search = filter and filter.type == "search" and Trim(searchBox:GetText()) or ""
-        if search ~= "" then
-            chips[#chips + 1] = { column = i, text = (column.label or "") .. " ~ " .. search }
-        elseif filter and box.wanted and Trim(box:GetText()) ~= "" then
-            chips[#chips + 1] = { column = i, text = (column.label or "") .. (filter.type == "search" and " ~ " or " ") .. Trim(box:GetText()) }
-        elseif filter and choice.wanted and choice.text then
-            chips[#chips + 1] = { column = i, text = (column.label or "") .. " = " .. choice.text }
+        local text = filter and ActiveText(i, filter)
+        if text then
+            chips[#chips + 1] = { column = i, text = FM.ChipText(column.label, filter.type, text) }
+            cells = cells + (filter.type == "search" and 0 or 1)
         end
     end
-    RB.ShowChips(chips)
+    RB.ShowChips(chips, cells)
 end
 
 function RB.ClearColumnFilter(index)
     local column = columnsNow[index]
     local filter = column and column.filter
-    -- The favourites cell is a button, not a filter: nothing to clear.
-    if not filter or filter.type == "favourites" then
+    if not filter then
         return
     end
     if filter.type == "search" then
         searchBox:SetText("")
-        return
+    elseif filter.type == "choice" then
+        local choice = choiceButtons[index]
+        RB.state.filters[filter.key] = nil
+        if choice.valueKey then RB.state.filters[choice.valueKey] = nil end
+        SetChoice(choice, nil)
+        FiltersChanged()
+    else
+        local box = boxes[index]
+        suppressText = true
+        box:SetText("")
+        suppressText = false
+        SetTextFilter(filter, "")
+        RB.RefreshHint(box)
+        RB.SetWellEdge(box, T.inputBorder)
+        FiltersChanged()
     end
-    if boxes[index]:IsShown() then
-        boxes[index]:SetText("")
-        return
-    end
-    local choice = choiceButtons[index]
-    RB.state.filters[filter.key] = nil
-    if choice.valueKey then RB.state.filters[choice.valueKey] = nil end
-    choice.value, choice.valueKey, choice.text = nil, nil, nil
-    choice:SetLabel(ChoiceLabel(choice))
-    RB.SetWellEdge(choice, T.inputBorder)
-    FiltersChanged()
 end
 
 function RB.ClearAllFilters()

@@ -1,18 +1,21 @@
--- The search behind the grid: RetailSearch with the search text, every column filter and the header sort (the index
--- filters and sorts all its entries, then hands back one page of 50), the index status poll, and the saved lists
+-- The search behind the list: RetailSearch with the search text, every column filter and the sort menu's sort (the
+-- index filters and sorts all its entries, then hands back one page of 50), the index status poll, and the saved lists
 -- (Favourites, History), which are filtered and sorted here.
 
 local RB = RetailBrowser
 local frame = RB.frame
 
--- filters: the RetailSearch filters the column cells set (by filter key); sort: { key = column key, code, descending }.
+-- RetailSearch's rows a page (Engine/Source/Retail/RetailIndex.h BROWSE_PAGE_SIZE).
+local PAGE_SIZE = 50
+
+-- filters: the RetailSearch filters the panel's cells set (by filter key); sort: { key = column key, code, descending }.
 RB.state = { kind = "creature", source = "search", text = "", page = 1, filters = {}, sort = nil }
 
 function RB.SetKind(kind)
     local state = RB.state
     state.kind, state.source, state.page, state.filters, state.sort, state.text = kind, "search", 1, {}, nil, ""
     RB.OnColumnsChanged()
-    RB.RefreshRail()
+    RB.RefreshTabs()
     RB.Search(true)
 end
 
@@ -20,7 +23,7 @@ function RB.ShowSaved(source)
     local state = RB.state
     state.source, state.page, state.filters, state.sort, state.text = source, 1, {}, nil, ""
     RB.OnColumnsChanged()
-    RB.RefreshRail()
+    RB.RefreshTabs()
     RB.RefreshSaved()
 end
 
@@ -84,7 +87,8 @@ function RB.ShowResult(result)
     RB.lastPageMs = debugprofilestop() - started
     RB.SetRows(result.rows)
     if result.total > 0 then
-        RB.SetPageText(RB.PageText(result.total, result.page, result.pages))
+        local first = (result.page - 1) * PAGE_SIZE + 1
+        RB.SetPageText(RB.PageText(first, first + #result.rows - 1, result.total, result.page, result.pages))
     else
         RB.SetPageText(RB.state.text == "" and not next(RB.state.filters) and "Type a name or id, or set a filter" or "No matches")
     end
@@ -113,7 +117,8 @@ end
 
 local function SavedLess(sort)
     return function(a, b)
-        local x, y = a[sort.key], b[sort.key]
+        -- A saved entry may have no name; comparing nil would throw.
+        local x, y = a[sort.key] or "", b[sort.key] or ""
         if x == y then
             return a.id < b.id
         end
@@ -162,7 +167,7 @@ local function RefreshInfo()
         local c = info.counts
         RB.SetStatus(string.format("index ready, %d rows", c.creature + c.item + c.set + c.model + c.mount))
         if firstReady then
-            RB.RefreshRail()
+            RB.RefreshTabs()
         end
         return true
     end
@@ -191,7 +196,7 @@ function RB.OnWindowShown()
     if not RefreshInfo() then
         RB.pollAt = GetTime() + RB.POLL_SECONDS
     end
-    RB.RefreshRail()
+    RB.RefreshTabs()
     RB.RefreshInspector()
 end
 

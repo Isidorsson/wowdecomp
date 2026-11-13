@@ -1,20 +1,17 @@
--- Widget helpers coloured from Theme.lua: panels with the tooltip edge tinted, flat buttons (a 1 px border on a
--- dark fill, square corners: 3.3.5 has no 9-slice to round them cleanly) with a primary variant and an on state,
--- flat input wells with a teal focus border, and the grouped choice menu.
+-- Widget helpers: panels (retail insets, Kit.lua), the retail red buttons with a primary variant and an on state,
+-- flat input wells with a gold focus border, and the grouped choice menu. Colours come from Theme.lua.
 
 local RB = RetailBrowser
 local T = RB.THEME
 
 -- Choices per menu level before they are grouped into submenus (3.3.5 lists 24 buttons a level, Any is one).
 local DROPDOWN_GROUP = 23
+-- UIDropDownMenuTemplate's own arrow button art.
+local CHOICE_ARROW = "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up"
+local CHOICE_ARROW_SIZE = 16
 RB.EDGE_INSET = 4
 
-RB.WINDOW_BACKDROP = {
-    bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-    tile = true, tileSize = 16, edgeSize = 24,
-    insets = { left = 6, right = 6, top = 6, bottom = 6 },
-}
+-- The hover preview card: a tooltip edge.
 RB.PANEL_BACKDROP = {
     bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
     edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -40,15 +37,12 @@ MakeFont("RetailBrowserHeadFont", "Fonts\\FRIZQT__.TTF", 10, T.title)
 MakeFont("RetailBrowserSmallFont", "Fonts\\ARIALN.TTF", 10, T.text)
 MakeFont("RetailBrowserLabelFont", "Fonts\\ARIALN.TTF", 10, T.label)
 MakeFont("RetailBrowserValueFont", "Fonts\\ARIALN.TTF", 11, T.value)
-MakeFont("RetailBrowserButtonFont", "Fonts\\ARIALN.TTF", 11, T.buttonText)
-MakeFont("RetailBrowserPrimaryFont", "Fonts\\FRIZQT__.TTF", 10, T.primaryText)
+MakeFont("RetailBrowserButtonFont", "Fonts\\ARIALN.TTF", 11, T.text)
 
--- A panel (style panel, well or band) with the tooltip edge in bronze (dim for wells).
+-- A retail inset (Kit.lua): style "panel" is marble, a well or band is the dark well colour.
 function RB.CreatePanel(parent, style)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetBackdrop(RB.PANEL_BACKDROP)
-    RB.SetBack(panel, T[style or "panel"])
-    RB.SetBorder(panel, style == "well" and T.borderDim or T.border)
+    RB.PaintInset(panel, (style or "panel") == "panel" and "marble" or nil)
     return panel
 end
 
@@ -79,7 +73,7 @@ end
 
 local BUTTON_PADDING = 7
 
--- The state a flat button draws: disabled, pressed, on (a set toggle), hover or normal.
+-- The state a button draws: disabled, pressed, on (a set toggle), hover or normal.
 local function ButtonState(button)
     if not button.enabled then
         return "disabled"
@@ -95,11 +89,9 @@ end
 
 local function PaintButton(button)
     local style = RB.ButtonStyle(button.variant, ButtonState(button))
-    RB.SetBack(button, style.fill)
-    RB.SetBorder(button, style.border)
-    RB.SetColor(button.label, style.text)
-    RB.SetColor(button.hint, button.variant ~= "normal" and style.text or T.label)
-    button:SetAlpha(style.alpha)
+    RB.PaintButtonSlices(button, style)
+    button.label:SetFontObject(style.font)
+    RB.SetColor(button.hint, button.enabled and T.label or T.disabled)
 end
 
 -- The label; a trailing RB.Key hint goes to the right edge in the label colour, the text to the left. Without one the
@@ -134,11 +126,10 @@ local function SetEnabled(button, on)
     PaintButton(button)
 end
 
--- A solid variant (primary: the main action of the shown kind; confirm: the yellow go-ahead) with dark bold text, or
--- "normal".
+-- "normal" (the red button), "primary" (the main action of the shown kind) or "confirm" (the go-ahead): the last two
+-- are the gold-rimmed button.
 local function SetVariant(button, variant)
     button.variant = variant
-    button.label:SetFontObject(variant == "normal" and RetailBrowserButtonFont or RetailBrowserPrimaryFont)
     PaintButton(button)
 end
 
@@ -146,12 +137,13 @@ local function SetPrimary(button, primary)
     SetVariant(button, primary and "primary" or "normal")
 end
 
--- A flat button: SetLabel, SetOn (toggles, scopes, active chips), SetEnabled, SetPrimary, SetVariant.
+-- A retail red button (Kit.lua slices): SetLabel, SetOn (toggles, scopes, active chips), SetEnabled, SetPrimary,
+-- SetVariant.
 function RB.CreateButton(parent, text, width, height, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, height or 20)
-    button:SetBackdrop(RB.FLAT_BACKDROP)
-    button.label = RB.CreateText(button, "RetailBrowserButtonFont", "CENTER")
+    RB.CreateButtonSlices(button)
+    button.label = RB.CreateText(button, "GameFontNormalSmall", "CENTER")
     button.hint = RB.CreateText(button, "RetailBrowserLabelFont", "RIGHT")
     button.hint:SetPoint("RIGHT", -BUTTON_PADDING, 0)
     button.variant, button.enabled = "normal", true
@@ -163,6 +155,7 @@ function RB.CreateButton(parent, text, width, height, onClick)
     button:SetScript("OnMouseDown", function(self) if self.enabled then SetPressed(self, true) end end)
     button:SetScript("OnMouseUp", function(self) SetPressed(self, false) end)
     button:SetScript("OnHide", function(self) self.hovered, self.pressed = false, false; PaintButton(self) end)
+    button:SetScript("OnSizeChanged", PaintButton)
     SetLabel(button, text)
     PaintButton(button)
     return button
@@ -202,7 +195,7 @@ local function MakeWell(frame)
     RB.SetBorder(frame, T.inputBorder)
 end
 
--- A dark input well for the grid's filter row and the Build options; HookScript its focus events.
+-- A dark input well for the Filters panel's cells and the Build options; HookScript its focus events.
 function RB.CreateCellBox(parent, name)
     local box = CreateFrame("EditBox", name, parent)
     box:SetHeight(16)
@@ -220,17 +213,29 @@ function RB.CreateCellBox(parent, name)
     return box
 end
 
--- An input-well button for choices (it opens the choice menu).
+-- An input-well button for choices (it opens the choice menu), with the stock dropdown arrow at its right end.
 function RB.CreateChoiceButton(parent, width, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, 16)
     MakeWell(button)
+    button.arrow = button:CreateTexture(nil, "ARTWORK")
+    button.arrow:SetTexture(CHOICE_ARROW)
+    button.arrow:SetSize(CHOICE_ARROW_SIZE, CHOICE_ARROW_SIZE)
+    button.arrow:SetPoint("RIGHT", -1, 0)
     button.label = RB.CreateText(button, "RetailBrowserSmallFont")
     button.label:SetPoint("LEFT", 5, 0)
-    button.label:SetPoint("RIGHT", -4, 0)
+    button.label:SetPoint("RIGHT", button.arrow, "LEFT", -2, 0)
     RB.SetHoverHighlight(button)
-    button:SetScript("OnClick", onClick)
+    button:SetScript("OnClick", function(self, ...)
+        if self.enabled ~= false then onClick(self, ...) end
+    end)
     button.SetLabel = function(self, text) self.label:SetText(text) end
+    -- Off: the label in the disabled colour and clicks ignored. The button stays enabled, so its tooltip still says why
+    -- (a disabled button gets no OnEnter).
+    button.SetEnabled = function(self, on)
+        self.enabled = on and true or false
+        RB.SetColor(self.label, on and T.text or T.disabled)
+    end
     return button
 end
 
@@ -288,24 +293,6 @@ function RB.ShowChoiceMenu(anchor, choices, value, valueKey, onPick, anyText)
     choiceMenu.choices, choiceMenu.value, choiceMenu.valueKey, choiceMenu.onPick = choices, value, valueKey, onPick
     choiceMenu.anyText = anyText
     ToggleDropDownMenu(1, nil, choiceMenu, anchor, 0, 0)
-end
-
-function RB.QualityColor(quality)
-    local color = T.quality[quality or 1] or T.quality[1]
-    return color[1], color[2], color[3]
-end
-
-function RB.RankColor(group)
-    local color = T.rank[group or 0] or T.rank[0]
-    return color[1], color[2], color[3]
-end
-
--- A retail icon by FileDataID, which the client serves from CASC.
-function RB.IconPath(fdid)
-    if fdid and fdid > 0 then
-        return "retail\\" .. fdid .. ".blp"
-    end
-    return "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
 function RB.Shown(region, shown)

@@ -2,58 +2,52 @@ local h = require("harness")
 local RB = RetailBrowser
 local T = RB.THEME
 
+local VARIANTS = { "normal", "primary", "confirm" }
+local STATES = { "normal", "hover", "pressed", "disabled", "on" }
+
 h.describe("Button style", function()
-    h.it("a normal button: button fill, hairline border, button text, opaque", function()
-        h.assertEq(RB.ButtonStyle("normal", "normal"), { fill = T.button, border = T.buttonBorder, text = T.buttonText, alpha = 1 })
+    h.it("a normal button is the retail red button with gold text", function()
+        h.assertEq(RB.ButtonStyle("normal", "normal"), { art = "red", slice = "", font = "GameFontNormalSmall" })
     end)
 
-    h.it("hover turns the border accent", function()
+    h.it("primary and confirm are the gold-rimmed red button", function()
+        h.assertEq(RB.ButtonStyle("primary", "normal").art, "goldred")
+        h.assertEq(RB.ButtonStyle("confirm", "normal").art, "goldred")
+    end)
+
+    h.it("hover lights the text but keeps the art", function()
         local style = RB.ButtonStyle("normal", "hover")
-        h.assertEq(style.border, T.accent)
-        h.assertEq(style.fill, T.button)
+        h.assertEq(style.slice, "")
+        h.assertEq(style.font, "GameFontHighlightSmall")
     end)
 
-    h.it("pressed darkens the fill", function()
-        local style = RB.ButtonStyle("normal", "pressed")
-        h.assertEq(style.fill, T.buttonPressed)
-        h.assertTrue(style.fill[1] + style.fill[2] + style.fill[3] < T.button[1] + T.button[2] + T.button[3], "darker")
+    h.it("pressed and a set toggle draw the pressed art", function()
+        h.assertEq(RB.ButtonStyle("normal", "pressed").slice, "-pressed")
+        h.assertEq(RB.ButtonStyle("normal", "on").slice, "-pressed")
     end)
 
-    h.it("disabled keeps the colours at about 40% alpha", function()
-        local style = RB.ButtonStyle("normal", "disabled")
-        h.assertEq(style.fill, T.button)
-        h.assertTrue(style.alpha > 0.3 and style.alpha < 0.5, tostring(style.alpha))
+    h.it("a set toggle looks unlike a hovered one", function()
+        local on, hover = RB.ButtonStyle("normal", "on"), RB.ButtonStyle("normal", "hover")
+        h.assertTrue(on.slice ~= hover.slice, "different art")
     end)
 
-    h.it("on: accent text and border on the accent fill", function()
-        local style = RB.ButtonStyle("normal", "on")
-        h.assertEq(style.text, T.accent)
-        h.assertEq(style.border, T.accent)
-        h.assertEq(style.fill, T.accentFill)
+    h.it("disabled draws the disabled art and grey text, never a faded button", function()
+        for _, variant in ipairs(VARIANTS) do
+            local style = RB.ButtonStyle(variant, "disabled")
+            h.assertEq(style.slice, "-disabled", variant)
+            h.assertEq(style.font, "GameFontDisableSmall", variant)
+            h.assertEq(style.alpha, nil, variant)
+        end
     end)
 
-    h.it("primary: accent fill, dark text", function()
-        local style = RB.ButtonStyle("primary", "normal")
-        h.assertEq(style.fill, T.primary)
-        h.assertEq(style.text, T.primaryText)
-    end)
-
-    h.it("primary pressed darkens its fill, disabled fades it", function()
-        h.assertEq(RB.ButtonStyle("primary", "pressed").fill, T.primaryPressed)
-        h.assertTrue(RB.ButtonStyle("primary", "disabled").alpha < 0.5)
-    end)
-
-    h.it("confirm: the yellow fill with dark text", function()
-        local style = RB.ButtonStyle("confirm", "normal")
-        h.assertEq(style.fill, T.confirmButton)
-        h.assertEq(style.text, T.confirmButtonText)
-    end)
-
-    h.it("every state of every variant is a full set of colours", function()
-        for _, variant in ipairs({ "normal", "primary", "confirm" }) do
-            for _, state in ipairs({ "normal", "hover", "pressed", "disabled", "on" }) do
+    h.it("every state of every variant names atlas pieces that exist", function()
+        for _, variant in ipairs(VARIANTS) do
+            for _, state in ipairs(STATES) do
                 local style = RB.ButtonStyle(variant, state)
-                h.assertTrue(style.fill and style.border and style.text and style.alpha, variant .. "/" .. state)
+                for _, part in ipairs({ "128-%sbutton-left", "_128-%sbutton-center", "128-%sbutton-right" }) do
+                    local name = part:format(style.art) .. style.slice
+                    h.assertTrue(RB.ATLAS[name] ~= nil, variant .. "/" .. state .. ": " .. name)
+                end
             end
         end
     end)

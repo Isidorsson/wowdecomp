@@ -98,9 +98,28 @@ h.describe("Build page kinds", function()
         h.assertEq(RB.BuildKinds({}), {})
     end)
 
-    h.it("the entries strip says what each entry is and where it came from", function()
-        h.assertEq(RB.EntriesSummary("", "free 100200 (server)", "", "suggested 20591"), "100200 free · base 20591 suggested")
-        h.assertEq(RB.EntriesSummary("9000000", "free 100200 (server)", "37852", "suggested 20591"), "9000000 typed · base 37852 typed")
-        h.assertEq(RB.EntriesSummary("", "free from server", "", "suggested"), "free from server · base suggested")
+end)
+
+h.describe("Preset hints", function()
+    h.it("every preset has a hint line", function()
+        for _, preset in ipairs(RB.ITEM_PRESETS) do
+            h.assertTrue(type(preset.hint) == "string" and preset.hint ~= "", preset.key)
+        end
+    end)
+
+    h.it("the hint line is the picked preset's", function()
+        for _, preset in ipairs(RB.ITEM_PRESETS) do
+            h.assertEq(RB.PresetHint(preset), preset.hint)
+        end
+    end)
+
+    h.it("choices edited past every preset say so", function()
+        h.assertTrue(RB.PresetHint(nil) ~= "")
+    end)
+
+    h.it("the presets keep their order", function()
+        h.assertEq(RB.ITEM_PRESETS[1].key, "retail")
+        h.assertEq(RB.ITEM_PRESETS[2].key, "white")
+        h.assertEq(RB.DEFAULT_ITEM_PRESET, RB.ITEM_PRESETS[2])
     end)
 end)

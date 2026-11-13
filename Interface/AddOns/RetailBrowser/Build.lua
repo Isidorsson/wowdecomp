@@ -2,7 +2,7 @@
 -- at the entry the previous one left free), shown on the Build SQL page (BuildPage.lua). Every statement copies a stock
 -- row (the base entry) and overrides only the columns it names; an empty start entry asks the server for a free run
 -- (FreeEntry.lua). Retail stats are computed at the item level and mapped to 3.3.5 stats as listed. Apply writes the
--- SQL to the world DB after the page's confirm bar.
+-- SQL to the world DB after the page's confirm bar (BuildRun.lua).
 
 local RB = RetailBrowser
 local T = RB.THEME
@@ -18,10 +18,11 @@ local selected = 1
 -- The running build (a coroutine resumed each frame) and the row-by-row apply (RB.applyJob, BuildModel.lua).
 local buildJob
 
-local function ApplyRunning()
+function RB.ApplyRunning()
     local job = RB.applyJob
     return job and not job.done and not job.failed
 end
+local ApplyRunning = RB.ApplyRunning
 
 -- Rebuilds after a pause, so typing, ticking options or stepping through rows builds once at the end. Not while an
 -- apply is writing: its rows are the ones on screen.
@@ -117,7 +118,7 @@ local function ScopeEntries()
     return entries, #list
 end
 
--- The rail's count: the rows the scope names.
+-- The Build SQL tab's count: the rows the scope names.
 function RB.BuildScopeCount()
     if RB.buildScope == "focused" then
         return RB.details and RB.BUILD_TABLES[RB.details.kind] and 1 or 0
@@ -180,24 +181,11 @@ local function BuildAtFree(entries)
     return first
 end
 
--- The Apply button: "Writing..." while rows go out, "Retry N rows" after a failed row.
-local function RefreshApplyButton()
-    local job = RB.applyJob
-    if ApplyRunning() then
-        RB.SetApplyButton("Writing...", false)
-    elseif job and job.failed then
-        RB.SetApplyButton("Retry " .. RB.ApplyJobRemaining(job) .. " rows", true)
-    else
-        RB.SetApplyButton("Apply to world DB", RB.buildResult ~= nil)
-    end
-end
-
 local function RefreshHeader()
     local result = RB.buildResult
-    local checked = #RB.CheckedRows()
-    RB.RefreshBuildHeader(RB.BuildScopeLabels(checked, #RB.rows), RB.buildScope,
-        result and RB.EntryRangeText(result.firstEntry, result.nextEntry) or nil, checked)
-    RefreshApplyButton()
+    RB.RefreshBuildHeader(RB.BuildScopeLabels(#RB.CheckedRows(), #RB.rows), RB.buildScope,
+        result and RB.EntryRangeText(result.firstEntry, result.nextEntry) or nil)
+    RB.RefreshApplyButton()
 end
 
 -- The output for the selected queue row.
@@ -259,7 +247,7 @@ local function RunBuild()
     ShowOutput()
     RefreshHeader()
     RB.SetBuildStatus(StatusText(result, entries, asked))
-    RB.RefreshRail()
+    RB.RefreshTabs()
 end
 
 local function StepBuild()
@@ -322,83 +310,13 @@ function RB.ExportBuildSql()
     if path then RB.ReserveBuilt(RB.buildResult) end
 end
 
-
--- Writes to the live world DB, so Apply first asks in the page's confirm bar: the whole build, or after a failed
--- row the rows not written yet.
-local pendingRows
-
-function RB.AskApply()
-    local job, result = RB.applyJob, RB.buildResult
-    if job and job.failed then
-        local remaining = RB.ApplyJobRemaining(job)
-        RB.ShowApplyConfirm(string.format("Retry the %d rows not written, from row %d / %d? Rows already written are not sent again.",
-            remaining, job.index, #job.rows), remaining)
-        return
-    end
-    if not result or ApplyRunning() then
-        return
-    end
-    pendingRows = RB.ApplyRows(RB.BuildFullSql())
-    if #pendingRows == 0 then
-        return
-    end
-    RB.ShowApplyConfirm(RB.ApplyConfirmText(RB.BuildTables(RB.buildQueue or {}), result.firstEntry, result.nextEntry),
-        result.nextEntry - result.firstEntry)
-end
-
-local function ApplyDone(job)
-    local text = string.format("%d %s written.", #job.rows, #job.rows == 1 and "row" or "rows")
-    RB.SetBuildStatus(RB.Colored("Applied: ", T.good) .. text)
-    RB.Print("applied: " .. text)
-end
-
-local function ApplyStopped(job, row, text)
-    RB.SetBuildStatus(RB.Colored(string.format("Row %d (entry %d) not written: ", job.index, row.entry), T.bad) .. text
-        .. RB.Colored(string.format("  %d rows not written: Retry sends them.", RB.ApplyJobRemaining(job)), T.label))
-    RB.Print(string.format("row %d / %d (entry %d) failed: %s", job.index, #job.rows, row.entry, text))
-end
-
--- Sends the job's next row; the server's answer sends the one after, until the last is written or one fails.
-local function SendNextRow()
-    local job = RB.applyJob
-    local row = RB.ApplyJobNext(job)
-    if not row then
-        if job.done then ApplyDone(job) end
-        RefreshHeader()
-        ShowOutput()
-        return
-    end
-    RB.SetBuildStatus(RB.ApplyProgressText(job.index, #job.rows, row.entry))
-    local started = RB.ApplySql(row.entry, row.entry, row.sql, function(ok, text)
-        RB.ApplyJobFinished(job, ok, text)
-        if ok then
-            return SendNextRow()
-        end
-        ApplyStopped(job, row, text)
-        RefreshHeader()
-        ShowOutput()
-    end)
-    if not started then
-        RB.ApplyJobFinished(job, false, "another apply is still running")
-    end
+-- The header and the queue and Review after the apply job moved (BuildRun.lua).
+function RB.RefreshBuildView()
     RefreshHeader()
     ShowOutput()
 end
 
-function RB.ApplyBuildSql()
-    RB.HideApplyConfirm()
-    local job = RB.applyJob
-    if job and job.failed then
-        RB.ApplyJobRetry(job)
-    elseif pendingRows and #pendingRows > 0 and not ApplyRunning() then
-        RB.applyJob, pendingRows = RB.ApplyJob(pendingRows), nil
-    else
-        return
-    end
-    SendNextRow()
-end
-
--- Drops the written rows from the queue (the trash button); the SQL, Copy, Export and the apply job keep them.
+-- Drops the written rows from the queue (Clear written); the SQL, Copy, Export and the apply job keep them.
 function RB.ClearWrittenRows()
     if ApplyRunning() then
         return
@@ -412,7 +330,7 @@ function RB.SetBuildScope(scope)
     RB.buildScope = scope
     RefreshHeader()
     RB.ScheduleBuild()
-    RB.RefreshRail()
+    RB.RefreshTabs()
 end
 
 -- A scope picked on the page's switch: it stands until the checks change.
@@ -428,7 +346,7 @@ function RB.OnChecksChanged()
 end
 
 -- Opens the page: the checked rows when there are some, else the focused row, unless a scope was chosen on the
--- page since the checks last changed. The B key, the action, the bulk bar and the rail all come here.
+-- page since the checks last changed. The B key, the action, the bulk bar and the tab all come here.
 function RB.ShowBuild()
     RB.SetBuildScope(RB.BuildScopeFor(#RB.CheckedRows(), RB.buildScopeChosen))
     local d = RB.details

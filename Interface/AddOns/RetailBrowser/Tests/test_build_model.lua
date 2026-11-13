@@ -349,7 +349,7 @@ h.describe("Apply job", function()
     end)
 end)
 
-h.describe("Queue title", function()
+h.describe("Queue count", function()
     local function Job(results)
         local job = RB.ApplyJob({ { entry = 1, sql = "a" }, { entry = 2, sql = "b" }, { entry = 3, sql = "c" } })
         for _, ok in ipairs(results) do
@@ -360,21 +360,22 @@ h.describe("Queue title", function()
     end
 
     h.it("counts the queue with no apply", function()
-        h.assertEq(RB.ApplyQueueTitle(93, nil), "Queue · 93")
+        h.assertEq(RB.QueueCountText(93, nil), "93 rows")
+        h.assertEq(RB.QueueCountText(1, nil), "1 row")
     end)
 
     h.it("names the row being written", function()
         local job = Job({ true })
         RB.ApplyJobNext(job)
-        h.assertEq(RB.ApplyQueueTitle(3, job), "Writing 2 / 3")
+        h.assertEq(RB.QueueCountText(3, job), "Writing 2 / 3")
     end)
 
     h.it("says where a failed apply stopped", function()
-        h.assertEq(RB.ApplyQueueTitle(3, Job({ true, false })), "Stopped at 2 / 3")
+        h.assertEq(RB.QueueCountText(3, Job({ true, false })), "Stopped at 2 / 3")
     end)
 
     h.it("says when every row is written", function()
-        h.assertEq(RB.ApplyQueueTitle(3, Job({ true, true, true })), "Written 3 / 3")
+        h.assertEq(RB.QueueCountText(3, Job({ true, true, true })), "Written 3 / 3")
     end)
 end)
 
@@ -422,5 +423,64 @@ h.describe("Tables a build writes", function()
         local queue = RB.BuildQueue({ { d = d, sql = CreatureRow(9000000, 111839, "A") .. "\n" .. ITEM_ROW } },
             { { d = bad, reason = "no display" } })
         h.assertEq(RB.BuildTables(queue), { "creature_template", "item_template" })
+    end)
+end)
+
+h.describe("SQL size", function()
+    h.it("bytes under a kilobyte", function()
+        h.assertEq(RB.SqlSizeText(0), "0 B")
+        h.assertEq(RB.SqlSizeText(812), "812 B")
+    end)
+
+    h.it("kilobytes, rounded up", function()
+        h.assertEq(RB.SqlSizeText(1024), "1 KB")
+        h.assertEq(RB.SqlSizeText(12 * 1024 - 100), "12 KB")
+    end)
+
+    h.it("megabytes with one decimal", function()
+        h.assertEq(RB.SqlSizeText(1536 * 1024), "1.5 MB")
+    end)
+end)
+
+h.describe("Queue tags", function()
+    local function Part(d, sql) return { d = d, sql = sql } end
+
+    h.it("a ready row is green Ready", function()
+        local row = RB.BuildQueue({ Part(F.Creature(1), CreatureRow(9000000, 111839, "A")) })[1]
+        h.assertEq({ RB.QueueTag(row) }, { "Ready", T.good })
+    end)
+
+    h.it("a stock 3.3.5 row winning is amber", function()
+        local d = F.Creature(1)
+        d.displays[1].custom, d.displays[1].displayId = true, 3167
+        local row = RB.BuildQueue({ Part(d, CreatureRow(9000000, 3167, "A")) })[1]
+        h.assertEq({ RB.QueueTag(row) }, { "Stock row wins", T.pending })
+    end)
+
+    h.it("a custom row winning and several displays are amber", function()
+        local d = F.Creature(1)
+        d.displays[1].custom, d.displays[1].displayId = true, 900000
+        h.assertEq({ RB.QueueTag(RB.BuildQueue({ Part(d, CreatureRow(9000000, 900000, "X")) })[1]) }, { "Custom row wins", T.pending })
+        local rows = RB.BuildQueue({ Part(F.Creature(2), CreatureRow(9000000, 111839, "A") .. "\n" .. CreatureRow(9000001, 111840, "B")) })
+        h.assertEq({ RB.QueueTag(rows[1]) }, { "2 displays", T.pending })
+    end)
+
+    h.it("a row that could not be built is red Failed", function()
+        local row = RB.BuildQueue({}, { { d = F.Creature(1), reason = "no display" } })[1]
+        h.assertEq({ RB.QueueTag(row) }, { "Failed", T.bad })
+    end)
+
+    h.it("while an apply runs the tag is where the row's write is", function()
+        local row = RB.BuildQueue({ Part(F.Creature(1), CreatureRow(9000000, 111839, "A")) })[1]
+        h.assertEq({ RB.QueueTag(row, "waiting") }, { "Waiting", T.label })
+        h.assertEq({ RB.QueueTag(row, "writing") }, { "Writing...", T.pending })
+        h.assertEq({ RB.QueueTag(row, "written") }, { "Written", T.good })
+        h.assertEq({ RB.QueueTag(row, "failed") }, { "Not written", T.bad })
+    end)
+
+    h.it("the model's notes stay lowercase", function()
+        local d = F.Creature(1)
+        d.displays[1].custom, d.displays[1].displayId = true, 3167
+        h.assertEq(RB.BuildQueue({ Part(d, CreatureRow(9000000, 3167, "A")) })[1].note, "stock 3.3.5 row wins")
     end)
 end)

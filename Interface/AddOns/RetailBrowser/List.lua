@@ -1,6 +1,7 @@
--- A mini grid for the inspector: a header line, rows of cells (columns { { label, width (nil: the rest), align } }) and
--- a hint at the bottom right. RB.CreateList scrolls a tab's whole panel; RB.CreateFixedList does not scroll and sizes
--- itself to its rows, for an Overview section. entries: { { cells = {...}, dim }, ... }; onClick(entry, index).
+-- A mini grid for the inspector's list tabs: a header line, rows of cells (columns { { label, width (nil: the rest),
+-- align } }) scrolling over the tab's whole panel, and a hint at the bottom right. entries: { { cells = {...}, dim },
+-- ... }, each also a copy context (RB.CopyChoices): right-click opens its copy menu, Shift+click and Ctrl+C over it copy
+-- its main id; onClick(entry, index) for a plain click.
 
 local RB = RetailBrowser
 local T = RB.THEME
@@ -10,8 +11,31 @@ local HEADER_HEIGHT = 15
 local MAX_COLUMNS = 10
 local SCROLL_ROWS = 20
 local SCROLLBAR_SPACE = 22
-local FIXED_INSET = 2
 local MIN_FLEX_WIDTH = 40
+
+-- While the mouse is over frame, Ctrl+C (RB.CopyHovered) copies the main id of getContext(frame).
+function RB.TrackCopyHover(frame, getContext)
+    frame:HookScript("OnEnter", function(self)
+        RB.copyHover = { frame = self, context = getContext }
+    end)
+    frame:HookScript("OnLeave", function(self)
+        if RB.copyHover and RB.copyHover.frame == self then
+            RB.copyHover = nil
+        end
+    end)
+end
+
+local function RowClicked(list, row, mouse)
+    local entry = list.entries[row.index]
+    RB.FocusPage()
+    if entry and mouse == "RightButton" then
+        RB.ShowCopyMenu(entry, nil, "Ctrl+C")
+    elseif entry and IsShiftKeyDown() and RB.CopyMain(entry) then
+        return
+    elseif list.onClick then
+        list.onClick(entry, row.index)
+    end
+end
 
 local function CreateRow(list, r)
     local row = CreateFrame("Button", nil, list.panel)
@@ -25,10 +49,10 @@ local function CreateRow(list, r)
         row.cells[c] = RB.CreateText(row, "RetailBrowserGridFont")
         row.cells[c]:SetHeight(ROW_HEIGHT)
     end
-    row:SetScript("OnClick", function(self)
-        if list.onClick then list.onClick(list.entries[self.index], self.index) end
-    end)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(self, mouse) RowClicked(list, self, mouse) end)
     RB.AttachTip(row, list.tipKey)
+    RB.TrackCopyHover(row, function(self) return list.entries[self.index] end)
     list.rows[r] = row
     return row
 end
@@ -72,9 +96,7 @@ end
 
 local function NewList(parent, onClick, tipKey, rightInset)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetBackdrop(RB.PANEL_BACKDROP)
-    RB.SetBack(panel, T.well)
-    RB.SetBorder(panel, T.borderDim)
+    RB.PaintInset(panel)
     local list = { panel = panel, entries = {}, onClick = onClick, tipKey = tipKey, rows = {}, headers = {}, rightInset = rightInset }
     list.title = RB.CreateText(panel, "RetailBrowserLabelFont", "RIGHT")
     list.title:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -rightInset - 2, 3)
@@ -104,27 +126,13 @@ function RB.CreateList(name, onClick, tipKey)
     return list
 end
 
--- An Overview section's list: every entry shown, the panel as tall as its rows (and the hint line, when there is one).
-function RB.CreateFixedList(parent, onClick, tipKey)
-    local list = NewList(parent, onClick, tipKey, FIXED_INSET)
-    list.fixed = true
-    return list
-end
-
-function RB.FixedListHeight(count, hasTitle)
-    return HEADER_HEIGHT + count * ROW_HEIGHT + (hasTitle and ROW_HEIGHT or 0) + 4
-end
-
 local function VisibleRows(list)
-    if list.fixed then
-        return #list.entries
-    end
     return math.max(1, math.min(SCROLL_ROWS, math.floor((list.panel:GetHeight() - HEADER_HEIGHT - 1) / ROW_HEIGHT)))
 end
 
 function RB.RefreshList(list)
     local visible = VisibleRows(list)
-    local offset = list.scroll and FauxScrollFrame_GetOffset(list.scroll) or 0
+    local offset = FauxScrollFrame_GetOffset(list.scroll)
     for r, row in ipairs(list.rows) do
         local index = offset + r
         local entry = r <= visible and list.entries[index]
@@ -140,18 +148,12 @@ function RB.RefreshList(list)
             row:Hide()
         end
     end
-    if list.scroll then
-        FauxScrollFrame_Update(list.scroll, #list.entries, visible, ROW_HEIGHT)
-    end
+    FauxScrollFrame_Update(list.scroll, #list.entries, visible, ROW_HEIGHT)
 end
 
 function RB.ShowListEntries(list, columns, entries, title, focused)
     list.columns, list.entries, list.focused = columns, entries, focused
     list.title:SetText(title or "")
-    if list.fixed then
-        EnsureRows(list, #entries)
-        list.panel:SetHeight(RB.FixedListHeight(#entries, title and title ~= ""))
-    end
     LayOutColumns(list)
     RB.RefreshList(list)
 end

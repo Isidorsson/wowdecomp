@@ -183,21 +183,6 @@ function RB.BuildKinds(entries)
     return kinds
 end
 
--- One side of the Entries strip: a typed entry, else the number the box's grey hint carries after its first word
--- ("free 100200 (server)" reads "100200 free"), else the hint as it is.
-local function EntryText(text, hint)
-    if text ~= "" then
-        return text .. " typed"
-    end
-    local word, number = hint:match("^(%a+) (%d+)")
-    return number and (number .. " " .. word) or hint
-end
-
--- The Entries strip: "100200 free · base 20591 suggested".
-function RB.EntriesSummary(startText, startHint, baseText, baseHint)
-    return EntryText(startText, startHint) .. " · base " .. EntryText(baseText, baseHint)
-end
-
 -- The tables a build writes, in the order its queue names them; rows that were not built name none.
 function RB.BuildTables(queue)
     local tables, seen = {}, {}
@@ -297,13 +282,43 @@ function RB.ApplyJobRetry(job)
     for i = job.index, #job.rows do job.state[job.rows[i].entry] = "waiting" end
 end
 
--- The queue's title: its length, or where an apply is ("Writing 37 / 93").
-function RB.ApplyQueueTitle(count, job)
+-- The queue header's count, or where an apply is ("Writing 37 / 93").
+function RB.QueueCountText(count, job)
     if not job then
-        return "Queue · " .. count
+        return count .. (count == 1 and " row" or " rows")
     end
     local verb = job.done and "Written" or job.failed and "Stopped at" or "Writing"
     return string.format("%s %d / %d", verb, job.done and #job.rows or job.index, #job.rows)
+end
+
+-- A queue row's status tag and its colour: where its write is while an apply runs, else Ready, why it needs a look
+-- (the note, capitalised; "stock 3.3.5 row wins" shortened) or Failed for a row that could not be built.
+local APPLY_TAGS = {
+    waiting = { "Waiting", "label" }, writing = { "Writing...", "pending" },
+    written = { "Written", "good" }, failed = { "Not written", "bad" },
+}
+
+function RB.QueueTag(item, applyState)
+    local T = RB.THEME
+    local apply = APPLY_TAGS[applyState or ""]
+    if apply then
+        return apply[1], T[apply[2]]
+    elseif item.skipped then
+        return "Failed", T.bad
+    elseif item.ready then
+        return "Ready", T.good
+    end
+    return (item.note:gsub("^stock 3%.3%.5 ", "stock "):gsub("^%l", string.upper)), T.pending
+end
+
+-- The Review footer's size of the whole SQL: "812 B", "12 KB" (rounded up), "1.5 MB".
+function RB.SqlSizeText(bytes)
+    if bytes < 1024 then
+        return bytes .. " B"
+    elseif bytes < 1024 * 1024 then
+        return math.ceil(bytes / 1024) .. " KB"
+    end
+    return string.format("%.1f MB", bytes / (1024 * 1024))
 end
 
 -- The queue without the rows the job has written (Clear written); waiting, failed and skipped rows stay, in order.

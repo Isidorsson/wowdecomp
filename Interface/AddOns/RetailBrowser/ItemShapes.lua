@@ -46,11 +46,16 @@ RB.PLAYER_CLASSES = { { 1, "Warrior" }, { 2, "Paladin" }, { 3, "Hunter" }, { 4, 
 -- DEFAULT_ITEM_LEVEL), stats and combat, and the required level it names; the shape and classes stay.
 RB.DEFAULT_ITEM_LEVEL = 1
 RB.ITEM_PRESETS = {
-    { key = "retail", name = "Retail copy", choices = { itemLevel = "retail", stats = "retail", combat = "retail" } },
-    { key = "white", name = "Blank white", choices = { quality = 1, stats = "none", combat = "zero" } },
-    { key = "transmog", name = "Transmog only", choices = { quality = 0, stats = "none", combat = "zero" } },
-    { key = "starter", name = "Starter gear", choices = { quality = 2, itemLevel = 10, stats = "retail", combat = "retail" }, requiredLevel = 1 },
+    { key = "retail", name = "Retail copy", hint = "Retail quality, stats, armour and damage at the retail item level.",
+        choices = { itemLevel = "retail", stats = "retail", combat = "retail" } },
+    { key = "white", name = "Blank white", hint = "Common, no stats, armour and damage 0: a clean item to fill in later.",
+        choices = { quality = 1, stats = "none", combat = "zero" } },
+    { key = "transmog", name = "Transmog only", hint = "Poor, no stats, armour and damage 0: a look to wear.",
+        choices = { quality = 0, stats = "none", combat = "zero" } },
+    { key = "starter", name = "Starter gear", hint = "Uncommon, retail stats at item level 10, required level 1.",
+        choices = { quality = 2, itemLevel = 10, stats = "retail", combat = "retail" }, requiredLevel = 1 },
 }
+local EDITED_HINT = "Edited: no preset matches these choices."
 local PRESET_FIELDS = { "quality", "bonding", "itemLevel", "stats", "combat" }
 -- The page opens on a blank item: no stats, armour or damage to strip by hand.
 RB.DEFAULT_ITEM_PRESET = RB.ITEM_PRESETS[2]
@@ -169,6 +174,11 @@ function RB.ApplyItemPreset(choices, preset)
     for _, field in ipairs(PRESET_FIELDS) do
         choices[field] = preset.choices[field]
     end
+end
+
+-- The line under the preset buttons: what the picked preset makes (preset nil: the choices match none).
+function RB.PresetHint(preset)
+    return preset and preset.hint or EDITED_HINT
 end
 
 -- The preset the choices match, nil when edited past every preset.

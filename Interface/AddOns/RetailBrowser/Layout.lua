@@ -1,15 +1,13 @@
--- The shell's layout maths, pure so Tests/ can run it: the rail's width (collapsed below 1200 px), the inspector's
--- width (560 by default, at least 420, leaving the grid MAIN_MIN), whole grid rows of a height, the grid columns that
--- fit a width (by drop rank), the inspector's tabs on one row, chips that fit and a grid of buttons.
+-- The shell's layout maths, pure so Tests/ can run it: the bottom tabs (their order from RB.KINDS, the active one, and
+-- labels that fit), the inspector's width (560 by default, at least 420, leaving the grid MAIN_MIN), whole grid rows of
+-- a height, the Filters panel's cells in rows, the inspector's tabs on one row, chips that fit, the Overview's fact grid,
+-- the primary action's width and when the keys go back to the game.
 
 local RB = RetailBrowser
 
 local Layout = {
     PAD = 10,                 -- Window edge to the outer columns.
     GAP = 8,                  -- Between columns.
-    RAIL_WIDTH = 176,
-    RAIL_COLLAPSED_WIDTH = 48,
-    RAIL_COLLAPSE_BELOW = 1200,
     INSPECTOR_DEFAULT = 560,
     INSPECTOR_MIN = 420,
     INSPECTOR_STEP = 40,
@@ -17,68 +15,98 @@ local Layout = {
 }
 RB.Layout = Layout
 
-function Layout.RailCollapsed(windowWidth)
-    return windowWidth < Layout.RAIL_COLLAPSE_BELOW
+-- The bottom tabs: a tab per dataset (Ctrl+1..), then Favourites (F8), History (F9) and Build SQL (B). kind marks a
+-- dataset tab.
+local SAVED_TABS = {
+    { key = "favourites", label = "Favourites", short = "Fav", hotkey = "F8" },
+    { key = "history", label = "History", short = "His", hotkey = "F9" },
+    { key = "build", label = "Build SQL", short = "SQL", hotkey = "B" },
+}
+
+function Layout.Tabs(kinds)
+    local tabs = {}
+    for i, kind in ipairs(kinds) do
+        tabs[i] = { key = kind.key, label = kind.label, short = kind.label:sub(1, 3), hotkey = "Ctrl+" .. i, kind = true }
+    end
+    for _, tab in ipairs(SAVED_TABS) do
+        tabs[#tabs + 1] = { key = tab.key, label = tab.label, short = tab.short, hotkey = tab.hotkey }
+    end
+    return tabs
 end
 
-function Layout.RailWidth(windowWidth)
-    return Layout.RailCollapsed(windowWidth) and Layout.RAIL_COLLAPSED_WIDTH or Layout.RAIL_WIDTH
+-- state: RB.state; page: RB.page.
+function Layout.ActiveTab(state, page)
+    if page == "build" then
+        return "build"
+    end
+    return state.source == "search" and state.kind or state.source
 end
 
--- The window width the rail, the pads and the gaps take.
-function Layout.ColumnsChrome(railWidth)
-    return 2 * Layout.PAD + railWidth + 2 * Layout.GAP
+function Layout.TabText(label, count)
+    if count == nil then
+        return label
+    end
+    return label .. " (" .. count .. ")"
 end
 
-function Layout.InspectorWidth(wanted, windowWidth, railWidth)
-    local most = windowWidth - Layout.ColumnsChrome(railWidth) - Layout.MAIN_MIN
+function Layout.BottomTabWidth(textWidth, padding, minWidth)
+    return math.max(minWidth or 0, textWidth + 2 * padding)
+end
+
+-- tabs: { { label = text width, count = width the count adds, short = short label width } }. Counts go first, then
+-- the labels shorten. Returns { counts, short, fits } (the tightest setting when nothing fits).
+local TAB_MODES = { { counts = true, short = false }, { counts = false, short = false }, { counts = false, short = true } }
+
+local function BottomTabsWidth(tabs, mode, padding, gap, minWidth)
+    local width = 0
+    for i, tab in ipairs(tabs) do
+        local text = (mode.short and tab.short or tab.label) + (mode.counts and tab.count or 0)
+        width = width + Layout.BottomTabWidth(text, padding, minWidth) + (i > 1 and gap or 0)
+    end
+    return width
+end
+
+function Layout.FitBottomTabs(tabs, width, padding, gap, minWidth)
+    for _, mode in ipairs(TAB_MODES) do
+        if BottomTabsWidth(tabs, mode, padding, gap, minWidth) <= width then
+            return { counts = mode.counts, short = mode.short, fits = true }
+        end
+    end
+    return { counts = false, short = true, fits = false }
+end
+
+-- The window width the pads and the gap between the main column and the inspector take.
+function Layout.ColumnsChrome()
+    return 2 * Layout.PAD + Layout.GAP
+end
+
+function Layout.InspectorWidth(wanted, windowWidth)
+    local most = windowWidth - Layout.ColumnsChrome() - Layout.MAIN_MIN
     return math.max(Layout.INSPECTOR_MIN, math.min(most, wanted or Layout.INSPECTOR_DEFAULT))
 end
 
-function Layout.StepInspector(width, delta, windowWidth, railWidth)
-    return Layout.InspectorWidth(width + delta * Layout.INSPECTOR_STEP, windowWidth, railWidth)
+function Layout.StepInspector(width, delta, windowWidth)
+    return Layout.InspectorWidth(width + delta * Layout.INSPECTOR_STEP, windowWidth)
 end
 
 function Layout.GridRows(height, chrome, rowHeight, maxRows)
     return math.max(1, math.min(maxRows, math.floor((height - chrome) / rowHeight)))
 end
 
--- columns: { width = n } fixed, { flex = true } takes the rest (at least flexMin), and an optional drop rank: while
--- they do not fit, the column with the highest drop leaves first; columns without one always stay.
--- Returns { [i] = { x, width } } for the kept columns (dropped ones have no entry), from x = 0.
-local function DropOrder(columns)
-    local order = {}
-    for i, column in ipairs(columns) do
-        if column.drop then
-            order[#order + 1] = i
+-- The Filters panel's cells (their widths, in order) in rows of width, gap between them: each cell's x and row, and
+-- the rows used. A cell wider than a row still gets one to itself.
+function Layout.FlowCells(widths, width, gap)
+    local places, row, x = {}, 0, 0
+    for i, cellWidth in ipairs(widths) do
+        if row == 0 or (x > 0 and x + gap + cellWidth > width) then
+            row, x = row + 1, 0
+        elseif x > 0 then
+            x = x + gap
         end
+        places[i] = { x = x, row = row }
+        x = x + cellWidth
     end
-    table.sort(order, function(a, b) return columns[a].drop > columns[b].drop end)
-    return order
-end
-
-function Layout.FitColumns(columns, inner, flexMin)
-    local kept, fixed = {}, 0
-    for i, column in ipairs(columns) do
-        kept[i] = true
-        fixed = fixed + (column.width or 0)
-    end
-    for _, i in ipairs(DropOrder(columns)) do
-        if fixed + flexMin <= inner then
-            break
-        end
-        kept[i] = false
-        fixed = fixed - columns[i].width
-    end
-    local places, x = {}, 0
-    for i, column in ipairs(columns) do
-        if kept[i] then
-            local width = column.flex and math.max(flexMin, inner - fixed) or column.width
-            places[i] = { x = x, width = width }
-            x = x + width
-        end
-    end
-    return places
+    return { places = places, rows = row }
 end
 
 -- The inspector's tabs on one row: full labels at the widest padding, else short labels, else tighter padding.
@@ -181,15 +209,24 @@ function Layout.SqlBoxWidth(wrap, visible, longest, padding)
     return math.max(visible, longest + padding)
 end
 
--- What a click on a grid row does: "range" (Shift, checkbox included), "toggle" (the checkbox, Ctrl or right-click)
--- or "focus".
+-- What a click on a grid row does: "menu" (right-click: check, open and copy), "range" (Shift, checkbox included),
+-- "toggle" (the checkbox or Ctrl) or "focus".
 function Layout.RowClickAction(mouse, onBox, shift, ctrl)
-    if shift then
+    if mouse == "RightButton" then
+        return "menu"
+    elseif shift then
         return "range"
-    elseif mouse == "RightButton" or onBox or ctrl then
+    elseif onBox or ctrl then
         return "toggle"
     end
     return "focus"
+end
+
+-- The checkbox strip at a list row's left edge (the box and its margin): a press there checks the row.
+Layout.ROW_CHECK_WIDTH = 26
+
+function Layout.OnRowCheck(cursorX, rowLeft)
+    return cursorX - rowLeft < Layout.ROW_CHECK_WIDTH
 end
 
 -- The grid row under the cursor while dragging over the checkboxes, clamped to the visible rows: gridTop and cursorY
@@ -199,10 +236,17 @@ function Layout.RowUnderCursor(gridTop, cursorY, rowsTop, rowHeight, offset, vis
     return offset + math.max(1, math.min(visible, row))
 end
 
--- Buttons of at least minWidth in as many columns as fit: columns, button width, rows.
-function Layout.ActionGrid(count, width, minWidth, gap)
-    local columns = math.min(count, math.max(1, math.floor((width + gap) / (minWidth + gap))))
-    return columns, (width - (columns - 1) * gap) / columns, math.ceil(count / columns)
+-- The Overview's fact grid: label/value pairs in two columns side by side, filled row by row, or one column when two
+-- would be narrower than minColumn. Returns { columns, width (a column's), places = { { x, row } }, rows }.
+function Layout.FactGrid(count, width, gap, minColumn)
+    local columns = (width - gap) / 2 >= minColumn and 2 or 1
+    local columnWidth = columns == 2 and (width - gap) / 2 or width
+    local places = {}
+    for i = 1, count do
+        local column = (i - 1) % columns
+        places[i] = { x = column * (columnWidth + gap), row = math.floor((i - 1) / columns) + 1 }
+    end
+    return { columns = columns, width = columnWidth, places = places, rows = math.ceil(count / columns) }
 end
 
 -- The row-hover preview: a first hover waits, so sweeping the list does not flash previews; once one has shown (or
@@ -228,4 +272,31 @@ function Layout.ModelBox(width, height, aspect)
         return height * aspect, height
     end
     return width, width / aspect
+end
+
+-- The inspector's primary action button: its label and key hint (textWidth) with padding each side, within
+-- ACTION_MIN..ACTION_MAX, so it does not stretch across the action bar.
+Layout.ACTION_PADDING = 12
+Layout.ACTION_MIN = 120
+Layout.ACTION_MAX = 200
+
+function Layout.ActionButtonWidth(textWidth)
+    return math.max(Layout.ACTION_MIN, math.min(Layout.ACTION_MAX, textWidth + 2 * Layout.ACTION_PADDING))
+end
+
+-- Whether the key owner hands the keys back to the game: the grid and the Build page do once the mouse is off the
+-- window, unless a box is being typed in; the boxes keep them until they lose focus.
+local RELEASED_ON_LEAVE = { grid = true, build = true }
+
+function Layout.ReleasesKeys(owner, mouseOver, typing)
+    return RELEASED_ON_LEAVE[owner] == true and not mouseOver and not typing
+end
+
+-- The status bar's hint key for the key owner (a key of hints): the owner's own, else the game's, which on the Build
+-- page points at the page ("gameBuild") rather than the list.
+function Layout.KeyHint(owner, page, hints)
+    if owner ~= "game" and hints[owner] then
+        return owner
+    end
+    return page == "build" and "gameBuild" or "game"
 end

@@ -1,18 +1,20 @@
 -- The Overview tab's content as plain tables, built from a RetailDetails table without touching a frame (Tests/ runs
 -- it). RB.OverviewSections(d) returns the sections top to bottom:
---   { title, hint, kind = "kv", rows = { { label, shown value, copied value }, ... } }
---   { title, hint, kind = "list", columns = { { label, width, align } }, entries = { { cells, pick | open, dim } },
---     focused, more }
+--   { title, kind = "kv", layout = "grid2", rows = { { label, shown value, copied value }, ... } }   (the facts, in
+--     two columns side by side)
 --   { title, hint, kind = "chips", chips = { { text, on } } }
 --   { kind = "tooltip", lines = { { left, right, color, rightColor } } }   (an item drawn the way the game shows one)
--- InspectorOverview.lua draws them.
+-- The lists (displays, pieces, users) are the inspector's list tabs. InspectorOverview.lua draws the sections.
 
 local RB = RetailBrowser
 local T = RB.THEME
 
-local MODEL_SLOTS = 4
-local LIST_LIMIT = 15
 local SOCKET_NAMES = { "Meta", "Red", "Yellow", "Blue", "Hydraulic", "Cogwheel", "Prismatic" }
+
+-- ItemShapes.lua's ChoiceText gives nil for a value the list lacks.
+local function Choice(list, value)
+    return RB.ChoiceText(list, value) or ""
+end
 
 local function Named(name, id)
     if not id or id == 0 then
@@ -29,19 +31,21 @@ local function Badge(badge)
     return " " .. RB.Colored(badge, color)
 end
 
-local function BadgeCell(custom, displayId, itemDisplay)
-    local badge = RB.BadgeOf(custom, displayId, itemDisplay)
-    return RB.Colored(badge, T.badge[badge])
-end
-
 -- A row: label, shown value (may hold colour codes) and the text a click copies (the value when omitted).
 local function Row(label, value, copy)
     value = value ~= nil and tostring(value) or ""
     return { label, value, copy or (value ~= "" and value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or nil) }
 end
 
-local function Kv(title, hint, rows)
-    return { title = title, hint = hint, kind = "kv", rows = rows }
+local function Facts(title, rows)
+    return { title = title, kind = "kv", layout = "grid2", rows = rows }
+end
+
+local function Append(rows, more)
+    for _, row in ipairs(more) do
+        rows[#rows + 1] = row
+    end
+    return rows
 end
 
 local function Field(d, label)
@@ -53,84 +57,35 @@ local function Field(d, label)
 end
 
 local function RaceSex(p)
-    return p.extraId and p.extraId > 0 and (RB.ChoiceText(RB.RACES, p.race) .. " " .. (p.sex == 1 and "F" or "M")) or "plain model"
+    return p.extraId and p.extraId > 0 and (Choice(RB.RACES, p.race) .. " " .. (p.sex == 1 and "F" or "M")) or "plain model"
 end
 
-local function Percent(probability)
-    return string.format("%g%%", (probability or 0) * 100)
-end
-
--- Creature, mount and model displays: the picked one's facts.
-local function PickedDisplayRows(d, p)
-    local count = #(d.displays or {})
-    local _, index = RB.Picked(d)
+-- The picked display of a creature or mount: its ids and facts.
+local function DisplayRows(d, p)
     return {
-        Row("Picked", count > 0 and (index .. " / " .. count) or "none"),
-        Row("Probability", p and Percent(p.probability) or ""),
-        Row("Scale", p and string.format("%g", p.scale or 1) or ""),
-        Row("Race / sex", p and RaceSex(p) or ""),
-        Row("Source", p and Badge(RB.PickedBadge(d)) or "", p and RB.PickedBadge(d)),
-        Row("Known", p and (p.known and "in the retail tables" or RB.Colored("not in the retail tables", T.bad)) or ""),
+        Row("Display", RB.Colored(p.displayId or 0, T.picked) .. Badge(RB.PickedBadge(d)), tostring(p.displayId or 0)),
+        Row("Model fdid", p.modelFdid), Row("Model id", p.modelId),
+        Row("NPC Extra", (p.extraId or 0) ~= 0 and p.extraId or "none"),
+        Row("Bakes sd / hd", p.extraId and p.extraId > 0 and (p.sdBake .. " / " .. p.hdBake) or ""),
+        Row("Probability", p.probability and string.format("%g%%", p.probability * 100) or ""),
+        Row("Scale", p.scale and string.format("%g", p.scale) or ""), Row("Race / sex", p.displayId and RaceSex(p) or ""),
+        Row("Known", p.displayId and (p.known and "in the retail tables" or RB.Colored("not in the retail tables", T.bad)) or ""),
     }
-end
-
--- A list section of at most LIST_LIMIT entries; the rest is a "+N more" line pointing at the tab that has them all.
-local function List(title, hint, columns, entries, focused, tab)
-    local more
-    if #entries > LIST_LIMIT then
-        more = string.format("+%d more, see %s", #entries - LIST_LIMIT, tab)
-        for i = #entries, LIST_LIMIT + 1, -1 do
-            entries[i] = nil
-        end
-    end
-    return { title = title, hint = hint, kind = "list", columns = columns, entries = entries, focused = focused, more = more }
 end
 
 -- Creature.
 
-local SLOT_COLUMNS = { { "Slot", 62 }, { "Display", 56, "RIGHT" }, { "Prob.", 42, "RIGHT" }, { "Scale", 38, "RIGHT" },
-    { "Race / sex" }, { "Source", 50 }, { "Known", 48 } }
-
-local function ModelSlots(d)
-    local displays = d.displays or {}
-    local _, picked = RB.Picked(d)
-    local entries = {}
-    for slot = 1, MODEL_SLOTS do
-        local e = displays[slot]
-        if e then
-            entries[slot] = { pick = slot, cells = { "modelid" .. slot, e.displayId, Percent(e.probability), string.format("%g", e.scale or 1),
-                RaceSex(e), BadgeCell(e.custom, e.displayId, false), e.known and "yes" or RB.Colored("no", T.bad) } }
-        else
-            entries[slot] = { dim = true, cells = { "modelid" .. slot, "-", "", "", "", "", "empty" } }
-        end
-    end
-    local section = List("Model slots", "click picks", SLOT_COLUMNS, entries, picked <= MODEL_SLOTS and picked or nil)
-    if #displays > MODEL_SLOTS then
-        section.more = string.format("+%d more, see Displays. 3.3.5 has four slots: Build's modelid1-4 variants keep the "
-            .. "picked display and the next three; One creature each writes a row per display.", #displays - MODEL_SLOTS)
-    end
-    return section
-end
-
 local function CreatureSections(d)
-    local p = RB.Picked(d) or {}
-    return {
-        Kv("Ids", "click: copy", {
-            Row("Creature id", d.creatureId),
-            Row("Display", RB.Colored(p.displayId or 0, T.picked) .. Badge(RB.PickedBadge(d)), tostring(p.displayId or 0)),
-            Row("Model fdid", p.modelFdid), Row("Model id", p.modelId), Row("NPC Extra", p.extraId ~= 0 and p.extraId or "none"),
-            Row("Bakes sd / hd", p.extraId and p.extraId > 0 and (p.sdBake .. " / " .. p.hdBake) or ""),
-        }),
-        ModelSlots(d),
-        Kv("Creature", nil, {
-            Row("Name", d.name), Row("Title", d.title), Row("Type", Named(d.typeName, d.type)), Row("Family", Named(d.familyName, d.family)),
-            Row("Rank", RB.ChoiceText(RB.CLASSIFICATIONS, RB.RankGroup(d.classification)) .. " (" .. d.classification .. ")", tostring(d.classification)),
-        }),
-        Kv("Picked display", "Left/Right picks", PickedDisplayRows(d, RB.Picked(d))),
-    }
+    local rank = RB.RankGroup(d.classification)
+    return { Facts("Creature", Append({
+        Row("Creature id", d.creatureId), Row("Name", d.name), Row("Title", d.title),
+        Row("Type", Named(d.typeName, d.type)), Row("Family", Named(d.familyName, d.family)),
+        Row("Rank", Choice(RB.CLASSIFICATIONS, rank) .. " (" .. tostring(d.classification) .. ")", tostring(d.classification)),
+        Row("Displays", #(d.displays or {})),
+    }, DisplayRows(d, RB.Picked(d) or {}))) }
 end
 
--- Item: the tooltip.
+-- Item: the tooltip, then every fact and stat.
 
 local function Line(left, color, right, rightColor)
     return { left = left, color = color or T.text, right = right, rightColor = rightColor or T.text }
@@ -173,7 +128,7 @@ end
 
 local function TooltipLines(d)
     local lines = { Line(d.name or "", T.quality[d.quality] or T.quality[1]) }
-    local slot = RB.ChoiceText(RB.INVENTORY_TYPES, d.inventoryType)
+    local slot = Choice(RB.INVENTORY_TYPES, d.inventoryType)
     if slot ~= "" or (d.subclassName or "") ~= "" then
         lines[#lines + 1] = Line(slot, nil, d.subclassName)
     end
@@ -187,33 +142,43 @@ local function TooltipLines(d)
     return lines
 end
 
+-- The stats: each ItemSparse stat at the item's own level (or its budget share), then the combat fields.
+local function StatRows(d)
+    local rows = {}
+    for _, stat in ipairs(d.stats or {}) do
+        local value = stat.value and ("+" .. stat.value) or string.format("%.1f%% budget", (stat.percent or 0) / 100)
+        rows[#rows + 1] = Row(stat.name, value, stat.value and tostring(stat.value))
+    end
+    local damage, armour, weapon = Field(d, "Damage"), Field(d, "Armour"), Field(d, "Weapon")
+    local sockets, scales = Field(d, "Sockets"), Field(d, "Scales")
+    return Append(rows, {
+        Row("Damage", damage and damage.value or "", damage and damage.copy),
+        Row("Armour", armour and armour.value or "", armour and armour.copy),
+        Row("Weapon delay", weapon and (weapon.copy .. " ms") or "", weapon and weapon.copy),
+        Row("Sockets", sockets and sockets.value or ""), Row("Scales", scales and scales.copy or "no"),
+    })
+end
+
 local function ItemSections(d)
     local a = RB.Picked(d) or {}
     local models = a.models or {}
-    local weapon, sockets, scales = Field(d, "Weapon"), Field(d, "Sockets"), Field(d, "Scales")
     return {
         { kind = "tooltip", lines = TooltipLines(d) },
-        Kv("Ids", "click: copy", {
+        Facts("Item", Append({
             Row("Item id", d.itemId), Row("IDI", (a.displayId or 0) .. Badge(RB.PickedBadge(d)), tostring(a.displayId or 0)),
             Row("Appearance", a.appearanceId), Row("IMA", a.modifiedAppearanceId), Row("Icon fdid", d.icon),
             Row("Model fdid 1 / 2", (models[1] or 0) .. " / " .. (models[2] or 0), tostring(models[1] or "")),
-        }),
-        Kv("Item", nil, {
-            Row("Quality", d.quality .. " " .. RB.ChoiceText(RB.QUALITIES, d.quality), tostring(d.quality)),
+            Row("Quality", d.quality .. " " .. Choice(RB.QUALITIES, d.quality), tostring(d.quality)),
             Row("Level / req", d.itemLevel .. " / " .. (d.requiredLevel or "?"), tostring(d.itemLevel)),
-            Row("Slot", d.inventoryType .. " " .. RB.ChoiceText(RB.INVENTORY_TYPES, d.inventoryType), tostring(d.inventoryType)),
+            Row("Slot", d.inventoryType .. " " .. Choice(RB.INVENTORY_TYPES, d.inventoryType), tostring(d.inventoryType)),
             Row("Class / sub", d.classId .. " / " .. d.subclassId .. " " .. (d.subclassName or ""), tostring(d.subclassId)),
-            Row("Material", d.material), Row("Expansion", RB.ChoiceText(RB.EXPANSIONS, d.expansion), tostring(d.expansion)),
+            Row("Material", d.material), Row("Expansion", Choice(RB.EXPANSIONS, d.expansion), tostring(d.expansion)),
             Row("Classes", d.allowableClass), Row("Sheathe", d.sheatheType),
-            Row("Weapon delay", weapon and (weapon.copy .. " ms") or "", weapon and weapon.copy),
-            Row("Sockets", sockets and sockets.value or ""), Row("Scales", scales and scales.copy or "no"),
-        }),
+        }, StatRows(d))),
     }
 end
 
 -- Set.
-
-local PIECE_COLUMNS = { { "Item", 54, "RIGHT" }, { "Name" }, { "Slot", 64 }, { "IDI", 52, "RIGHT" }, { "IMA", 52, "RIGHT" }, { "Source", 50 } }
 
 -- Whether class id's bit is set; a mask of 0 or less means every class.
 local function HasClass(mask, classId)
@@ -229,71 +194,36 @@ local function ClassChips(d)
 end
 
 local function SetSections(d)
-    local _, picked = RB.Picked(d)
-    local entries = {}
-    for i, p in ipairs(d.pieces or {}) do
-        entries[i] = { pick = i, cells = { p.itemId, p.name, RB.ChoiceText(RB.INVENTORY_TYPES, p.inventoryType), p.displayId,
-            p.modifiedAppearanceId, BadgeCell(p.custom, p.displayId, true) } }
-    end
     return {
-        Kv("Ids", "click: copy", {
+        Facts("Set", {
             Row(d.source == "itemset" and "ItemSet id" or "TransmogSet id", d.setId), Row("Search key", d.id), Row("Class mask", d.classMask),
-        }),
-        Kv("Set", nil, {
             Row("Name", d.name), Row("Source", d.source == "itemset" and "Item set" or "Transmog", d.source),
-            Row("Armour", RB.ChoiceText(RB.ARMOUR_TYPES, d.armour), tostring(d.armour)),
-            Row("Expansion", RB.ChoiceText(RB.EXPANSIONS, d.expansion), tostring(d.expansion)), Row("Pieces", #(d.pieces or {})),
+            Row("Armour", Choice(RB.ARMOUR_TYPES, d.armour), tostring(d.armour)),
+            Row("Expansion", Choice(RB.EXPANSIONS, d.expansion), tostring(d.expansion)), Row("Pieces", #(d.pieces or {})),
         }),
         ClassChips(d),
-        List("Pieces", "click picks", PIECE_COLUMNS, entries, picked, "Pieces"),
     }
 end
 
 -- Model.
 
-local USER_COLUMNS = { { "Kind", 60 }, { "Id", 64, "RIGHT" }, { "Name" }, { "Display", 64, "RIGHT" } }
-
 local function ModelSections(d)
-    local ids = { Row("Model fdid", d.fdid), Row("Kind", d.creature and "creature model" or "item model"), Row("Users", d.userCount),
+    local rows = { Row("Model fdid", d.fdid), Row("Kind", d.creature and "creature model" or "item model"), Row("Users", d.userCount),
         Row("Displays", d.displayCount or #(d.displays or {})) }
     local action = d.creature and RB.ActionDisplay(d)
     if action then
-        ids[#ids + 1] = Row("Display", RB.Colored(action, T.picked), tostring(action))
+        rows[#rows + 1] = Row("Display", RB.Colored(action, T.picked), tostring(action))
     end
-    local entries = {}
-    for i, user in ipairs(d.users or {}) do
-        entries[i] = { open = { kind = user.kind, id = user.id }, cells = { RB.KindLabel(user.kind), user.id, user.name, user.displayId } }
-    end
-    local listed = d.userCount and d.userCount > #entries and string.format("%d of %d listed; ", #entries, d.userCount) or ""
-    return {
-        Kv("Ids", "click: copy", ids),
-        List("Users", listed .. "click opens one", USER_COLUMNS, entries, nil, "Users"),
-    }
+    return { Facts("Model", rows) }
 end
 
 -- Mount.
 
-local DISPLAY_COLUMNS = { { "#", 22 }, { "Display", 56, "RIGHT" }, { "Prob.", 42, "RIGHT" }, { "Model fdid", 70, "RIGHT" },
-    { "Scale", 38, "RIGHT" }, { "Race / sex" }, { "Source", 50 } }
-
 local function MountSections(d)
-    local p, picked = RB.Picked(d)
-    p = p or {}
-    local entries = {}
-    for i, e in ipairs(d.displays or {}) do
-        entries[i] = { pick = i, cells = { i, e.displayId, Percent(e.probability), e.modelFdid, string.format("%g", e.scale or 1), RaceSex(e),
-            BadgeCell(e.custom, e.displayId, false) } }
-    end
-    return {
-        Kv("Ids", "click: copy", {
-            Row("Mount id", d.mountId), Row("Spell id", d.spellId),
-            Row("Display", RB.Colored(p.displayId or 0, T.picked) .. Badge(RB.PickedBadge(d)), tostring(p.displayId or 0)),
-            Row("Model fdid", p.modelFdid), Row("Model id", p.modelId),
-        }),
-        Kv("Mount", nil, { Row("Name", d.name), Row("Type", Named(RB.ChoiceText(RB.MOUNT_TYPES, d.mountType), d.mountType)),
-            Row("Displays", #(d.displays or {})) }),
-        List("Displays", "click picks", DISPLAY_COLUMNS, entries, picked, "Displays"),
-    }
+    return { Facts("Mount", Append({
+        Row("Mount id", d.mountId), Row("Spell id", d.spellId), Row("Name", d.name),
+        Row("Type", Named(Choice(RB.MOUNT_TYPES, d.mountType), d.mountType)), Row("Displays", #(d.displays or {})),
+    }, DisplayRows(d, RB.Picked(d) or {}))) }
 end
 
 local BUILDERS = { creature = CreatureSections, item = ItemSections, set = SetSections, model = ModelSections, mount = MountSections }

@@ -1,15 +1,19 @@
--- The inspector's Overview tab: the sections Overview.lua builds for the shown entry, stacked, each as tall as its
--- content: key-value rows (click a value to copy it; Shift+click adds it to the copy buffer and copies the buffer,
--- comma-separated), a fixed list (click picks a display or opens a user), class chips, or an item's tooltip.
+-- The inspector's Overview tab under the preview: the sections Overview.lua builds for the shown entry, stacked, each
+-- as tall as its content: a fact grid (label/value pairs in two columns, one when narrow; click a value to copy it,
+-- Shift+click adds it to the copy buffer and copies the buffer, comma-separated, right-click opens its copy menu and
+-- Ctrl+C over it copies it), class chips, or an item's tooltip.
 
 local RB = RetailBrowser
 local T = RB.THEME
+local Layout = RB.Layout
 
 local PAD = 6
 local SECTION_GAP = 6
 local TITLE_SPACE = 18
-local KV_ROW = 14
-local LABEL_WIDTH = 104
+local KV_ROW = 15
+local LABEL_WIDTH = 96
+local FACT_GAP = 12
+local FACT_MIN_COLUMN = 170
 local CHIP_HEIGHT = 18
 local CHIP_GAP = 4
 local CHIP_PADDING = 14
@@ -22,8 +26,16 @@ local sectionFrames = {}
 local copyBuffer = {}
 local shown, shownWidth
 
-local function ValueClicked(self)
+local function FactCopy(cell)
+    return cell.copy and RB.FieldCopy(cell.labelText, cell.copy)
+end
+
+local function ValueClicked(self, mouse)
+    RB.FocusPage()
     if not self.copy then
+        return
+    elseif mouse == "RightButton" then
+        RB.ShowCopyMenu(FactCopy(self), nil, "Ctrl+C")
         return
     end
     if IsShiftKeyDown() then
@@ -38,16 +50,7 @@ end
 -- A value's tip: where it comes from (a stat line otherwise), and that a click copies it.
 local function FieldTip(self)
     local where = RB.FIELD_TIPS[self.labelText or ""] or RB.FIELD_TIPS.stat
-    return { self.labelText, { where, "Click copies the value; Shift+click adds it to the copy buffer." } }
-end
-
-local function ListClicked(entry)
-    if entry and entry.pick then
-        RB.PickDisplay(entry.pick)
-        RB.FocusGrid()
-    elseif entry and entry.open then
-        RB.OpenEntry(entry.open.kind, entry.open.id)
-    end
+    return { self.labelText, { where, "Click or Ctrl+C copies the value; Shift+click adds it to the copy buffer. Right-click: copy menu." } }
 end
 
 local function CreateSection()
@@ -58,52 +61,45 @@ local function CreateSection()
     frame.hint = RB.CreateText(frame, "RetailBrowserLabelFont", "RIGHT")
     frame.hint:SetPoint("TOPRIGHT", -PAD, -PAD)
     frame.rows, frame.chips, frame.lines = {}, {}, {}
-    frame.list = RB.CreateFixedList(frame, ListClicked, "list_overview")
     return frame
 end
 
--- Key-value rows.
-local function KvRow(frame, r)
-    local row = frame.rows[r]
-    if row then
-        return row
+-- A fact: label and value side by side.
+local function FactCell(frame, r)
+    local cell = frame.rows[r]
+    if cell then
+        return cell
     end
-    row = CreateFrame("Button", nil, frame)
-    row:SetHeight(KV_ROW)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row.label = RB.CreateText(row, "RetailBrowserLabelFont")
-    row.label:SetPoint("LEFT", 2, 0)
-    row.label:SetWidth(LABEL_WIDTH)
-    row.value = RB.CreateText(row, "RetailBrowserValueFont")
-    row.value:SetPoint("LEFT", row.label, "RIGHT", 4, 0)
-    row.value:SetPoint("RIGHT", -2, 0)
-    row:SetScript("OnClick", ValueClicked)
-    RB.AttachTip(row, FieldTip)
-    frame.rows[r] = row
-    return row
+    cell = CreateFrame("Button", nil, frame)
+    cell:SetHeight(KV_ROW)
+    cell:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    cell.label = RB.CreateText(cell, "RetailBrowserLabelFont")
+    cell.label:SetPoint("LEFT", 2, 0)
+    cell.label:SetWidth(LABEL_WIDTH)
+    cell.value = RB.CreateText(cell, "RetailBrowserValueFont")
+    cell.value:SetPoint("LEFT", cell.label, "RIGHT", 4, 0)
+    cell.value:SetPoint("RIGHT", -2, 0)
+    cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    cell:SetScript("OnClick", ValueClicked)
+    RB.AttachTip(cell, FieldTip)
+    RB.TrackCopyHover(cell, FactCopy)
+    frame.rows[r] = cell
+    return cell
 end
 
-local function RenderKv(frame, section, top)
+local function RenderFacts(frame, section, top, width)
+    local grid = Layout.FactGrid(#section.rows, width, FACT_GAP, FACT_MIN_COLUMN)
     for r, data in ipairs(section.rows) do
-        local row = KvRow(frame, r)
-        row:SetPoint("TOPLEFT", PAD - 2, -top - (r - 1) * KV_ROW)
-        row:SetPoint("RIGHT", -PAD, 0)
-        row.labelText, row.copy = data[1], data[3]
-        row.label:SetText(data[1])
-        row.value:SetText(data[2])
-        row:Show()
+        local cell, place = FactCell(frame, r), grid.places[r]
+        cell:ClearAllPoints()
+        cell:SetPoint("TOPLEFT", PAD + place.x, -top - (place.row - 1) * KV_ROW)
+        cell:SetWidth(grid.width)
+        cell.labelText, cell.copy = data[1], data[3]
+        cell.label:SetText(data[1])
+        cell.value:SetText(data[2])
+        cell:Show()
     end
-    return #section.rows * KV_ROW
-end
-
-local function RenderList(frame, section, top)
-    local list = frame.list
-    list.panel:ClearAllPoints()
-    list.panel:SetPoint("TOPLEFT", PAD, -top)
-    list.panel:SetPoint("RIGHT", -PAD, 0)
-    RB.ShowListEntries(list, section.columns, section.entries, section.more, section.focused)
-    list.panel:Show()
-    return list.panel:GetHeight()
+    return grid.rows * KV_ROW
 end
 
 -- Class chips, wrapping to the section's width.
@@ -112,7 +108,7 @@ local function Chip(frame, i)
     if not chip then
         chip = CreateFrame("Frame", nil, frame)
         chip:SetHeight(CHIP_HEIGHT)
-        chip.fill = RB.CreateFill(chip, "BACKGROUND", T.accentFill)
+        chip.fill = RB.CreateFill(chip, "BACKGROUND", T.chip)
         chip.text = RB.CreateText(chip, "RetailBrowserSmallFont", "CENTER")
         chip.text:SetPoint("CENTER")
         frame.chips[i] = chip
@@ -151,9 +147,10 @@ end
 local function RenderTooltip(frame, section, top)
     for i, data in ipairs(section.lines) do
         local line = TooltipLine(frame, i)
+        local y = -top - (i - 1) * TOOLTIP_LINE - (i > 1 and 3 or 0)
         line.left:SetFontObject(i == 1 and GameTooltipHeaderText or GameTooltipText)
-        line.left:SetPoint("TOPLEFT", PAD + 2, -top - (i - 1) * TOOLTIP_LINE - (i > 1 and 3 or 0))
-        line.right:SetPoint("TOPRIGHT", -PAD - 2, -top - (i - 1) * TOOLTIP_LINE - (i > 1 and 3 or 0))
+        line.left:SetPoint("TOPLEFT", PAD + 2, y)
+        line.right:SetPoint("TOPRIGHT", -PAD - 2, y)
         line.left:SetText(data.left or "")
         line.right:SetText(data.right or "")
         RB.SetColor(line.left, data.color)
@@ -164,13 +161,12 @@ local function RenderTooltip(frame, section, top)
     return #section.lines * TOOLTIP_LINE + 3
 end
 
-local RENDERERS = { kv = RenderKv, list = RenderList, chips = RenderChips, tooltip = RenderTooltip }
+local RENDERERS = { kv = RenderFacts, chips = RenderChips, tooltip = RenderTooltip }
 
 local function HideParts(frame)
     for _, row in ipairs(frame.rows) do row:Hide() end
     for _, chip in ipairs(frame.chips) do chip:Hide() end
     for _, line in ipairs(frame.lines) do line.left:Hide(); line.right:Hide() end
-    frame.list.panel:Hide()
 end
 
 -- Draws one section at y = -top in the panel; returns its height.
@@ -205,16 +201,12 @@ local function Render(sections)
     end
 end
 
--- A new width rewraps the chips and the list columns.
+-- A new width rewraps the chips and the fact grid.
 panel:SetScript("OnSizeChanged", function(self, width)
     if shown and width ~= shownWidth then
         Render(shown)
     end
 end)
 
-local function Refresh(d)
-    Render(RB.OverviewSections(d))
-end
-
-RB.AddInspectorTab("overview", "Overview", panel, Refresh,
-    { order = 1, minHeight = function() return panel.contentHeight end })
+RB.AddInspectorTab("overview", panel, function(d) Render(RB.OverviewSections(d)) end,
+    { minHeight = function() return panel.contentHeight end })

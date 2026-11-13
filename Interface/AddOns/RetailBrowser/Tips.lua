@@ -10,11 +10,10 @@ local SOURCE_LINES = {
     "3.3.5: your installed DBC has this id as a stock 3.3.5 row, and that row wins.",
     "custom: your installed DBC has this id as a row your server added, and that row wins.",
 }
-local COPY = "Click copies the value; Shift+click adds it to the copy buffer."
 
 RB.TIPS = {
     -- Window.
-    close = { "Close", "Closes the browser. Esc in the grid does it too (after clearing checked rows).", key = "Esc" },
+    close = { "Close", "Closes the browser. Esc does it too; while the grid has the keys, Esc clears checked rows first.", key = "Esc" },
     indexAtLogin = { "Index at login", "Builds the search index on a worker thread when you log in, so the first /rb is ready at once (keeps about 120 MB)." },
     tab_creature = { "Creatures", "Retail creatures: names, ranks, every display and its NPC Extra row.", key = "Ctrl+1" },
     tab_item = { "Items", "The 104k searchable retail items with their appearances and ItemSparse stats.", key = "Ctrl+2" },
@@ -24,13 +23,14 @@ RB.TIPS = {
     tab_favourites = { "Favourites", "Entries you saved, of every kind (account-wide).", key = "F8" },
     tab_history = { "History", "The last 200 entries you looked at.", key = "F9" },
     chip = { "Active filter", "Click to clear this filter." },
+    filtersToggle = { "Filters", "Opens or folds the filter panel: the sort, and a cell per column. Active filters stay as chips while it is folded." },
+    sort = { "Sort", "Orders the whole index by a column, up or down (Default order is the search's ranking)." },
     clearFilters = { "Clear filters", "Clears every column filter and the search text." },
     prevPage = { "Previous page", "Results come 50 a page; turning pages only slices the ranking.", key = "[" },
     nextPage = { "Next page", "Results come 50 a page; turning pages only slices the ranking.", key = "]" },
-    exportCsv = { "Export CSV", "Writes every match of this search (all pages) to Logs\\RetailBrowser\\<kind>-<time>.csv.", key = "E" },
-    keys = { "Key owner", "Green: the grid has the keys and letter keys are commands. Click to hand the keys back to the game, or to the grid." },
+    keys = { "Key owner", "The game keeps the keys when the window opens, so you can still move. A click on the list or the inspector gives them to the grid (lit: letter keys are commands); moving the mouse off the window hands them back. Click to switch by hand." },
     clearHistory = { "Clear history", "Forgets every entry in History.", key = "Ctrl+Del" },
-    grip = { "Resize", "Drag to resize the window (at least 960x600). The size is saved per character." },
+    grip = { "Resize", "Drag to resize the window (at least 1100x600). The size is saved per character." },
     splitter = { "Inspector width", "Drag left for a wider inspector, right for a wider grid. Saved per character.", key = "Ctrl+Left / Ctrl+Right" },
 
     -- Filter cells.
@@ -38,9 +38,8 @@ RB.TIPS = {
     filter_range = { "Range filter", "200-  -300  100-200  >=5  >5  <=5  <5  =5. Filters the whole index, not the page; 0 is a value too." },
     filter_exact = { "Display filter", "An exact display id: matches any of the entry's displays. Filters the whole index." },
     filter_choice = { "Choice filter", "Click to pick a value (Any turns it off). Filters the whole index." },
-    filter_favourites = { "Favourites of this kind", "Opens Favourites filtered to this tab's kind." },
 
-    -- Bulk bar.
+    -- Checked rows: the footer, the keys and the More menu.
     bulk_ids = { "Copy ids", "Copies the ids of every checked row, comma-separated.", key = "Ctrl+C" },
     bulk_rows = { "Copy rows", "Copies the checked rows' visible columns as tab-separated text with a header.", key = "Ctrl+Shift+C" },
     bulk_gm = { "GM commands", "Copies each checked entry's GM command (.morph or .additem), one per line.", key = "G" },
@@ -52,48 +51,34 @@ RB.TIPS = {
     bulk_build = { "Build SQL", "Opens Build SQL for the checked rows, entries counting up from Start entry.", key = "B",
         disabled = "SQL is built for items, sets, creatures, models and mounts." },
     bulk_clear = { "Clear checks", "Unchecks every row.", key = "Esc" },
-    checkPage = { "Check page", "Checks every row of this page.", key = "Ctrl+A" },
 
     -- Inspector tabs.
-    tab_overview = { "Overview", "The entry at a glance: its ids, model slots, tooltip, classes or lists; click a value to copy it.", key = "D" },
-    tab_stats = { "Stats", "The ItemSparse stats at the item's own level, sockets and weapon fields.", key = "S" },
-    tab_displays = { "Displays", "Every display (appearance, piece, user). The picked one drives the preview and every action.", key = "P" },
-    tab_usedby = { "Used by", "Everything else that uses the picked display's model; click one to open it.", key = "U" },
+    tab_overview = { "Overview", "The entry at a glance: the preview, its display picker and its facts (an item's tooltip and stats, a set's classes); click a value to copy it.", key = "O" },
+    tab_displays = { "Displays", "Every display (an item's appearances, a set's pieces) with its source: Retail, Stock 3.3.5 or Custom. The picked one drives the preview and every action.", key = "D" },
+    tab_usedby = { "Used by", "Everything that uses the picked appearance's model, or a model's own users; click one to open it.", key = "U" },
     tab_build = { "Build SQL", "Opens the Build SQL page: world DB SQL for the focused row, the checked rows or the page. The count is the rows it builds.", key = "B" },
     build_back = { "Back", "Back to the grid and the inspector.", key = "Esc" },
     build_wrap = { "Wrap", "Off: each SQL line stays whole and the box scrolls sideways (the bar under it, or Shift+wheel). On: lines wrap at the box's width. Saved per character; Stat mapping and Changes vs base always wrap." },
-    build_queueRow = { "Queue row", "A row the build writes: teal is ready, yellow needs a look (an installed display row wins, or the source has several displays). Click shows its SQL and changes." },
+    build_queueRow = { "Queue row", "A row the build writes. Ready: retail's display is served. Stock row wins or Custom row wins: an installed display row is shown instead. N displays: the source has several. Failed: it could not be built (the line says why). Click shows its SQL and changes in Review. Right-click: copy menu, Ctrl+C or Shift+click copies the entry." },
     build_clearWritten = { "Clear written", "Drops the rows Apply has written from this list, so only the ones still waiting, failed or skipped are left. The world DB and the SQL are not touched." },
+    build_advanced = { "Advanced", "The name, start entry and base entry; every set variant; the item shape, hybrid primary and retail stamina; the creature subname, scale and displays. Only what this build uses is listed." },
     build_tab_sql = { "SQL", "The selected row's statements (at most 4 KB); Copy and Export use all of it." },
     build_tab_mapping = { "Stat mapping", "Every retail stat, its value, what it became on 3.3.5 and why (items and sets)." },
     build_tab_changes = { "Changes vs base", "The columns the selected row writes instead of copying them from the base row. The base row's own values are in the world DB, not the client." },
     tab_raw = { "Raw", "Every field RetailDetails labels; click one to copy it.", key = "R" },
-    list_displays = { "Display", "Click picks it for the preview and every action (Shift+click opens a model's user).", key = "Left / Right" },
-    list_usedby = { "User of the model", "Click opens this entry in its tab." },
-    list_field = { "Field", "Click copies the value." },
-    list_overview = { "Row", "Click picks a display or piece, or opens a user." },
-    group_ids = { "Ids", "Every id of the entry and its picked display; click one to copy it." },
-    group_item = { "Item", "The item's quality, levels, slot, class and classes (Item and ItemSparse)." },
-    group_creature = { "Creature", "The creature's name, title, type, family, rank and how many displays it has." },
-    group_display = { "Display", "The picked display: its probability, scale, NPC race and sex, and source.", key = "Left / Right" },
-    group_stats = { "Stats", "Retail stats at the item's own level (Build maps them to 3.3.5 stats)." },
-    group_set = { "Set", "The set's armour, expansion and pieces." },
-    group_piece = { "Piece", "The picked piece of the set.", key = "Left / Right" },
-    group_user = { "User", "The picked user of the model.", key = "Left / Right" },
-    group_mount = { "Mount", "The mount's name, type and displays." },
+    list_displays = { "Display", "Click picks it for the preview and every action. Right-click: copy menu, Ctrl+C or Shift+click copies the id.", key = "Left / Right" },
+    list_usedby = { "User of the model", "Click opens this entry in its tab. Right-click: copy menu, Ctrl+C or Shift+click copies the id." },
+    list_field = { "Field", "Click or Ctrl+C copies the value. Right-click: copy menu." },
 
-    -- Preview toolbar.
+    -- Preview tool row.
     preview = { "Preview", "Drag to turn it, the mouse wheel zooms. Items and sets are shown on your character." },
     tool_prev = { "Previous display", "Picks the previous display for the preview and every action.", key = "Left" },
     tool_next = { "Next display", "Picks the next display for the preview and every action.", key = "Right" },
-    tool_turnLeft = { "Turn left", "Turns the model a sixteenth to the left." },
+    tool_turnLeft = { "Turn left", "Turns the model a sixteenth to the left (or drag the model)." },
     tool_turnRight = { "Turn right", "Turns the model a sixteenth to the right." },
     tool_zoomIn = { "Zoom in", "Moves the model nearer.", key = "=" },
     tool_zoomOut = { "Zoom out", "Moves the model further away.", key = "-" },
-    tool_fit = { "Fit", "Frames the display by its scale and the creature's type (dragonkin and giants start further back)." },
-    tool_reset = { "Reset", "Turns the model to the front and goes back to the fitted zoom." },
-    tool_anim = { "Animation", "Cycles Stand, Walk, Run, Ready, Talk and Dance." },
-    tool_copy = { "Copy display id", "Copies the picked display id.", key = "Alt+C" },
+    tool_fit = { "Fit", "Undoes zoom and turns, and frames the display by its scale and the creature's type (dragonkin and giants start further back)." },
 
     -- Actions.
     action_morph = { "Morph me", "Sends .morph with the picked display.", key = "M", disabled = "Pick a creature, mount or creature model with a display first." },
@@ -105,7 +90,10 @@ RB.TIPS = {
     action_copyDisplay = { "Copy display id", "Copies the picked display id (green in the Displays tab).", key = "Alt+C", disabled = "This entry has no display." },
     action_copyAll = { "Copy all", "Copies every field as plain text.", key = "Ctrl+Shift+C", disabled = "Select a row first." },
     action_copyGm = { "GM command", "Copies .morph for a display, or the .additem lines of an item or set.", key = "G", disabled = "This entry has no GM command." },
-    favouriteStar = { "Favourite", "Saves the entry to Favourites (gold star), or removes it.", key = "F" },
+    action_favourite = { "Favourite", "Saves the entry to Favourites (gold star), or removes it.", key = "F" },
+    action_exportCsv = { "Export CSV", "Writes every match of this search (all pages) to Logs\\RetailBrowser\\<kind>-<time>.csv.", key = "E",
+        disabled = "Search for something with matches first." },
+    action_more = { "More", "The entry's other actions, Export CSV, and what the checked rows can do." },
     action_build = { "Build SQL", "Opens Build SQL for this entry.", key = "B", disabled = "SQL is built for items, sets, creatures, models and mounts." },
 
     -- Build SQL.
@@ -113,7 +101,6 @@ RB.TIPS = {
     scope_checked = { "Checked rows", "Builds one entry per checked row (at most 50), counting up from Start entry." },
     scope_page = { "Whole page", "Builds one entry per row of this page (at most 50)." },
     opt_itemLevel = { "Item level", "The item's ItemLevel, and the level retail stats are computed at. Empty: the preset's (shown in grey): 1, or each item's own retail level with Retail copy; 0 is allowed." },
-    opt_editEntries = { "Entries", "The first new entry and the stock row every statement copies. Left empty they are found for you: the server's first free run, and a base suggested for each class, subclass and slot. Edit to type your own." },
     opt_startEntry = { "Start entry", "The first new entry; later rows take the next ones. Empty: the server's first free run that fits the build (100000 and up; a lone item can fill a one-wide hole). Copy and Export reserve it. Typed: used as is, unchecked." },
     opt_baseEntry = { "Base entry", "The stock row every statement copies. Empty: a suggestion per class, subclass and slot (creatures: 15166)." },
     opt_requiredLevel = { "Required level", "Empty: 0, any level. Items are always clean: no race, skill, reputation, spell or set from the base; classes and binding are the Item shape's." },
@@ -144,11 +131,9 @@ RB.TIPS = {
     sql_preview = { "SQL", "The selected row's statements (at most 4 KB); Copy and Export use all of it." },
 }
 
--- Header tips by column key; the label is the title.
+-- What each column holds, by column key (the Filters panel's cell tips add it).
 RB.COLUMN_TIPS = {
-    check = "Check rows for the bulk bar: click here, or press here and drag up or down to check (or uncheck) every row you pass. Shift+click checks a range from the last clicked row; Space, Ctrl+click and right-click toggle one.",
-    icon = "The item's retail icon.",
-    name = "Click sorts by name over the whole index; again reverses. Items: quality colour. Creatures: rank colour.",
+    name = "Items: quality colour. Creatures: rank colour.",
     ilvl = "Retail item level (ItemSearchName).",
     slot = "Inventory slot; Chest includes robes.",
     type = "Armour type or weapon subclass (items), creature type (creatures), mount type (mounts).",
@@ -157,7 +142,6 @@ RB.COLUMN_TIPS = {
     display = "The first display id (CreatureDisplayInfo or ItemDisplayInfo); its filter matches any display.",
     exp = "The expansion the entry came with.",
     source = table.concat(SOURCE_LINES, "\n"),
-    fav = "* marks a favourite.",
     count = "How many displays (pieces, users) the entry has; gold when more than one.",
     rank = "Normal, elite (gold), rare (silver) or rare elite (pale blue), from Creature.Classification.",
     race = "The race of the first NPC Extra row (humanoid NPCs).",
@@ -179,7 +163,6 @@ RB.FIELD_TIPS = {
     ["Model id"] = "CreatureModelData id.",
     ["NPC Extra"] = "CreatureDisplayInfoExtra id: the dressed humanoid NPC look.",
     ["Bakes sd / hd"] = "The baked face textures (FileDataIDs) of the NPC Extra row.",
-    ["Picked"] = "Which display the preview and the actions use.",
     ["Probability"] = "How often the creature spawns with this display.",
     ["Scale"] = "CreatureDisplayInfo scale.",
     ["Race / sex"] = "From the NPC Extra row.",

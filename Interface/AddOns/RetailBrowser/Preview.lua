@@ -1,10 +1,10 @@
--- The 3D previews. The inspector's: two DressUpModels at the top of its content, one shown at a time. The player
--- model wears an item display or a whole set (TryOnDisplay) and is framed on the item's slot (Layout.ItemView: a helm
--- shows the head, a shield turns the left side toward you). The display model shows a creature or mount display
--- (SetDisplayInfo, dressed and baked for humanoid NPCs) whole, sized by scale (Layout.DisplayScale). They are kept
--- apart because a model that once had the player's camera frames displays differently. Its toolbar picks the display,
--- turns, zooms, fits, resets, plays an animation and copies the display id; drag turns it too and the wheel zooms.
--- The hover preview: one shared model shown 0.4 s after the mouse rests on a grid row.
+-- The 3D previews. The inspector's (on Overview only): two DressUpModels in a near-black inset well, one shown at a
+-- time. The player model wears an item display or a whole set (TryOnDisplay) and is framed on the item's slot
+-- (Layout.ItemView: a helm shows the head, a shield turns the left side toward you). The display model shows a
+-- creature or mount display (SetDisplayInfo, dressed and baked for humanoid NPCs) whole, sized by scale
+-- (Layout.DisplayScale). They are kept apart because a model that once had the player's camera frames displays
+-- differently. Drag turns the model and the wheel zooms; the tool row under it (PreviewTools.lua) turns, zooms, fits
+-- and picks the display. The hover preview: one shared model shown after the mouse rests on a list row.
 
 local RB = RetailBrowser
 local T = RB.THEME
@@ -12,8 +12,8 @@ local Layout = RB.Layout
 
 local PREVIEW_DELAY = 0.25
 local SCROLL_QUIET = 0.2
-local TURN_STEP = math.pi / 8
-local TOOLBAR_HEIGHT = 30
+RB.PREVIEW_TOOLBAR = 26
+local TOOLBAR_HEIGHT = RB.PREVIEW_TOOLBAR
 local INSET = 4
 -- A zoom step: this much nearer for the player model, this factor larger for a display.
 local PLAYER_ZOOM_STEP = 0.15
@@ -22,21 +22,25 @@ local DISPLAY_ZOOM_FACTOR = 1.15
 -- Mechanical 9); mounts are a little bigger (Layout.DisplayScale shrinks by it).
 local FIT_BY_TYPE = { [1] = 1, [2] = 4.5, [4] = 1.5, [5] = 3.5, [9] = 1.5 }
 local FIT_MOUNT = 2.5
--- Animations the toolbar cycles through (AnimationData ids).
-local ANIMATIONS = { { 0, "Stand" }, { 4, "Walk" }, { 5, "Run" }, { 26, "Ready" }, { 60, "Talk" }, { 69, "Dance" } }
 
 local slot = RB.inspectorPreviewSlot
-local back = RB.CreatePanel(slot, "well")
-back:SetPoint("TOPLEFT")
-back:SetPoint("BOTTOMRIGHT", 0, TOOLBAR_HEIGHT)
-RB.SetBack(back, T.preview)
+-- The well's border sits outside its fill, so the fill is inset by it to keep the border inside the slot.
+local WELL_INSET = RB.CHROME.inner
+local back = CreateFrame("Frame", nil, slot)
+back:SetPoint("TOPLEFT", WELL_INSET, -WELL_INSET)
+back:SetPoint("BOTTOMRIGHT", -WELL_INSET, TOOLBAR_HEIGHT + WELL_INSET)
+RB.PaintModelBackdrop(back)
 
-local caption = RB.CreateText(slot, "RetailBrowserLabelFont", "CENTER")
-caption:SetPoint("BOTTOMLEFT", 6, TOOLBAR_HEIGHT + 6)
-caption:SetPoint("BOTTOMRIGHT", -6, TOOLBAR_HEIGHT + 6)
+-- The caption is a region of the backdrop: a child frame draws over its parent's regions, so on the slot the opaque
+-- backdrop would hide it.
+local caption = RB.CreateText(back, "RetailBrowserLabelFont", "CENTER")
+caption:SetPoint("BOTTOMLEFT", 6, 6)
+caption:SetPoint("BOTTOMRIGHT", -6, 6)
 
 local function CreateModel(name)
     local model = CreateFrame("DressUpModel", name, slot)
+    -- Siblings on one level draw in no fixed order: keep the model above the opaque backdrop.
+    model:SetFrameLevel(back:GetFrameLevel() + 1)
     model:SetPoint("TOPLEFT", INSET, -INSET)
     model:SetPoint("BOTTOMRIGHT", -INSET, TOOLBAR_HEIGHT + INSET)
     model:EnableMouse(true)
@@ -65,7 +69,6 @@ FitBoxes()
 local active = displayModel
 -- The player model's view (distance, height, facing) and the display model's fitted scale; zoom counts steps from them.
 local view, displayScale, zoom = Layout.WHOLE_VIEW, 1, 0
-local animation = 1
 
 local function Use(model)
     active = model
@@ -88,75 +91,19 @@ local function ResetView()
     ApplyView()
 end
 
--- The animation runs on a clock the model's OnUpdate advances (SetSequence alone did not move retail displays);
--- Stand hands the model back to its own idle.
-local animationClock = 0
-local function PlayAnimation()
-    animationClock = 0
-end
-
--- The toolbar: its buttons share the preview's width.
-local toolbar = CreateFrame("Frame", nil, slot)
-toolbar:SetPoint("BOTTOMLEFT")
-toolbar:SetPoint("BOTTOMRIGHT")
-toolbar:SetHeight(TOOLBAR_HEIGHT)
-local tools = {}
-local function Tool(text, weight, onClick)
-    local button = RB.CreateButton(toolbar, text, 20, 22, onClick)
-    button.weight = weight
-    tools[#tools + 1] = button
-    return button
-end
-
-Tool("<", 1, function() RB.StepPick(-1) end)
-Tool(">", 1, function() RB.StepPick(1) end)
-Tool("<<", 1.2, function() active:SetFacing(active:GetFacing() - TURN_STEP) end)
-Tool(">>", 1.2, function() active:SetFacing(active:GetFacing() + TURN_STEP) end)
-Tool("+", 1, function() RB.ZoomPreview(1) end)
-Tool("-", 1, function() RB.ZoomPreview(-1) end)
-Tool("Fit", 1.3, function() RB.FitPreview() end)
-Tool("Reset", 1.7, ResetView)
-Tool("Stand", 1.9, function(self)
-    animation = animation % #ANIMATIONS + 1
-    self:SetLabel(ANIMATIONS[animation][2])
-    PlayAnimation()
-end)
-Tool("Copy", 1.6, function() RB.RunAction("copyDisplay") end)
-local TOOL_TIPS = { "tool_prev", "tool_next", "tool_turnLeft", "tool_turnRight", "tool_zoomIn", "tool_zoomOut", "tool_fit", "tool_reset",
-    "tool_anim", "tool_copy" }
-for i, button in ipairs(tools) do
-    RB.AttachTip(button, TOOL_TIPS[i])
-end
-
-toolbar:SetScript("OnSizeChanged", function(self, width)
-    local weights = 0
-    for _, button in ipairs(tools) do weights = weights + button.weight end
-    local unit = (width - 2 * (#tools - 1)) / weights
-    local x = 0
-    for _, button in ipairs(tools) do
-        button:SetWidth(unit * button.weight)
-        button:ClearAllPoints()
-        button:SetPoint("LEFT", toolbar, "LEFT", x, 0)
-        x = x + unit * button.weight + 2
-    end
-end)
-
 for _, model in ipairs({ playerModel, displayModel }) do
     RB.AttachTip(model, "preview")
     model:SetScript("OnMouseDown", function(self)
+        RB.FocusGrid()
         self.dragX = GetCursorPosition()
         self.dragFacing = self:GetFacing()
     end)
     model:SetScript("OnMouseUp", function(self) self.dragX = nil end)
     model:SetScript("OnMouseWheel", function(self, delta) RB.ZoomPreview(delta) end)
-    model:SetScript("OnUpdate", function(self, elapsed)
+    model:SetScript("OnUpdate", function(self)
         if self.dragX then
             local x = GetCursorPosition()
             self:SetFacing(self.dragFacing + (x - self.dragX) / 80)
-        end
-        if animation > 1 then
-            animationClock = animationClock + elapsed * 1000
-            self:SetSequenceTime(ANIMATIONS[animation][1], animationClock)
         end
     end)
 end
@@ -190,16 +137,6 @@ local function WearSet(target, set)
     return WearPieces(target, set.pieces or {}, {})
 end
 
--- "Display 129156", with its place among the entry's displays when there are several: "Display 126134 (2/8)".
-local function DisplayCaption(d, display)
-    local list = RB.PickList(d)
-    local _, index = RB.Picked(d)
-    if #list > 1 and list[index] and list[index].displayId == display then
-        return string.format("Display %d (%d/%d)", display, index, #list)
-    end
-    return "Display " .. display
-end
-
 -- Whether an entry is shown as the player wearing it (items, sets, item models) rather than as a display.
 local function WornByPlayer(d)
     return d.kind == "item" or d.kind == "set" or (d.kind == "model" and not d.creature)
@@ -223,7 +160,7 @@ local function ShowOn(target, d, picked)
         return "no display"
     end
     target:SetDisplayInfo(display)
-    return DisplayCaption(d, display)
+    return "Display " .. display
 end
 
 -- The display model's scale that shows a creature or mount whole in the box.
@@ -232,10 +169,14 @@ local function FitScale(d, picked)
     return Layout.DisplayScale(slot:GetHeight() - TOOLBAR_HEIGHT - 2 * INSET, typeFit, picked and picked.scale)
 end
 
+-- What the preview shows now, drawn again when the model's place settles (an entry, or the checked rows worn).
+local redraw
+
 function RB.Preview(d)
     if not d then
         return
     end
+    redraw = function() RB.Preview(RB.details) end
     local picked = RB.Picked(d)
     Use(WornByPlayer(d) and playerModel or displayModel)
     local text, worn = ShowOn(active, d, picked)
@@ -243,14 +184,10 @@ function RB.Preview(d)
     displayScale = FitScale(d, picked)
     ResetView()
     caption:SetText(text)
-    if animation > 1 then
-        PlayAnimation()
-    end
 end
 
 function RB.FitPreview()
-    zoom = 0
-    ApplyView()
+    ResetView()
 end
 
 function RB.ZoomPreview(steps)
@@ -258,11 +195,16 @@ function RB.ZoomPreview(steps)
     ApplyView()
 end
 
+function RB.TurnPreview(radians)
+    active:SetFacing(active:GetFacing() + radians)
+end
+
 -- A model frame keeps the projection of the place and size it was first drawn at: when the box moves or changes size
--- (the inspector's width, the warning band above it) it is hidden and shown to take the new one, and the entry shown
--- again and refitted. The refresh waits until the place has held for a few frames, so the model's rect has caught up.
+-- (the inspector's width, the notice above it, Overview shown again) it is hidden and shown to take the new one, and
+-- drawn again. The refresh waits until the place has held for a few frames, so the model's rect has caught up.
 local SETTLE_FRAMES = 3
 local placeWatch, place, still = CreateFrame("Frame", nil, slot), "", 0
+slot:SetScript("OnShow", function() place, still = "", 0 end)
 placeWatch:SetScript("OnUpdate", function()
     local now = string.format("%.1f %.1f %.1f %.1f", slot:GetLeft() or 0, slot:GetTop() or 0, slot:GetRight() or 0, slot:GetBottom() or 0)
     if now ~= place then
@@ -276,13 +218,12 @@ placeWatch:SetScript("OnUpdate", function()
     FitBoxes()
     active:Hide()
     active:Show()
-    if RB.details then
-        RB.Preview(RB.details)
+    if redraw then
+        redraw()
     end
 end)
 
--- Wears every checked item and set at once (the bulk bar's Try on).
-function RB.TryOnAll(list)
+local function WearAll(list)
     Use(playerModel)
     playerModel:SetUnit("player")
     playerModel:Undress()
@@ -300,6 +241,13 @@ function RB.TryOnAll(list)
     ResetView()
 end
 
+-- Wears every checked item and set at once (the footer's Try on), on Overview.
+function RB.TryOnAll(list)
+    redraw = function() WearAll(list) end
+    RB.ShowInspectorTab("overview")
+    WearAll(list)
+end
+
 -- The inspector preview follows the focused row after a pause (arrowing through rows loads one model at the end).
 function RB.SchedulePreview(now)
     if now then
@@ -311,7 +259,7 @@ function RB.SchedulePreview(now)
     RB.previewAt = GetTime() + PREVIEW_DELAY
 end
 
--- Hover preview: one shared model on a tooltip frame.
+-- Hover preview: one shared model on an opaque card.
 local hover = CreateFrame("Frame", "RetailBrowserHover", UIParent)
 hover:SetSize(170, 210)
 hover:SetFrameStrata("TOOLTIP")

@@ -1,9 +1,15 @@
--- Keyboard: the grid owns the keys while it has focus (the status line says "Keys: grid"); its letter keys are
--- commands only then. A key the grid does not use goes into the search box (EditBox:Insert), so no press is lost.
--- / focuses the search box, Esc in a cell returns to the grid, Esc in the grid clears the checks, then closes.
+-- Keyboard: the game keeps the keys when the window opens, so the player can still move. A click on the list or the
+-- inspector gives them to the grid (the status line says "Keys: grid"); its letter keys are commands only then. When
+-- the mouse leaves the window, the grid (or the Build page) hands them back to the game, unless a box is being typed
+-- in (Layout.ReleasesKeys). A key the grid does not use goes into the search box (EditBox:Insert), so no press is
+-- lost. / focuses the search box, Esc in a cell returns to the grid, Esc in the grid closes an open menu, clears the checks, then closes.
 
 local RB = RetailBrowser
+local Layout = RB.Layout
 local grid = RB.grid
+
+-- How often the mouse is checked against the window, in seconds.
+local LEAVE_CHECK = 0.1
 
 RB.keyOwner = "game"
 
@@ -12,10 +18,34 @@ function RB.SetKeyOwner(owner)
     if owner ~= "grid" then
         grid:EnableKeyboard(false)
     end
+    if owner ~= "build" then
+        RB.buildPage:EnableKeyboard(false)
+    end
     RB.ShowKeyOwner(owner)
 end
 
 function RB.KeyOwnerLost()
+    RB.SetKeyOwner("game")
+end
+
+-- The browser's box that has the keyboard focus, if one has it (not the chat box).
+local function OwnFocus()
+    local focus = GetCurrentKeyBoardFocus()
+    local region = focus
+    while region do
+        if region == RB.frame then
+            return focus
+        end
+        region = region:GetParent()
+    end
+end
+
+-- Back to the game: a box of the browser that has focus loses it too.
+function RB.ReleaseKeys()
+    local focus = OwnFocus()
+    if focus then
+        focus:ClearFocus()
+    end
     RB.SetKeyOwner("game")
 end
 
@@ -28,13 +58,27 @@ function RB.FocusGrid()
     RB.SetKeyOwner("grid")
 end
 
+-- The keys button: back to the game, or to the open page (the grid or the Build page).
 function RB.ToggleGridKeys()
-    if RB.keyOwner == "grid" then
-        RB.SetKeyOwner("game")
+    if RB.keyOwner == "game" then
+        RB.FocusPage()
     else
-        RB.FocusGrid()
+        RB.ReleaseKeys()
     end
 end
+
+local watcher = CreateFrame("Frame", nil, RB.frame)
+local sinceCheck = 0
+watcher:SetScript("OnUpdate", function(_, elapsed)
+    sinceCheck = sinceCheck + elapsed
+    if sinceCheck < LEAVE_CHECK then
+        return
+    end
+    sinceCheck = 0
+    if Layout.ReleasesKeys(RB.keyOwner, RB.MouseOverWindow(), GetCurrentKeyBoardFocus() ~= nil) then
+        RB.SetKeyOwner("game")
+    end
+end)
 
 local function Bulk(bulkAction, action)
     return function()
@@ -74,17 +118,24 @@ local PLAIN = {
     SPACE = function() if RB.focused then RB.ToggleCheck(RB.focused) end end,
     LEFT = function() RB.StepPick(-1) end, RIGHT = function() RB.StepPick(1) end,
     TAB = function() RB.FocusSearch() end, ["/"] = function() RB.FocusSearch() end,
-    ESCAPE = function() if next(RB.checked) then RB.ClearChecks() else RB.frame:Hide() end end,
+    ESCAPE = function()
+        if RB.CloseOpenMenu() then return end
+        if next(RB.checked) then RB.ClearChecks() else RB.frame:Hide() end
+    end,
     M = function() RB.RunAction("morph") end, T = function() RB.RunAction("npcModel") end,
     I = Bulk(RB.BulkAdd, "addItem"), Y = Bulk(RB.BulkTryOn, "tryOn"), G = Bulk(RB.BulkGm, "copyGm"),
     F = Bulk(RB.BulkFavourite, "favourite"),
     B = function() RB.ShowBuild() end,
-    D = Tab("overview"), P = Tab("displays"), U = Tab("usedby"), R = Tab("raw"), S = Tab("stats"),
     E = function() RB.ExportCsv() end,
     ["["] = function() RB.TurnPage(-1) end, ["]"] = function() RB.TurnPage(1) end,
     ["="] = function() RB.ZoomPreview(1) end, ["-"] = function() RB.ZoomPreview(-1) end,
     F8 = function() RB.ShowSaved("favourites") end, F9 = function() RB.ShowSaved("history") end,
 }
+
+for key, letter in pairs(RB.INSPECTOR_TAB_KEYS) do
+    assert(not PLAIN[letter], "RetailBrowser: inspector tab key " .. letter .. " is taken")
+    PLAIN[letter] = Tab(key)
+end
 
 local SHIFT = {
     UP = function() ExtendCheck(-1) end, DOWN = function() ExtendCheck(1) end,
@@ -97,6 +148,8 @@ local CTRL = {
     C = function()
         if IsShiftKeyDown() then
             if next(RB.checked) then RB.BulkCopyRows() else RB.RunAction("copyAll") end
+        elseif RB.CopyHovered() then
+            return
         elseif next(RB.checked) then
             RB.BulkCopyIds()
         else
@@ -153,6 +206,10 @@ if grid.hasOnChar then
         self.lastHandled = false
     end)
 end
+
+-- A click on the list gives the grid the keys (rows do it in their own handler, the inspector in Inspector.lua).
+grid:EnableMouse(true)
+grid:SetScript("OnMouseDown", function() RB.FocusGrid() end)
 
 grid:SetScript("OnHide", function(self)
     self:EnableKeyboard(false)

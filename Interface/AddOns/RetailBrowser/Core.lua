@@ -98,6 +98,15 @@ function RB.Print(message)
     DEFAULT_CHAT_FRAME:AddMessage(RB.Colored("Retail Browser:", RB.THEME.title) .. " " .. message)
 end
 
+-- A failure here turns every retail item and creature into a question mark or a stock model, which reads as a client
+-- that lost its content rather than as an error, so it is said in chat after login (RB.ScheduleAssetReport).
+function RB.ReportAssetProblem()
+    local problem = RetailAssetsProblem and RetailAssetsProblem()
+    if problem then
+        RB.Print(RB.Colored("retail assets are not loading: " .. problem .. " (Logs\\RetailAssets.log)", RB.THEME.warningText))
+    end
+end
+
 function RB.Copy(text, what)
     text = tostring(text or "")
     if text == "" then
@@ -143,9 +152,18 @@ function RB.RankGroup(classification)
     return 0
 end
 
--- The pager's text: "1 match, page 1 / 1", "360 matches, page 2 / 8".
-function RB.PageText(total, page, pages)
-    return string.format("%d %s, page %d / %d", total, total == 1 and "match" or "matches", page, pages)
+-- The footer pager's text: the page's rows of the total, and the page when there are several ("1-50 of 340, page
+-- 1 / 7", "1-12 of 12", "No matches").
+function RB.PageText(first, last, total, page, pages)
+    if total == 0 then
+        return "No matches"
+    end
+    local rows = first == last and tostring(first) or (first .. "-" .. last)
+    local text = rows .. " of " .. total
+    if pages > 1 then
+        text = text .. ", page " .. page .. " / " .. pages
+    end
+    return text
 end
 
 -- "served" (the client draws the retail row), "3.3.5" (a stock DBC row of that id wins) or "custom" (a row the
@@ -243,6 +261,29 @@ function RB.ClearHistory()
 end
 
 local events = CreateFrame("Frame")
+
+-- Seconds after login: addons print enough at login to scroll an earlier line out of the chat frame's history.
+RB.ASSET_REPORT_DELAY = 15
+local assetReportIn
+
+function RB.TickAssetReport(elapsed)
+    if not assetReportIn then
+        return
+    end
+    -- The first frame after a loading screen reports the whole load as elapsed.
+    assetReportIn = assetReportIn - math.min(elapsed, 1)
+    if assetReportIn <= 0 then
+        assetReportIn = nil
+        events:SetScript("OnUpdate", nil)
+        RB.ReportAssetProblem()
+    end
+end
+
+function RB.ScheduleAssetReport()
+    assetReportIn = RB.ASSET_REPORT_DELAY
+    events:SetScript("OnUpdate", function(_, elapsed) RB.TickAssetReport(elapsed) end)
+end
+
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(self, event, name)
@@ -251,6 +292,7 @@ events:SetScript("OnEvent", function(self, event, name)
         self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_ENTERING_WORLD" then
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        RB.ScheduleAssetReport()
         if RB.Available() and RetailBrowserDB and RB.IndexAtLogin() then
             RetailBrowserInfo()
         end
