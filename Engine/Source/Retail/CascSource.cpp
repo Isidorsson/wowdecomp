@@ -123,6 +123,15 @@ bool CascSource::Configure(const std::filesystem::path& configPath, std::string&
     return true;
 }
 
+std::string CascSource::Problem() {
+    if (!this->m_configError.empty()) {
+        return this->m_configError;
+    }
+
+    std::lock_guard<std::mutex> lock(this->m_openMutex);
+    return this->m_openError;
+}
+
 void CascSource::Preload() {
     if (!this->m_configured) {
         return;

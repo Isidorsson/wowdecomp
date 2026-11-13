@@ -319,7 +319,20 @@ static void RegisterPrefetch() {
     FrameScript_RegisterFunction("RetailPrefetch", Script_RetailPrefetch);
 }
 
+// RetailAssetsProblem(): why retail files are not loading, or nil (CascSource::Problem). Registered without a working
+// config too, since that is when it has something to say.
+static int32_t Script_RetailAssetsProblem(lua_State* L) {
+    std::string problem = Retail::CascSource::Instance().Problem();
+    if (problem.empty()) {
+        lua_pushnil(L);
+    } else {
+        lua_pushstring(L, problem.c_str());
+    }
+    return 1;
+}
+
 void RetailBrowserRegister() {
+    FrameScript_RegisterFunction("RetailAssetsProblem", Script_RetailAssetsProblem);
     if (!Retail::CascSource::Instance().Configured()) {
         return;
     }

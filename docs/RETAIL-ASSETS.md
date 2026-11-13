@@ -25,8 +25,9 @@ cmake --build build/x64 --config Release --target WowClient --parallel
 | `WOWDECOMP_CASCLIB_SOURCE_DIR` | empty | Build from an existing CascLib 3.0 checkout instead of downloading it (it must already carry the range patch) |
 
 Then create `Data/Retail/RetailCasc.ini` beside the client, or point the `WOW_RETAIL_CONFIG` environment variable at
-an ini anywhere. Without a config file the client handles no retail paths at all. A broken one is reported in
-`Logs/RetailAssets.log`, which also collects every conversion warning.
+an ini anywhere. Without a config file the client handles no retail paths at all. A broken one, or a storage that
+fails to open, is reported in `Logs/RetailAssets.log`, which also collects every conversion warning, and in chat by
+the Retail Browser addon 15 seconds after login (`RetailAssetsProblem()` returns the same text).
 
 The ini is `key=value` lines; `#` starts a comment. Relative paths resolve against the ini's folder.
 

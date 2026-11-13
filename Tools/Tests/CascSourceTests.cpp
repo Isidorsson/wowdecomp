@@ -345,6 +345,26 @@ TEST(FilesOnlyTheSeedHoldsAreRead) {
     CHECK(opener.opens == 0 && !std::filesystem::exists(Retail::DecodedCachePath(local.config, 134410)));
 }
 
+TEST(NoProblemIsReportedWithoutAConfigOrBeforeAFailure) {
+    Retail::CascSource unconfigured;
+    LocalSource local;
+
+    CHECK(unconfigured.Problem().empty());
+    CHECK(Configure(local, "problem-none") && local.source.Problem().empty());
+}
+
+TEST(AFailedStorageOpenIsReportedAsTheProblem) {
+    LocalSource local;
+    SlowOpener opener;
+    std::vector<uint8_t> bytes;
+    std::string error;
+
+    CHECK(Configure(local, "problem-open"));
+    local.source.SetStorageOpener(opener.Make(std::chrono::milliseconds(0)));
+    CHECK(!local.source.Read("retail/134412.blp", bytes, error));
+    CHECK(local.source.Problem().find("offline") != std::string::npos);
+}
+
 TEST(ACorruptSeedEntryFallsThroughToTheDecodedCache) {
     LocalSource local;
     std::vector<uint8_t> bytes;

@@ -76,6 +76,9 @@ class CascSource {
     bool Configure(const std::filesystem::path& configPath, std::string& error);
     bool Configured() const { return this->m_configured; }
     const std::string& ConfigError() const { return this->m_configError; }
+    // Why retail files are not loading: a broken config or the last failed storage open. Empty when neither happened,
+    // including on a client with no config, which is meant to run without retail assets.
+    std::string Problem();
     // Stock unless configured: which source draws a stock creature display id (RetailDisplayChoice.h).
     CreatureDisplays CreatureDisplayMode() const { return this->m_configured ? this->m_config.creatureDisplays : CreatureDisplays::Stock; }
     // Stock unless configured: which body a player draws on (RetailPlayerBody.h).
