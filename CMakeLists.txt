@@ -70,6 +70,13 @@ endif ()
 # (Engine/Source/Retail). ON downloads CascLib at configure time.
 option(WOWDECOMP_RETAIL_ASSETS "Load retail assets from CASC storage or the CDN" OFF)
 
+# Off by default: debug features (0.5.3 debug commands, CVars and render modes stripped from the 3.3.5 release build)
+# are compiled only when ON. The release build stays identical to the original.
+option(WOWDECOMP_DEBUG_FEATURES "Build the debug-feature shells stripped from the release client" OFF)
+if (WOWDECOMP_DEBUG_FEATURES)
+    add_compile_definitions(WOWDECOMP_DEBUG_FEATURES=1)
+endif ()
+
 # Game identity (build 12340, version 3.3.5, client name) lives in GameVersion.h at the repository root.
 # WaystoneVersion.h is regenerated from git on every build; the login screen shows its build number.
 set(WAYSTONE_VERSION_HEADER ${CMAKE_BINARY_DIR}/generated/WaystoneVersion.h)
