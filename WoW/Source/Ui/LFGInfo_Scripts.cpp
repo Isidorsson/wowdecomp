@@ -1,4 +1,5 @@
 #include "LFGInfo.h"
+#include "WoW/Source/Object/Types.h"
 #include <cstdint>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
@@ -180,11 +181,11 @@ static void RandomDungeonRewardItemStatsCallback(int32_t id, const WOWGUID& guid
 // VERIFY: cdaad151 manual
 // OFFSET: 0x005529A0
 static int32_t Script_SearchLFGGetJoinedID(lua_State* L) {
-    if (!(CGLookingForGroup::m_searchJoinedID & 0xFFFFFF)) {
+    if (!(CGLookingForGroup::m_searchJoinedID & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK)) {
         return 0;
     }
 
-    lua_pushnumber(L, CGLookingForGroup::m_searchJoinedID & 0xFFFFFF);
+    lua_pushnumber(L, CGLookingForGroup::m_searchJoinedID & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
     return 1;
 }
 
@@ -192,7 +193,7 @@ static int32_t Script_SearchLFGGetJoinedID(lua_State* L) {
 // OFFSET: 0x00553120
 static int32_t Script_GetRandomDungeonBestChoice(lua_State* L) {
     if (CGLookingForGroup::m_randomDungeonBestChoice) {
-        lua_pushnumber(L, CGLookingForGroup::m_randomDungeonBestChoice & 0xFFFFFF);
+        lua_pushnumber(L, CGLookingForGroup::m_randomDungeonBestChoice & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
         return 1;
     }
 
@@ -263,7 +264,7 @@ static void PushLFDChoiceInfo(lua_State* L, int32_t id) {
     lua_pushstring(L, rec->m_description);
     lua_settable(L, -3);
     lua_pushnumber(L, 14.0);
-    lua_pushboolean(L, rec->m_flags & 0x4);
+    lua_pushboolean(L, rec->m_flags & LFG_DUNGEON_FLAG_HOLIDAY);
     lua_settable(L, -3);
 }
 
@@ -337,7 +338,7 @@ static int32_t Script_GetNumRandomDungeons(lua_State* L) {
 // VERIFY: 8bcc206c auto
 // OFFSET: 0x00553170
 static int32_t Script_CanPartyLFGBackfill(lua_State* L) {
-    if (CGPartyInfo::m_realNumMembers && CGPartyInfo::m_realNumMembers < 4 && CGPartyInfo::m_lfgSlot && !(CGPartyInfo::m_playerLFGFlags & 0x2)) {
+    if (CGPartyInfo::m_realNumMembers && CGPartyInfo::m_realNumMembers < CGPartyInfo::MAX_PARTY_MEMBERS && CGPartyInfo::m_lfgSlot && !(CGPartyInfo::m_playerLFGFlags & CGPartyInfo::LFG_FLAGS::LFG_FLAG_DUNGEON_COMPLETE)) {
         lua_pushboolean(L, 1);
         return 1;
     }
@@ -349,11 +350,11 @@ static int32_t Script_CanPartyLFGBackfill(lua_State* L) {
 // VERIFY: 430d119c auto
 // OFFSET: 0x005556D0
 static int32_t Script_GetPartyLFGBackfillInfo(lua_State* L) {
-    if (!CGPartyInfo::m_realNumMembers || CGPartyInfo::m_realNumMembers >= 4 || !CGPartyInfo::m_lfgSlot || (CGPartyInfo::m_playerLFGFlags & 0x2)) {
+    if (!CGPartyInfo::m_realNumMembers || CGPartyInfo::m_realNumMembers >= CGPartyInfo::MAX_PARTY_MEMBERS || !CGPartyInfo::m_lfgSlot || (CGPartyInfo::m_playerLFGFlags & CGPartyInfo::LFG_FLAGS::LFG_FLAG_DUNGEON_COMPLETE)) {
         return 0;
     }
 
-    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGPartyInfo::m_lfgSlot & 0xFFFFFF);
+    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGPartyInfo::m_lfgSlot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
     lua_pushstring(L, rec->m_name);
     lua_pushnumber(L, rec->m_id);
     lua_pushnumber(L, rec->m_typeID);
@@ -566,7 +567,7 @@ static int32_t Script_GetLFGQueuedList(lua_State* L) {
     LFGInfo* info = CGPartyInfo::m_members[0] || CGRaidInfo::m_numMembers ? &CGLookingForGroup::m_partyInfo : &CGLookingForGroup::m_playerInfo;
 
     for (LFGDungeonEntry* entry = info->m_dungeons.Head(); entry; entry = info->m_dungeons.Next(entry)) {
-        lua_pushnumber(L, entry->m_slot & 0xFFFFFF);
+        lua_pushnumber(L, entry->m_slot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
         lua_pushboolean(L, 1);
         lua_settable(L, -3);
     }
@@ -611,11 +612,11 @@ static int32_t Script_GetLFGDungeonRewardInfo(lua_State* L) {
     int32_t dungeonID = lua_tointeger(L, 1);
     LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(dungeonID);
 
-    if (!rec || (rec->m_typeID != CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RANDOM_DUNGEON && !(rec->m_flags & 0x4))) {
+    if (!rec || (rec->m_typeID != CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RANDOM_DUNGEON && !(rec->m_flags & LFG_DUNGEON_FLAG_HOLIDAY))) {
         return 0;
     }
 
-    uint32_t slot = (rec->m_typeID << 24) | (dungeonID & 0xFFFFFF);
+    uint32_t slot = (rec->m_typeID << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT) | (dungeonID & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
     LFGRewardItem* item = CGLookingForGroup::GetDungeonRewardItem(slot, lua_tointeger(L, 2) - 1);
 
     if (!item) {
@@ -645,7 +646,7 @@ static int32_t Script_GetLFGCompletionReward(lua_State* L) {
         return 0;
     }
 
-    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_reward.m_actualSlot & 0xFFFFFF);
+    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_reward.m_actualSlot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
 
     if (!rec) {
         return 0;
@@ -743,8 +744,8 @@ static int32_t Script_GetLFDChoiceLockedState(lua_State* L) {
     if (CGLookingForGroup::m_partyLockInfo.m_valid) {
         for (LFGLockInfo* member = CGLookingForGroup::m_partyLockInfo.m_members.Head(); member; member = CGLookingForGroup::m_partyLockInfo.m_members.Next(member)) {
             for (LFGDungeonEntry* entry = member->m_dungeons.Head(); entry; entry = member->m_dungeons.Next(entry)) {
-                if ((entry->m_slot >> 24) != CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RAID && entry->m_locked) {
-                    lua_pushnumber(L, entry->m_slot & 0xFFFFFF);
+                if ((entry->m_slot >> CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT) != CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RAID && entry->m_locked) {
+                    lua_pushnumber(L, entry->m_slot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
                     lua_pushnumber(L, entry->m_lockReason);
                     lua_settable(L, -3);
                 }
@@ -755,7 +756,7 @@ static int32_t Script_GetLFDChoiceLockedState(lua_State* L) {
     if (CGLookingForGroup::m_playerLockInfo.m_valid) {
         for (LFGDungeonEntry* entry = CGLookingForGroup::m_playerLockInfo.m_dungeons.Head(); entry; entry = CGLookingForGroup::m_playerLockInfo.m_dungeons.Next(entry)) {
             if (entry->m_locked) {
-                lua_pushnumber(L, entry->m_slot & 0xFFFFFF);
+                lua_pushnumber(L, entry->m_slot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
                 lua_pushnumber(L, entry->m_lockReason);
                 lua_settable(L, -3);
             }
@@ -792,15 +793,15 @@ static int32_t PushLFGProposalInfo(lua_State* L) {
         return 0;
     }
 
-    LfgDungeonsRec* dungeon = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_proposal.m_dungeonId & 0xFFFFFF);
+    LfgDungeonsRec* dungeon = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_proposal.m_dungeonId & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
 
     if (!dungeon) {
         return 0;
     }
 
     lua_pushboolean(L, 1);
-    lua_pushnumber(L, CGLookingForGroup::m_proposal.m_dungeonId >> 24);
-    lua_pushnumber(L, CGLookingForGroup::m_proposal.m_dungeonId & 0xFFFFFF);
+    lua_pushnumber(L, CGLookingForGroup::m_proposal.m_dungeonId >> CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT);
+    lua_pushnumber(L, CGLookingForGroup::m_proposal.m_dungeonId & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
     lua_pushstring(L, dungeon->m_name);
     lua_pushstring(L, dungeon->m_textureFilename);
 
@@ -833,7 +834,7 @@ static int32_t PushLFGProposalInfo(lua_State* L) {
     if (dungeon->m_typeID == CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RANDOM_DUNGEON) {
         total = 0;
         completed = CGLookingForGroup::m_proposal.m_completedMask != 0;
-    } else if (dungeon->m_flags & 0x4) {
+    } else if (dungeon->m_flags & LFG_DUNGEON_FLAG_HOLIDAY) {
         total = 1;
         completed = CGLookingForGroup::m_proposal.m_completedMask != 0;
     } else {
@@ -844,7 +845,7 @@ static int32_t PushLFGProposalInfo(lua_State* L) {
     lua_pushnumber(L, completed);
     lua_pushnumber(L, 5.0);
     lua_pushboolean(L, roles & ROLE_FLAGS::LEADER);
-    lua_pushboolean(L, (dungeon->m_flags >> 2) & 0x1);
+    lua_pushboolean(L, (dungeon->m_flags & LFG_DUNGEON_FLAG_HOLIDAY) != 0);
     return 12;
 }
 
@@ -884,7 +885,7 @@ static int32_t PushDungeonInfo(lua_State* L, int32_t dungeonId) {
     }
 
     lua_pushstring(L, rec->m_description);
-    lua_pushboolean(L, rec->m_flags & 0x4);
+    lua_pushboolean(L, rec->m_flags & LFG_DUNGEON_FLAG_HOLIDAY);
     return 14;
 }
 
@@ -962,7 +963,7 @@ static int32_t Script_GetLFDLockInfo(lua_State* L) {
     lua_pushstring(L, name);
 
     for (LFGDungeonEntry* entry = info->m_dungeons.Head(); entry; entry = info->m_dungeons.Next(entry)) {
-        if ((entry->m_slot & 0xFFFFFF) == static_cast<uint32_t>(dungeonID)) {
+        if ((entry->m_slot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK) == static_cast<uint32_t>(dungeonID)) {
             lua_pushnumber(L, entry->m_locked ? entry->m_lockReason : 0);
             return 2;
         }
@@ -987,7 +988,7 @@ static int32_t Script_GetLFGDungeonRewards(lua_State* L) {
         return 0;
     }
 
-    LFGDungeonEntry* entry = FindPlayerDungeon(dungeonId & 0xFFFFFF | (rec->m_typeID << 24));
+    LFGDungeonEntry* entry = FindPlayerDungeon(dungeonId & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK | (rec->m_typeID << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT));
 
     if (entry) {
         int32_t items = 0;
@@ -1028,7 +1029,7 @@ static int32_t Script_GetLFGRandomDungeonInfo(lua_State* L) {
         return 0;
     }
 
-    int32_t dungeonId = CGLookingForGroup::m_randomDungeons.m_data[index] & 0xFFFFFF;
+    int32_t dungeonId = CGLookingForGroup::m_randomDungeons.m_data[index] & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK;
     lua_pushnumber(L, dungeonId);
     return PushDungeonInfo(L, dungeonId) + 1;
 }
@@ -1052,7 +1053,7 @@ static int32_t Script_SetLFGDungeon(lua_State* L) {
     LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(id);
 
     if (rec) {
-        CGLookingForGroup::SetLFGDungeon((id & 0xFFFFFF) | (rec->m_typeID << 24));
+        CGLookingForGroup::SetLFGDungeon((id & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK) | (rec->m_typeID << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT));
     }
 
     return 0;
@@ -1072,7 +1073,7 @@ static int32_t Script_IsLFGDungeonJoinable(lua_State* L) {
         return 0;
     }
 
-    lua_pushboolean(L, CGLookingForGroup::IsSlotValidForAll(rec->m_id & 0xFFFFFF | (rec->m_typeID << 24)));
+    lua_pushboolean(L, CGLookingForGroup::IsSlotValidForAll(rec->m_id & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK | (rec->m_typeID << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT)));
     return 1;
 }
 
@@ -1318,7 +1319,7 @@ static int32_t Script_UnitHasLFGRandomCooldown(lua_State* L) {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
-        lua_pushboolean(L, unit->HasAuraBySpellId(71328));
+        lua_pushboolean(L, unit->HasAuraBySpellId(SPELL_ID_DUNGEON_COOLDOWN));
         return 1;
     }
 
@@ -1356,7 +1357,7 @@ static int32_t Script_UnitHasLFGDeserter(lua_State* L) {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
-        lua_pushboolean(L, unit->HasAuraBySpellId(71041));
+        lua_pushboolean(L, unit->HasAuraBySpellId(SPELL_ID_DUNGEON_DESERTER));
         return 1;
     }
 
@@ -1380,7 +1381,7 @@ static int32_t Script_UnitHasLFGDeserter(lua_State* L) {
 // VERIFY: a86675b0 auto
 // OFFSET: 0x005594E0
 static int32_t Script_SearchLFGLeave(lua_State* L) {
-    if (CGGameUI::CanPerformAction(9)) {
+    if (CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_LFG)) {
         CGLookingForGroup::LeaveLFGSearch();
     }
 
@@ -1517,7 +1518,7 @@ static int32_t Script_SearchLFGGetEncounterResults(lua_State* L) {
         return 0;
     }
 
-    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_searchResults.m_lfgID & 0xFFFFFF);
+    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_searchResults.m_lfgID & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
 
     if (!rec) {
         return 0;
@@ -1597,7 +1598,7 @@ static int32_t Script_GetLFGProposalEncounter(lua_State* L) {
 // VERIFY: e41907d8 auto
 // OFFSET: 0x005545E0
 static int32_t Script_AcceptProposal(lua_State* L) {
-    if (CGGameUI::CanPerformAction(9)) {
+    if (CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_LFG)) {
         CGLookingForGroup::ProposalResponse(true);
     }
 
@@ -1636,7 +1637,7 @@ static int32_t Script_IsInLFGDungeon(lua_State* L) {
         return 0;
     }
 
-    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGPartyInfo::m_lfgSlot & 0xFFFFFF);
+    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGPartyInfo::m_lfgSlot & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
 
     if (!rec) {
         return 0;
@@ -1655,7 +1656,7 @@ static int32_t Script_SearchLFGGetResults(lua_State* L) {
     }
 
     uint32_t index = static_cast<uint32_t>(lua_tointeger(L, 1)) - 1;
-    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_searchResults.m_lfgID & 0xFFFFFF);
+    LfgDungeonsRec* rec = g_lfgDungeonsDB.GetRecord(CGLookingForGroup::m_searchResults.m_lfgID & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK);
 
     if (!rec) {
         return 0;
@@ -1832,7 +1833,7 @@ static int32_t Script_LFGTeleport(lua_State* L) {
         return 1;
     }
 
-    if (player->m_movement->m_flags & 0x1000) {
+    if (player->m_movement->m_flags & MOVEMENTFLAG_FALLING) {
         CGGameUI::DisplayError(ERR_NOT_WHILE_FALLING);
         lua_pushboolean(L, 0);
         return 1;
@@ -1870,7 +1871,7 @@ static int32_t Script_GetLFGDungeonRewardLink(lua_State* L) {
         return 0;
     }
 
-    uint32_t slot = (lua_tointeger(L, 1) & 0xFFFFFF) | 0x6000000;
+    uint32_t slot = (lua_tointeger(L, 1) & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK) | (CGLookingForGroup::DUNGEON_TYPE::LFG_TYPE_RANDOM_DUNGEON << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT);
     int32_t index = lua_tointeger(L, 2) - 1;
     LFGRewardItem* item = CGLookingForGroup::GetDungeonRewardItem(slot, index);
 
@@ -1896,7 +1897,7 @@ static int32_t Script_SearchLFGJoin(lua_State* L) {
         return 0;
     }
 
-    if (!CGGameUI::CanPerformAction(9)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_LFG)) {
         return 0;
     }
 
@@ -1904,7 +1905,7 @@ static int32_t Script_SearchLFGJoin(lua_State* L) {
     int32_t id = static_cast<int32_t>(lua_tonumber(L, 2));
 
     if (type < 7 && g_lfgDungeonsDB.GetRecord(id)) {
-        CGLookingForGroup::JoinLFGSearch((type << 24) | (id & 0xFFFFFF));
+        CGLookingForGroup::JoinLFGSearch((type << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT) | (id & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK));
     }
 
     return 0;
@@ -1922,7 +1923,7 @@ static int32_t Script_ClearLFGDungeon(lua_State* L) {
     int32_t id = static_cast<int32_t>(lua_tonumber(L, 2));
 
     if (type < 7 && g_lfgDungeonsDB.GetRecord(id)) {
-        CGLookingForGroup::ClearLFGDungeon((type << 24) | (id & 0xFFFFFF));
+        CGLookingForGroup::ClearLFGDungeon((type << CGLookingForGroup::SLOT_PACKING::SLOT_TYPE_SHIFT) | (id & CGLookingForGroup::SLOT_PACKING::SLOT_DUNGEON_ID_MASK));
     }
 
     return 0;
@@ -1948,7 +1949,7 @@ static int32_t Script_PartyLFGStartBackfill(lua_State* L) {
         return 0;
     }
 
-    if (!CGPartyInfo::m_realNumMembers || CGPartyInfo::m_realNumMembers >= 4 || !CGPartyInfo::m_lfgSlot || (CGPartyInfo::m_playerLFGFlags & 0x2)) {
+    if (!CGPartyInfo::m_realNumMembers || CGPartyInfo::m_realNumMembers >= CGPartyInfo::MAX_PARTY_MEMBERS || !CGPartyInfo::m_lfgSlot || (CGPartyInfo::m_playerLFGFlags & CGPartyInfo::LFG_FLAGS::LFG_FLAG_DUNGEON_COMPLETE)) {
         return 0;
     }
 

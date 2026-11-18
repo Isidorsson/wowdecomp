@@ -38,7 +38,7 @@
 // VERIFY: ebcdce34 auto
 // OFFSET: 0x005D6FF0
 static int32_t Script_GetMaxArenaCurrency(lua_State* L) {
-    lua_pushnumber(L, 10000.0);
+    lua_pushnumber(L, MAX_ARENA_CURRENCY);
     return 1;
 }
 
@@ -52,7 +52,7 @@ static int32_t Script_ContainerIDToInventoryID(lua_State* L) {
 
     uint32_t id = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (id > 10) {
+    if (id >= TOTAL_BAG_SLOTS) {
         luaL_error(L, "ContainerIDToInventoryID(): invalid container ID");
         return 0;
     }
@@ -79,9 +79,9 @@ static int32_t Script_GetContainerNumFreeSlots(lua_State* L) {
 
     double index = lua_tonumber(L, 1);
 
-    if (index == 0.0 || (index == -1.0 && CGBankInfo::m_banker)) {
-        uint32_t first = index == 0.0 ? BACKPACK_FIRST : BANKGENERIC_FIRST;
-        uint32_t last = index == 0.0 ? BACKPACK_LAST : BANKGENERIC_LAST;
+    if (index == BACKPACK_CONTAINER || (index == BANK_CONTAINER && CGBankInfo::m_banker)) {
+        uint32_t first = index == BACKPACK_CONTAINER ? BACKPACK_FIRST : BANKGENERIC_FIRST;
+        uint32_t last = index == BACKPACK_CONTAINER ? BACKPACK_LAST : BANKGENERIC_LAST;
         int32_t free = 0;
 
         for (uint32_t slot = first; slot <= last; slot++) {
@@ -95,7 +95,7 @@ static int32_t Script_GetContainerNumFreeSlots(lua_State* L) {
         return 2;
     }
 
-    if (index != -1.0 && static_cast<uint32_t>(static_cast<int32_t>(index) - 1) <= 10) {
+    if (index != BANK_CONTAINER && static_cast<uint32_t>(static_cast<int32_t>(index) - 1) < TOTAL_BAG_SLOTS) {
         CGContainer_C* container = static_cast<CGContainer_C*>(ClntObjMgrObjectPtr(GetBagAtIndex(static_cast<int32_t>(index) - 1), TYPE_CONTAINER, __FILE__, __LINE__));
 
         if (container) {
@@ -120,15 +120,15 @@ static int32_t Script_GetContainerNumSlots(lua_State* L) {
     double slots = 0.0;
 
     if (ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__)) {
-        int32_t index = static_cast<int32_t>(lua_tonumber(L, 1)) - 1;
+        int32_t index = static_cast<int32_t>(lua_tonumber(L, 1)) - 1; // Lua container ID - 1
 
-        if (index == -1) {
-            slots = 16.0;
-        } else if (index == -2) {
-            slots = 28.0;
-        } else if (index == -3 || index == -5) {
-            slots = 32.0;
-        } else if (static_cast<uint32_t>(index) <= 10) {
+        if (index == BACKPACK_CONTAINER - 1) {
+            slots = MIN_BACKPACK_SLOTS;
+        } else if (index == BANK_CONTAINER - 1) {
+            slots = BANK_NUM_GEMERIC_SLOTS;
+        } else if (index == KEYRING_CONTAINER - 1 || index == CONTAINER_CURRENCY_TOKEN - 1) {
+            slots = KEYRING_LAST - KEYRING_FIRST + 1;
+        } else if (static_cast<uint32_t>(index) < TOTAL_BAG_SLOTS) {
             CGContainer_C* container = static_cast<CGContainer_C*>(ClntObjMgrObjectPtr(GetBagAtIndex(index), TYPE_CONTAINER, __FILE__, __LINE__));
 
             if (container) {
@@ -157,7 +157,7 @@ static int32_t Script_GetBagName(lua_State* L) {
             return 1;
         }
 
-        if (static_cast<uint32_t>(static_cast<int32_t>(index) - 1) <= 10) {
+        if (static_cast<uint32_t>(static_cast<int32_t>(index) - 1) < TOTAL_BAG_SLOTS) {
             CGContainer_C* container = static_cast<CGContainer_C*>(ClntObjMgrObjectPtr(GetBagAtIndex(static_cast<int32_t>(index) - 1), TYPE_CONTAINER, __FILE__, __LINE__));
 
             if (container) {
@@ -203,7 +203,7 @@ static int32_t Script_GetContainerItemInfo(lua_State* L) {
     lua_pushstring(L, texture);
     lua_pushnumber(L, item->m_item->m_itemFieldStackCount);
 
-    if (item->m_itemFlags & 0x1) {
+    if (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -217,7 +217,7 @@ static int32_t Script_GetContainerItemInfo(lua_State* L) {
         lua_pushnumber(L, -1.0);
     }
 
-    if (item->GetPageTextID(nullptr) || (item->m_item->m_itemFieldFlags & 0x200)) {
+    if (item->GetPageTextID(nullptr) || (item->m_item->m_itemFieldFlags & ITEM_DYNAMIC_FLAGS::ITEM_DFLAG_HAS_ITEM_TEXT)) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -294,7 +294,7 @@ static int32_t Script_UseContainerItem(lua_State* L) {
     CGGameUI::ClearCursor(1, 1);
     CGItem_C* item = bag->GetItemPointer(slot);
 
-    if (!item || (item->m_itemFlags & 1)) {
+    if (!item || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
         return 0;
     }
 
@@ -375,7 +375,7 @@ static int32_t Script_UseContainerItem(lua_State* L) {
     }
 
     if (CGTradeInfo::m_tradingPlayer) {
-        int32_t enchant = item->GetEnchantmentSpell(53) || item->GetEnchantmentSpell(54) || item->GetEnchantmentSpell(156) || item->GetEnchantmentSpell(33);
+        int32_t enchant = item->GetEnchantmentSpell(SPELL_EFFECT_ENCHANT_ITEM) || item->GetEnchantmentSpell(SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY) || item->GetEnchantmentSpell(SPELL_EFFECT_ENCHANT_ITEM_PRISMATIC) || item->GetEnchantmentSpell(SPELL_EFFECT_OPEN_LOCK);
 
         if (CGTradeInfo::m_enchantingItem && enchant) {
             CGTradeInfo::SetEnchantingItem(item);
@@ -403,7 +403,7 @@ static int32_t Script_UseContainerItem(lua_State* L) {
         return 0;
     }
 
-    if (stats && stats->m_class == 16) {
+    if (stats && stats->m_class == ITEM_CLASS::ITEM_CLASS_GLYPH) {
         FrameScript_SignalEvent(SCRIPT_EVENT_USE_GLYPH, nullptr);
     }
 
@@ -451,7 +451,7 @@ static int32_t Script_PickupContainerItem(lua_State* L) {
         if (CGGameUI::m_stackSplit) {
             player->SplitItem(cursorItem, cursorContainer, cursorSlot, bag->m_guid, slot, CGGameUI::m_stackSplit);
             CGGameUI::ClearCursor(0, 1);
-        } else if ((!itemGuid || cursorContainer) && (!item || !(item->m_itemFlags & 1))) {
+        } else if ((!itemGuid || cursorContainer) && (!item || !(item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED))) {
             CGGameUI::LockItem(itemGuid);
             player->SwapItems(cursorItem, cursorContainer, cursorSlot, bag->m_guid, slot, 0);
         }
@@ -567,7 +567,7 @@ static int32_t Script_PickupContainerItem(lua_State* L) {
         return 0;
     }
 
-    if (!(item->m_itemFlags & 1)) {
+    if (!(item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
         CGGameUI::SetCursorItem(itemGuid, bag->m_guid, slot, 1, 0, 1);
         CGGameUI::LockItem(itemGuid);
     }
@@ -597,7 +597,7 @@ static int32_t Script_ShowContainerSellCursor(lua_State* L) {
 
     CGItem_C* item = bag->GetItemPointer(slot);
 
-    if (!item || (item->m_itemFlags & 1)) {
+    if (!item || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
         return 0;
     }
 
@@ -621,7 +621,7 @@ static int32_t Script_SetBagPortraitTexture(lua_State* L) {
         return 0;
     }
 
-    if (slot >= 11) {
+    if (slot >= TOTAL_BAG_SLOTS) {
         luaL_error(L, "Invalid slot in SetBagPortraitTexture");
         return 0;
     }
@@ -662,7 +662,7 @@ static int32_t Script_GetContainerItemQuestInfo(lua_State* L) {
         return 3;
     }
 
-    if (stats->m_bonding == 4) {
+    if (stats->m_bonding == ITEM_BINDING::ITEM_BINDING_QUEST) {
         lua_pushboolean(L, 1);
     } else {
         lua_pushnil(L);
@@ -699,7 +699,7 @@ static int32_t Script_GetContainerItemPurchaseInfo(lua_State* L) {
         CGBag_C* bag = &ClntObjMgrGetActivePlayerObj()->m_bag;
         uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 2) - 1);
 
-        if (!bag || slot > 18) {
+        if (!bag || slot > EQUIPPED_LAST) {
             return 0;
         }
 
@@ -726,7 +726,7 @@ static int32_t Script_GetContainerItemPurchaseInfo(lua_State* L) {
         return 0;
     }
 
-    int32_t timeLeft = data->m_refundTimeLeft - player->GetPlayedTime() + 7200;
+    int32_t timeLeft = data->m_purchasePlayedTime - player->GetPlayedTime() + CGItem_C::ItemPurchaseData::REFUND_PERIOD_SECONDS;
 
     if (timeLeft <= 0) {
         return 0;
@@ -734,7 +734,7 @@ static int32_t Script_GetContainerItemPurchaseInfo(lua_State* L) {
 
     int32_t itemCount = 0;
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < CGItem_C::ItemPurchaseData::NUM_REFUND_ITEMS; i++) {
         if (static_cast<int32_t>(data->m_itemCount[i]) > 0) {
             itemCount++;
         }
@@ -794,7 +794,7 @@ static int32_t Script_SplitContainerItem(lua_State* L) {
     CGItem_C* item = bag->GetItemPointer(slot);
     WOWGUID itemGuid = item ? item->m_obj->m_guid : WOWGUID();
 
-    if (!item || (item->m_itemFlags & 1)) {
+    if (!item || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
         return 0;
     }
 
@@ -839,7 +839,7 @@ static int32_t Script_SocketContainerItem(lua_State* L) {
 
     CGItem_C* item = bag->GetItemPointer(slot);
 
-    if (!item || (item->m_itemFlags & 1) || !item->GetNumSockets()) {
+    if (!item || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED) || !item->GetNumSockets()) {
         return 0;
     }
 
@@ -887,7 +887,7 @@ static int32_t Script_GetContainerFreeSlots(lua_State* L) {
     double index = lua_tonumber(L, 1);
 
     if (index == 0.0) {
-        for (int32_t i = 23; i <= 38; i++) {
+        for (int32_t i = BACKPACK_FIRST; i <= BACKPACK_LAST; i++) {
             if (static_cast<uint32_t>(i) >= static_cast<uint32_t>(player->m_bag.m_numSlots) || !player->m_bag.m_slots[i]) {
                 lua_checkstack(L, 2);
                 lua_pushnumber(L, count);
@@ -900,16 +900,16 @@ static int32_t Script_GetContainerFreeSlots(lua_State* L) {
         return 1;
     }
 
-    if (index == -1.0) {
+    if (index == BANK_CONTAINER) {
         if (!CGBankInfo::m_banker) {
             return 0;
         }
 
-        for (int32_t i = 39; i <= 66; i++) {
+        for (int32_t i = BANKGENERIC_FIRST; i <= BANKGENERIC_LAST; i++) {
             if (static_cast<uint32_t>(i) >= static_cast<uint32_t>(player->m_bag.m_numSlots) || !player->m_bag.m_slots[i]) {
                 lua_checkstack(L, 2);
                 lua_pushnumber(L, count);
-                lua_pushnumber(L, i - 38);
+                lua_pushnumber(L, i - BANKGENERIC_FIRST + 1);
                 lua_settable(L, -3);
                 count++;
             }
@@ -918,7 +918,7 @@ static int32_t Script_GetContainerFreeSlots(lua_State* L) {
         return 1;
     }
 
-    if (static_cast<uint32_t>(index - 1.0) > 10) {
+    if (static_cast<uint32_t>(index - 1.0) >= TOTAL_BAG_SLOTS) {
         return 0;
     }
 
@@ -995,8 +995,8 @@ static int32_t Script_GetContainerItemDurability(lua_State* L) {
         return 0;
     }
 
-    uint32_t maxDurability = (item->m_item->m_itemFieldFlags & ITEM_DFLAG_WRAPPED) ? 0 : item->m_item->m_itemFieldMaxdurability;
-    uint32_t durability = (item->m_item->m_itemFieldFlags & ITEM_DFLAG_WRAPPED) ? 0 : item->m_item->m_itemFieldDurability;
+    uint32_t maxDurability = (item->m_item->m_itemFieldFlags & ITEM_DYNAMIC_FLAGS::ITEM_DFLAG_WRAPPED) ? 0 : item->m_item->m_itemFieldMaxdurability;
+    uint32_t durability = (item->m_item->m_itemFieldFlags & ITEM_DYNAMIC_FLAGS::ITEM_DFLAG_WRAPPED) ? 0 : item->m_item->m_itemFieldDurability;
 
     if (!maxDurability) {
         return 0;
@@ -1027,7 +1027,7 @@ static int32_t Script_GetContainerItemPurchaseItem(lua_State* L) {
         CGBag_C* bag = &ClntObjMgrGetActivePlayerObj()->m_bag;
         uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 2) - 1);
 
-        if (!bag || slot > 18) {
+        if (!bag || slot > EQUIPPED_LAST) {
             return 0;
         }
 
@@ -1050,7 +1050,7 @@ static int32_t Script_GetContainerItemPurchaseItem(lua_State* L) {
 
     CGItem_C::ItemPurchaseData* data = item->m_itemPurchaseData;
 
-    if (!data || item->HasEnchantments() || static_cast<int32_t>(data->m_refundTimeLeft + 7200 - player->GetPlayedTime()) <= 0) {
+    if (!data || item->HasEnchantments() || static_cast<int32_t>(data->m_purchasePlayedTime + CGItem_C::ItemPurchaseData::REFUND_PERIOD_SECONDS - player->GetPlayedTime()) <= 0) {
         return 0;
     }
 
@@ -1058,7 +1058,7 @@ static int32_t Script_GetContainerItemPurchaseItem(lua_State* L) {
     int32_t found = 0;
     uint32_t i;
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < CGItem_C::ItemPurchaseData::NUM_REFUND_ITEMS; i++) {
         if (static_cast<int32_t>(data->m_itemId[i]) <= 0) {
             continue;
         }
@@ -1070,7 +1070,7 @@ static int32_t Script_GetContainerItemPurchaseItem(lua_State* L) {
         found++;
     }
 
-    if (i >= 5) {
+    if (i >= CGItem_C::ItemPurchaseData::NUM_REFUND_ITEMS) {
         return 0;
     }
 
@@ -1109,7 +1109,7 @@ static int32_t Script_ContainerRefundItemPurchase(lua_State* L) {
         CGBag_C* bag = &ClntObjMgrGetActivePlayerObj()->m_bag;
         uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 2) - 1);
 
-        if (!bag || slot > 18) {
+        if (!bag || slot > EQUIPPED_LAST) {
             CGGameUI::DisplayError(ERR_INTERNAL_BAG_ERROR);
             return 0;
         }
@@ -1158,7 +1158,7 @@ static int32_t Script_GetContainerItemGems(lua_State* L) {
 
         if (item) {
             for (int32_t i = 0; i < 3; i++) {
-                int32_t enchantId = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[2 + i].m_id;
+                int32_t enchantId = (item->GetItemStaticFlags(0) & ITEM_STATIC_FLAGS::ITEM_FLAG_PETITION) ? 0 : item->m_item->m_itemFieldEnchantment[CGItemData::ENCHANTMENT_SLOT::SOCKET_1 + i].m_id;
                 SpellItemEnchantmentRec* enchant = g_spellItemEnchantmentDB.GetRecord(enchantId);
 
                 if (enchant && enchant->m_srcItemID) {

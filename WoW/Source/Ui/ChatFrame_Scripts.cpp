@@ -47,7 +47,7 @@ static int32_t Script_SendChatMessage(lua_State* L) {
     if (wxl::seam::Chat::Script_SendChatMessage::Gate(&gated, &wxlState)) {
         return gated;
     }
-    if (!CGGameUI::CanPerformAction(10)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CHAT)) {
         return 0;
     }
 
@@ -151,7 +151,7 @@ static int32_t Script_SendChatMessage(lua_State* L) {
 
         ChatChannel* channel = &CGChat::s_channels.m_data[number - 1];
 
-        if (channel->m_channelNumber != number || channel->m_unk9C) {
+        if (channel->m_channelNumber != number || channel->m_left) {
             return 0;
         }
 
@@ -193,7 +193,7 @@ static int32_t Script_SendChatMessage(lua_State* L) {
         return 0;
     }
 
-    CGTutorial::FlagTutorial(22);
+    CGTutorial::FlagTutorial(TUTORIAL::TUTORIAL_CHATTING);
 
     char parsed[256];
     ChatParserParseText(text, parsed, sizeof(parsed));
@@ -230,7 +230,7 @@ static int32_t Script_SendChatMessage(lua_State* L) {
         escape = SStrChr(next, '|');
     }
 
-    if ((type == CHAT_MSG_WHISPER || type == CHAT_MSG_CHANNEL || type == CHAT_MSG_BATTLENET) && language != 0xFFFFFFFF) {
+    if ((type == CHAT_MSG_WHISPER || type == CHAT_MSG_CHANNEL || type == CHAT_MSG_BATTLENET) && language != LANG_ADDON) {
         CGChat::ProcessThrottledChat();
 
         if (type == CHAT_MSG_WHISPER || type == CHAT_MSG_BATTLENET) {
@@ -378,7 +378,7 @@ static int32_t Script_SetSelectedDisplayChannel(lua_State* L) {
     int32_t type;
     const char* channel = CGChat::GetChannelStringForDisplay(static_cast<int32_t>(lua_tonumber(L, 1)) - 1, &type);
 
-    if (!channel || type == 4) {
+    if (!channel || type == DisplayChannel::TYPE::HEADER) {
         return 0;
     }
 
@@ -388,11 +388,11 @@ static int32_t Script_SetSelectedDisplayChannel(lua_State* L) {
 
     SetCurrentActiveDisplayChannel(channel, type);
 
-    if (!type) {
+    if (type == DisplayChannel::TYPE::CHANNEL) {
         ChannelDisplayCommand(L, CMSG_CHAT_CHANNEL_DISPLAY_LIST, "GetChannelRosterInfo");
-    } else if (type == 2) {
+    } else if (type == DisplayChannel::TYPE::PARTY) {
         BuildPartyDisplayList();
-    } else if (type == 3 || type == 1) {
+    } else if (type == DisplayChannel::TYPE::RAID || type == DisplayChannel::TYPE::BATTLEGROUND) {
         BuildRaidDisplayList(type);
     }
 
@@ -447,7 +447,7 @@ static int32_t Script_SetChatWindowLocked(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         s_chatWindows[index].m_unkD8 = StringToBOOL(L, 2, 0);
     }
 
@@ -464,7 +464,7 @@ static int32_t Script_SetChatWindowUninteractable(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         s_chatWindows[index].m_unkE4 = StringToBOOL(L, 2, 0);
     }
 
@@ -481,7 +481,7 @@ static int32_t Script_SetChatWindowShown(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         s_chatWindows[index].m_shown = StringToBOOL(L, 2, 1);
     }
 
@@ -498,7 +498,7 @@ static int32_t Script_GetChatWindowSavedDimensions(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -517,7 +517,7 @@ static int32_t Script_SetChatWindowName(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         const char* name = "";
 
         if (lua_isstring(L, 2)) {
@@ -540,7 +540,7 @@ static int32_t Script_SetChatWindowSize(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         int32_t size = static_cast<int32_t>(lua_tonumber(L, 2));
 
         if (size > 0) {
@@ -571,7 +571,7 @@ static int32_t Script_SetChatWindowAlpha(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         s_chatWindows[index].m_color.a = static_cast<uint8_t>(lua_tonumber(L, 2) * 255.0);
     }
 
@@ -588,7 +588,7 @@ static int32_t Script_SetChatWindowDocked(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index < 10) {
+    if (index < NUM_CHAT_WINDOWS) {
         uint32_t docked = 0;
 
         if (lua_isnumber(L, 2)) {
@@ -611,7 +611,7 @@ static int32_t Script_SetChatWindowSavedDimensions(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -633,13 +633,13 @@ static int32_t Script_GetChatWindowSavedPosition(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10 || !s_chatWindows[index].m_unkF4) {
+    if (index >= NUM_CHAT_WINDOWS || !s_chatWindows[index].m_hasSavedLayout) {
         return 0;
     }
 
-    lua_pushstring(L, FramePointToString(static_cast<FRAMEPOINT>(s_chatWindows[index].m_unkE8)));
-    lua_pushnumber(L, s_chatWindows[index].m_unkEC);
-    lua_pushnumber(L, s_chatWindows[index].m_unkF0);
+    lua_pushstring(L, FramePointToString(s_chatWindows[index].m_anchorPoint));
+    lua_pushnumber(L, s_chatWindows[index].m_xOffsetRatio);
+    lua_pushnumber(L, s_chatWindows[index].m_yOffsetRatio);
     return 3;
 }
 
@@ -709,7 +709,7 @@ static int32_t Script_SetChatWindowSavedPosition(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -721,12 +721,12 @@ static int32_t Script_SetChatWindowSavedPosition(lua_State* L) {
     }
 
     ChatWindowInfo* window = &s_chatWindows[index];
-    window->m_unkE8 = point;
+    window->m_anchorPoint = point;
     float x = static_cast<float>(lua_tonumber(L, 3));
     float y = static_cast<float>(lua_tonumber(L, 4));
-    window->m_unkEC = x;
-    window->m_unkF0 = y;
-    window->m_unkF4 = 1;
+    window->m_xOffsetRatio = x;
+    window->m_yOffsetRatio = y;
+    window->m_hasSavedLayout = 1;
     return 0;
 }
 
@@ -739,7 +739,7 @@ static int32_t Script_ListChannels(lua_State* L) {
     for (uint32_t i = 0; i < CGChat::s_channels.Count(); i++) {
         ChatChannel* channel = &CGChat::s_channels.m_data[i];
 
-        if (channel->m_channelNumber && !channel->m_unk9C) {
+        if (channel->m_channelNumber && !channel->m_left) {
             char entry[138];
             SStrPrintf(entry, sizeof(entry), "[%d. %s] ", channel->m_channelNumber, channel->m_name);
 
@@ -766,7 +766,7 @@ static int32_t Script_SetChatWindowColor(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -787,7 +787,7 @@ static int32_t Script_GetChatWindowInfo(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -915,7 +915,7 @@ static int32_t Script_SendAddonMessage(lua_State* L) {
     CDataStore msg;
     msg.Put(static_cast<uint32_t>(CMSG_MESSAGECHAT));
     msg.Put(static_cast<uint32_t>(type));
-    msg.Put(static_cast<uint32_t>(0xFFFFFFFF));
+    msg.Put(LANG_ADDON);
 
     if (type == CHAT_MSG_WHISPER) {
         msg.PutString(target);
@@ -1039,7 +1039,7 @@ static int32_t Script_GetChannelList(lua_State* L) {
     for (uint32_t i = 0; i < CGChat::s_channels.Count(); i++) {
         ChatChannel* channel = &CGChat::s_channels.m_data[i];
 
-        if (channel->m_channelNumber && !channel->m_unk9C) {
+        if (channel->m_channelNumber && !channel->m_left) {
             lua_pushnumber(L, channel->m_channelNumber);
             ChatChannelsRec* rec = channel->m_zoneChannelID ? g_chatChannelsDB.GetRecord(channel->m_zoneChannelID) : nullptr;
 
@@ -1069,7 +1069,7 @@ static int32_t Script_GetChannelName(lua_State* L) {
         } else {
             channel = &CGChat::s_channels.m_data[number - 1];
 
-            if (channel->m_channelNumber != number || channel->m_unk9C) {
+            if (channel->m_channelNumber != number || channel->m_left) {
                 channel = nullptr;
             }
         }
@@ -1084,7 +1084,7 @@ static int32_t Script_GetChannelName(lua_State* L) {
 
     lua_pushnumber(L, channel ? channel->m_channelNumber : 0);
     lua_pushstring(L, channel ? channel->m_name : nullptr);
-    lua_pushnumber(L, channel ? channel->m_unk98 : 0);
+    lua_pushnumber(L, channel ? channel->m_instanceID : 0);
     return 3;
 }
 
@@ -1125,13 +1125,13 @@ static int32_t Script_GetChatWindowMessages(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
     int32_t count = 0;
 
-    for (uint32_t i = 0; i < 46; i++) {
+    for (uint32_t i = 0; i < NUM_CHAT_MESSAGE_GROUPS; i++) {
         if (s_chatWindows[index].m_messageGroups[i]) {
             lua_checkstack(L, 1);
             lua_pushstring(L, s_chatMessageGroups[i].m_name);
@@ -1152,13 +1152,13 @@ static int32_t Script_AddChatWindowMessages(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
     const char* group = lua_tolstring(L, 2, nullptr);
 
-    for (uint32_t i = 0; i < 46; i++) {
+    for (uint32_t i = 0; i < NUM_CHAT_MESSAGE_GROUPS; i++) {
         if (!SStrCmpI(group, s_chatMessageGroups[i].m_name, STORM_MAX_STR)) {
             s_chatWindows[index].m_messageGroups[i] = 1;
             return 0;
@@ -1178,13 +1178,13 @@ static int32_t Script_RemoveChatWindowMessages(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
     const char* group = lua_tolstring(L, 2, nullptr);
 
-    for (uint32_t i = 0; i < 46; i++) {
+    for (uint32_t i = 0; i < NUM_CHAT_MESSAGE_GROUPS; i++) {
         if (!SStrCmpI(group, s_chatMessageGroups[i].m_name, STORM_MAX_STR)) {
             s_chatWindows[index].m_messageGroups[i] = 0;
             return 0;
@@ -1340,7 +1340,7 @@ static int32_t Script_GetChatWindowChannels(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -1394,7 +1394,7 @@ static int32_t Script_GetChannelRosterInfo(lua_State* L) {
     int32_t type;
     const char* name = CGChat::GetChannelStringForDisplay(static_cast<int32_t>(lua_tonumber(L, 1)) - 1, &type);
 
-    if (!name || type == 4) {
+    if (!name || type == DisplayChannel::TYPE::HEADER) {
         return 0;
     }
 
@@ -1402,16 +1402,16 @@ static int32_t Script_GetChannelRosterInfo(lua_State* L) {
         SetCurrentActiveDisplayChannel(name, type);
 
         switch (type) {
-            case 0:
+            case DisplayChannel::TYPE::CHANNEL:
                 ChannelDisplayCommand(L, CMSG_CHAT_CHANNEL_DISPLAY_LIST, "GetChannelRosterInfo");
                 return 0;
 
-            case 2:
+            case DisplayChannel::TYPE::PARTY:
                 BuildPartyDisplayList();
                 return 0;
 
-            case 1:
-            case 3:
+            case DisplayChannel::TYPE::BATTLEGROUND:
+            case DisplayChannel::TYPE::RAID:
                 BuildRaidDisplayList(type);
                 break;
         }
@@ -1748,7 +1748,7 @@ static int32_t Script_RemoveChatWindowChannel(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -1799,7 +1799,7 @@ static int32_t Script_EnumerateServerChannels(lua_State* L) {
     for (int32_t i = 0; i < count; i++) {
         ChatChannelsRec* rec = g_chatChannelsDB.GetRecordByIndex(i);
 
-        if (!(rec->m_flags & 0x10) || (area->m_flags & 0x8)) {
+        if (!(rec->m_flags & CHAT_CHANNEL_FLAG_ONLY_IN_CITIES) || (area->m_flags & AREA_FLAG_ALLOW_TRADE_CHANNEL)) {
             lua_pushstring(L, *rec->m_shortcut ? rec->m_shortcut : rec->m_name);
             pushed++;
         }
@@ -1843,7 +1843,7 @@ static int32_t Script_GetSavedInstanceInfo(lua_State* L) {
     lua_pushboolean(L, info->m_locked);
     lua_pushboolean(L, info->m_extended);
     lua_pushnumber(L, static_cast<uint32_t>(info->m_instanceID >> 32));
-    lua_pushboolean(L, map->m_instanceType == 2);
+    lua_pushboolean(L, map->m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_RAID_DUNGEON);
     lua_pushnumber(L, GetMaxPlayersForMap(map, info->m_difficulty));
     MapDifficultyRec* entry = GetMapDifficultyEntryByMapIdAndDifficulty(mapId, difficulty, nullptr);
 
@@ -1968,7 +1968,7 @@ static int32_t Script_DoEmote(lua_State* L) {
     const char* token = lua_tolstring(L, 2, nullptr);
 
     if (token && *token && *token != '%') {
-        target = CGGameUI::ClosestObjectMatch(token, TYPE_PLAYER, 0, 0, 3.4028235e38f, 0);
+        target = CGGameUI::ClosestObjectMatch(token, TYPE_PLAYER, UNIT_TARGET_ANY, 0, 3.4028235e38f, 0);
     }
 
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
@@ -2124,7 +2124,7 @@ static int32_t Script_AddChatWindowChannel(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index >= 10) {
+    if (index >= NUM_CHAT_WINDOWS) {
         return 0;
     }
 
@@ -2165,9 +2165,9 @@ static int32_t Script_ResetChatWindows(lua_State* L) {
         s_chatColors[i].m_unk48 = s_chatTypeInfo[i].m_unk48;
     }
 
-    s_channelColors.SetCount(10);
+    s_channelColors.SetCount(MAX_WOW_CHAT_CHANNELS);
 
-    for (uint32_t i = 0; i < 10; i++) {
+    for (uint32_t i = 0; i < MAX_WOW_CHAT_CHANNELS; i++) {
         SStrPrintf(s_channelColors.m_data[i].m_name, sizeof(s_channelColors.m_data[i].m_name), "CHANNEL%d", i + 1);
         s_channelColors.m_data[i].m_color[0] = s_chatColors[CHAT_MSG_CHANNEL].m_color[0];
         s_channelColors.m_data[i].m_color[1] = s_chatColors[CHAT_MSG_CHANNEL].m_color[1];
@@ -2175,7 +2175,7 @@ static int32_t Script_ResetChatWindows(lua_State* L) {
         s_channelColors.m_data[i].m_unk48 = s_chatColors[CHAT_MSG_CHANNEL].m_unk48;
     }
 
-    for (uint32_t i = 0; i < 10; i++) {
+    for (uint32_t i = 0; i < NUM_CHAT_WINDOWS; i++) {
         memset(s_chatWindows[i].m_messageGroups, 0, sizeof(s_chatWindows[i].m_messageGroups));
         s_chatWindows[i].Reset();
         s_chatWindows[i].Init();
@@ -2183,7 +2183,7 @@ static int32_t Script_ResetChatWindows(lua_State* L) {
         if (i == 0) {
             s_chatWindows[0].m_shown = 1;
 
-            for (uint32_t j = 0; j < 40; j++) {
+            for (uint32_t j = 0; j < CHAT_MESSAGE_GROUP_FIRST_COMBAT_LOG; j++) {
                 s_chatWindows[0].m_messageGroups[j] = s_chatMessageGroups[j].m_default != 0;
             }
 
@@ -2191,12 +2191,12 @@ static int32_t Script_ResetChatWindows(lua_State* L) {
         } else if (i == 1) {
             s_chatWindows[1].m_shown = 1;
             s_chatWindows[1].m_docked = 2;
-            s_chatWindows[1].m_messageGroups[40] = 1;
-            s_chatWindows[1].m_messageGroups[41] = 1;
-            s_chatWindows[1].m_messageGroups[42] = 1;
-            s_chatWindows[1].m_messageGroups[43] = 1;
-            s_chatWindows[1].m_messageGroups[44] = 1;
-            s_chatWindows[1].m_messageGroups[45] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_OPENING] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_TRADESKILLS] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_PET_INFO] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_COMBAT_XP_GAIN] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_COMBAT_HONOR_GAIN] = 1;
+            s_chatWindows[1].m_messageGroups[CHAT_MESSAGE_GROUP_COMBAT_MISC_INFO] = 1;
         }
     }
 
@@ -2205,7 +2205,7 @@ static int32_t Script_ResetChatWindows(lua_State* L) {
     for (int32_t i = 0; i < count; i++) {
         ChatChannelsRec* rec = g_chatChannelsDB.GetRecordByIndex(i);
 
-        if (!(rec->m_flags & 0x1)) {
+        if (!(rec->m_flags & CHAT_CHANNEL_FLAG_AUTO_JOIN)) {
             continue;
         }
 
@@ -2244,7 +2244,7 @@ static int32_t Script_GetNumChannelMembers(lua_State* L) {
     int32_t type;
     const char* channel = CGChat::GetChannelStringForDisplay(static_cast<int32_t>(lua_tonumber(L, 1)) - 1, &type);
 
-    if (!channel || type == 4) {
+    if (!channel || type == DisplayChannel::TYPE::HEADER) {
         lua_pushnil(L);
         return 1;
     }
@@ -2255,17 +2255,17 @@ static int32_t Script_GetNumChannelMembers(lua_State* L) {
         SetCurrentActiveDisplayChannel(channel, type);
 
         switch (type) {
-            case 0:
+            case DisplayChannel::TYPE::CHANNEL:
                 ChannelDisplayCommand(L, CMSG_CHAT_CHANNEL_DISPLAY_LIST, "GetNumChannelMembers");
                 lua_pushnil(L);
                 return 1;
 
-            case 2:
+            case DisplayChannel::TYPE::PARTY:
                 count = BuildPartyDisplayList();
                 break;
 
-            case 1:
-            case 3:
+            case DisplayChannel::TYPE::BATTLEGROUND:
+            case DisplayChannel::TYPE::RAID:
                 count = BuildRaidDisplayList(type);
                 break;
 

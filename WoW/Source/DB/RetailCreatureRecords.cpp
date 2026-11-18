@@ -100,7 +100,7 @@ static void FillModel(ServedModel& served, int32_t id, const Retail::RetailCreat
     served.name = npcBody ? Retail::NpcBodyModelName(model.fileDataId) : Retail::CreatureModelName(model.fileDataId);
     rec.m_id = id;
     rec.m_modelName = served.name.c_str();
-    rec.m_flags = npcBody ? static_cast<int32_t>(CHARACTER_MODEL_FLAG) : 0;
+    rec.m_flags = static_cast<CreatureModelDataRec::MODEL_FLAGS>(npcBody ? static_cast<int32_t>(CHARACTER_MODEL_FLAG) : 0);
     rec.m_sizeClass = model.sizeClass;
     rec.m_modelScale = model.modelScale;
     rec.m_collisionWidth = model.collisionWidth;

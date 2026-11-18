@@ -135,6 +135,7 @@
 #include "WoW/Source/Ui/TabardModelFrame.h"
 #include "WoW/Source/Ui/TalentInfo.h"
 #include "WoW/Source/Ui/TaxiMapFrame.h"
+#include "WoW/Source/DB/Rec/TotemCategoryRec.h"
 #include "WoW/Source/Ui/TotemInfo.h"
 #include "WoW/Source/Ui/TradeFrame.h"
 #include "WoW/Source/Ui/TradeSkillFrame.h"
@@ -176,7 +177,7 @@ static CWOWClientStatus* s_loadAddOnStatus;
 static int32_t s_loadAddOnDepth;
 
 // STATIC: 0x00AC8074
-static const char* s_instanceTypeTokens[5] = { "none", "party", "raid", "pvp", "arena" };
+static const char* s_instanceTypeTokens[] = { "none", "party", "raid", "pvp", "arena" };
 
 // VERIFY: 2dd9570a auto
 // OFFSET: 0x005109D0
@@ -195,7 +196,7 @@ static int32_t Script_CancelTrade(lua_State* L) {
 // VERIFY: 64da4b3d auto
 // OFFSET: 0x00510A00
 static int32_t Script_ForceQuit(lua_State* L) {
-    ClientPostClose(0);
+    ClientPostClose(STARTUP_STRING_NONE);
     return 0;
 }
 
@@ -761,7 +762,7 @@ static int32_t Script_GetSummonConfirmAreaName(lua_State* L) {
 static int32_t Script_IsSubZonePVPPOI(lua_State* L) {
     const AreaTableRec* area = g_areaTableDB.GetRecord(CGGameUI::m_subzoneID);
 
-    if (area && (area->m_flags & 0x8000)) {
+    if (area && (area->m_flags & AREA_FLAG_PVP_POI)) {
         lua_pushnumber(L, 1.0);
         return 1;
     }
@@ -843,7 +844,7 @@ static int32_t Script_GetPVPTimer(lua_State* L) {
 int32_t Script_CanHearthAndResurrectFromArea(lua_State* L) {
     const AreaTableRec* area = g_areaTableDB.GetRecord(CGGameUI::m_areaID);
 
-    if (area && (area->m_flags & 0x8000000)) {
+    if (area && (area->m_flags & AREA_FLAG_HEARTH_AND_RESURRECT)) {
         lua_pushnumber(L, 1.0);
         return 1;
     }
@@ -1223,7 +1224,7 @@ static int32_t Script_CanMapChangeDifficulty(lua_State* L) {
 
     const MapRec* map = g_mapDB.GetRecord(mapId);
 
-    if (map && (map->m_flags & 0x100)) {
+    if (map && (map->m_flags & MAP_FLAG_DYNAMIC_DIFFICULTY)) {
         lua_pushnumber(L, 1.0);
         return 1;
     }
@@ -1242,8 +1243,8 @@ static int32_t Script_TargetTotem(lua_State* L) {
 
     uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (slot > 3) {
-        luaL_error(L, "Totem slot must be in range of 1 to %d", 4);
+    if (slot >= MAX_TOTEMS) {
+        luaL_error(L, "Totem slot must be in range of 1 to %d", MAX_TOTEMS);
         return 0;
     }
 
@@ -1282,7 +1283,7 @@ static int32_t Script_GetDamageBonusStat(lua_State* L) {
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
     const ChrClassesRec* rec;
 
-    if (player && (rec = g_chrClassesDB.GetRecord(player->m_unit->m_unitFieldBytes0[1]))) {
+    if (player && (rec = g_chrClassesDB.GetRecord(player->m_unit->m_classID))) {
         lua_pushnumber(L, rec->m_damageBonusStat + 1);
         return 1;
     }
@@ -1486,7 +1487,7 @@ static int32_t Script_GetCVarInfo(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         lua_pushnil(L);
         lua_pushnil(L);
         lua_pushnil(L);
@@ -1497,13 +1498,13 @@ static int32_t Script_GetCVarInfo(lua_State* L) {
     lua_pushstring(L, var->m_stringValue.m_str);
     lua_pushstring(L, var->m_defaultValue.m_str);
 
-    if (var->m_flags & 0x10) {
+    if (var->m_flags & CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_ACCOUNT) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
     }
 
-    if (var->m_flags & 0x20) {
+    if (var->m_flags & CVAR_ARCHIVE_SCOPE::CVAR_SCOPE_CHARACTER) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -1542,7 +1543,7 @@ static int32_t Script_IsMouseButtonDown(lua_State* L) {
     } else if (lua_isstring(L, 1)) {
         down = EventIsButtonDown(StringToMouseButton(lua_tolstring(L, 1, nullptr)));
     } else {
-        down = EventIsButtonDown(static_cast<MOUSEBUTTON>(0x1)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x2)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x4)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x8)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x10)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x20)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x40)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x80)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x100)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x200)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x400)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x800)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x1000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x2000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x4000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x8000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x10000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x20000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x40000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x80000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x100000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x200000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x400000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x800000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x1000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x2000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x4000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x8000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x10000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x20000000)) || EventIsButtonDown(static_cast<MOUSEBUTTON>(0x40000000));
+        down = EventIsButtonDown(MOUSE_BUTTON_LEFT) || EventIsButtonDown(MOUSE_BUTTON_MIDDLE) || EventIsButtonDown(MOUSE_BUTTON_RIGHT) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON1) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON2) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON3) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON4) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON5) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON6) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON7) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON8) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON9) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON10) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON11) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON12) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON13) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON14) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON15) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON16) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON17) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON18) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON19) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON20) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON21) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON22) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON23) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON24) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON25) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON26) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON27) || EventIsButtonDown(MOUSE_BUTTON_XBUTTON28);
     }
 
     if (down) {
@@ -1624,7 +1625,7 @@ static int32_t Script_GetCVar(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         lua_pushnil(L);
         return 1;
     }
@@ -1643,7 +1644,7 @@ static int32_t Script_GetCVarBool(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (var && !(var->m_flags & 0x40) && StringToBOOL(var->m_stringValue.m_str)) {
+    if (var && !(var->m_flags & CVAR_FLAGS::CVAR_HIDDEN) && StringToBOOL(var->m_stringValue.m_str)) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -1662,7 +1663,7 @@ static int32_t Script_GetCVarDefault(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", lua_tolstring(L, 1, nullptr));
         return 0;
     }
@@ -1748,18 +1749,18 @@ static int32_t Script_SetCVar(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
     CVar* var = CVar::LookupRegistered(name);
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", name);
         return 0;
     }
 
-    if ((var->m_flags & 0x4) || (var->m_flags & 0x100)) {
+    if ((var->m_flags & CVAR_FLAGS::CVAR_READ_ONLY) || (var->m_flags & CVAR_FLAGS::CVAR_CONSOLE_READ_ONLY)) {
         luaL_error(L, "\"%s\" is read-only", name);
         return 0;
     }
 
-    if ((var->m_flags & 0x8) && !CSimpleTop::GetInstance()->m_allowProtectedActions) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 2);
+    if ((var->m_flags & CVAR_FLAGS::CVAR_PROTECTED) && !CSimpleTop::GetInstance()->m_allowProtectedActions) {
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_BLOCKED_IN_COMBAT);
         return 0;
     }
 
@@ -1788,7 +1789,7 @@ static int32_t Script_GetCVarMin(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", lua_tolstring(L, 1, nullptr));
         return 0;
     }
@@ -1816,7 +1817,7 @@ static int32_t Script_GetCVarMax(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", lua_tolstring(L, 1, nullptr));
         return 0;
     }
@@ -1941,18 +1942,20 @@ static int32_t Script_IsInInstance(lua_State* L) {
 
     if (!map) {
         lua_pushnil(L);
-        lua_pushstring(L, s_instanceTypeTokens[0]);
+        lua_pushstring(L, s_instanceTypeTokens[MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED]);
         return 2;
     }
 
-    if (map->m_instanceType) {
+    if (map->m_instanceType != MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
     }
 
     uint32_t type = map->m_instanceType;
-    lua_pushstring(L, type < sizeof(s_instanceTypeTokens) / sizeof(s_instanceTypeTokens[0]) ? s_instanceTypeTokens[type] : s_instanceTypeTokens[0]);
+    lua_pushstring(L, type < sizeof(s_instanceTypeTokens) / sizeof(*s_instanceTypeTokens)
+        ? s_instanceTypeTokens[type]
+        : s_instanceTypeTokens[MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED]);
     return 2;
 }
 
@@ -1999,11 +2002,11 @@ static int32_t Script_GetZonePVPInfo(lua_State* L) {
 
     const char* type = nullptr;
 
-    if (flags & 0x800) {
+    if (flags & AREA_FLAG_NO_PVP) {
         type = "sanctuary";
-    } else if (flags & 0x80) {
+    } else if (flags & AREA_FLAG_FREE_FOR_ALL_PVP) {
         type = "arena";
-    } else if (flags & 0x1000000) {
+    } else if (flags & AREA_FLAG_COMBAT_ZONE) {
         type = "combat";
     }
 
@@ -2019,10 +2022,10 @@ static int32_t Script_GetZonePVPInfo(lua_State* L) {
         return 2;
     }
 
-    int32_t contested = (flags & 0x40000) != 0;
+    int32_t contested = (flags & AREA_FLAG_CONTESTED) != 0;
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
-    if (!area || !player || (!s_isPvPRealm && !(area->m_flags & 0x10))) {
+    if (!area || !player || (!s_isPvPRealm && !(area->m_flags & AREA_FLAG_ENEMIES_PVP_FLAGGED))) {
         return 0;
     }
 
@@ -2094,7 +2097,7 @@ static int32_t Script_SetUIVisibility(lua_State* L) {
 // OFFSET: 0x0051AC90
 static int32_t Script_CancelLogout(lua_State* L) {
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 1);
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_BLOCKED);
         return 0;
     }
 
@@ -2157,8 +2160,8 @@ static int32_t Script_DestroyTotem(lua_State* L) {
 
     int32_t slot = static_cast<int32_t>(lua_tonumber(L, 1));
 
-    if (static_cast<uint32_t>(slot - 1) > 3) {
-        luaL_error(L, "Totem slot must be in range of 1 to %d", 4);
+    if (slot < 1 || slot > MAX_TOTEMS) {
+        luaL_error(L, "Totem slot must be in range of 1 to %d", MAX_TOTEMS);
         return 0;
     }
 
@@ -2322,8 +2325,8 @@ static int32_t Script_GetTotemInfo(lua_State* L) {
 
     uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (slot > 3) {
-        luaL_error(L, "Totem slot must be in range of 1 to %d", 4);
+    if (slot >= MAX_TOTEMS) {
+        luaL_error(L, "Totem slot must be in range of 1 to %d", MAX_TOTEMS);
         return 0;
     }
 
@@ -2345,24 +2348,24 @@ static int32_t Script_GetTotemInfo(lua_State* L) {
         int32_t category = 0;
 
         switch (slot) {
-            case 0:
-                category = 4;
+            case TOTEM_SLOT_FIRE:
+                category = TOTEM_CATEGORY_FIRE_TOTEM;
                 break;
 
-            case 1:
-                category = 2;
+            case TOTEM_SLOT_EARTH:
+                category = TOTEM_CATEGORY_EARTH_TOTEM;
                 break;
 
-            case 2:
-                category = 5;
+            case TOTEM_SLOT_WATER:
+                category = TOTEM_CATEGORY_WATER_TOTEM;
                 break;
 
-            case 3:
-                category = 3;
+            case TOTEM_SLOT_AIR:
+                category = TOTEM_CATEGORY_AIR_TOTEM;
                 break;
         }
 
-        found = player->m_bag.FindTotemCategory(category, 8);
+        found = player->m_bag.FindTotemCategory(category, BAG_SEARCH_BANK);
     }
 
     lua_pushboolean(L, found);
@@ -2396,7 +2399,7 @@ static int32_t Script_GetInstanceInfo(lua_State* L) {
 
     if (!map) {
         lua_pushnil(L);
-        lua_pushstring(L, s_instanceTypeTokens[0]);
+        lua_pushstring(L, s_instanceTypeTokens[MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED]);
         lua_pushnumber(L, 0.0);
         lua_pushstring(L, "");
         lua_pushnumber(L, 0.0);
@@ -2407,7 +2410,9 @@ static int32_t Script_GetInstanceInfo(lua_State* L) {
 
     lua_pushstring(L, map->m_mapName);
     uint32_t type = map->m_instanceType;
-    lua_pushstring(L, type < 5 ? s_instanceTypeTokens[type] : s_instanceTypeTokens[0]);
+    lua_pushstring(L, type < sizeof(s_instanceTypeTokens) / sizeof(*s_instanceTypeTokens)
+        ? s_instanceTypeTokens[type]
+        : s_instanceTypeTokens[MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED]);
     uint32_t difficulty = CGGameUI::m_instanceDifficulty;
     lua_pushnumber(L, difficulty + 1);
     MapDifficultyRec* rec = GetMapDifficultyEntryByMapIdAndDifficulty(mapId, difficulty, nullptr);
@@ -2422,7 +2427,7 @@ static int32_t Script_GetInstanceInfo(lua_State* L) {
 
     lua_pushnumber(L, CGPartyInfo::m_dynamicDifficulty);
     map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID);
-    lua_pushboolean(L, map && (map->m_flags & 0x100));
+    lua_pushboolean(L, map && (map->m_flags & MAP_FLAG_DYNAMIC_DIFFICULTY));
     return 7;
 }
 
@@ -2430,7 +2435,7 @@ static int32_t Script_GetInstanceInfo(lua_State* L) {
 // OFFSET: 0x0051B8B0
 static int32_t Script_GetRestState(lua_State* L) {
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-    ExhaustionRec* rec = player ? g_exhaustionDB.GetRecord(player->m_player->m_playerBytes2[3]) : nullptr;
+    ExhaustionRec* rec = player ? g_exhaustionDB.GetRecord(player->m_player->restState) : nullptr;
 
     if (!rec) {
         lua_pushnil(L);
@@ -2449,9 +2454,9 @@ static int32_t Script_GetRestState(lua_State* L) {
 // OFFSET: 0x0051B960
 static int32_t Script_GetXPExhaustion(lua_State* L) {
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-    ExhaustionRec* rested = g_exhaustionDB.GetRecord(1);
+    ExhaustionRec* rested = g_exhaustionDB.GetRecord(EXHAUSTION_RESTED);
 
-    if (!player || player->m_player->m_playerBytes2[3] != 1) {
+    if (!player || player->m_player->restState != EXHAUSTION_RESTED) {
         lua_pushnil(L);
         return 1;
     }
@@ -2644,7 +2649,7 @@ static int32_t Script_GetItemInfo(lua_State* L) {
     char name[1024];
     CGItem_C::BuildItemName(name, sizeof(name), itemId, linkInfo.m_randomPropertiesId);
     lua_pushstring(L, name);
-    lua_pushstring(L, CGTooltip::CreateItemLink(itemId, stats->m_quality, linkInfo.m_enchants[0], reinterpret_cast<const int32_t*>(&linkInfo.m_enchants[2]), linkInfo.m_randomPropertiesId, linkInfo.m_propertySeed));
+    lua_pushstring(L, CGTooltip::CreateItemLink(itemId, stats->m_quality, linkInfo.m_enchants[CGItemData::ENCHANTMENT_SLOT::PERMANENT], reinterpret_cast<const int32_t*>(&linkInfo.m_enchants[CGItemData::ENCHANTMENT_SLOT::SOCKET_1]), linkInfo.m_randomPropertiesId, linkInfo.m_propertySeed));
     lua_pushnumber(L, static_cast<int32_t>(stats->m_quality));
     lua_pushnumber(L, static_cast<int32_t>(stats->m_itemLevel));
     lua_pushnumber(L, static_cast<int32_t>(stats->m_requiredLevel));
@@ -2668,7 +2673,11 @@ static int32_t Script_GetItemInfo(lua_State* L) {
     }
 
     lua_pushnumber(L, stats->m_stackable);
+#if defined(WOWDECOMP_ARCH_64)
+    lua_pushstring(L, s_inventoryTypeTokens[stats->m_inventoryType < INVTYPE_COUNT ? stats->m_inventoryType : INVTYPE_NON_EQUIP]);
+#else
     lua_pushstring(L, s_inventoryTypeTokens[stats->m_inventoryType]);
+#endif
     const char* path = ClientDBStringLookup(SLOOKUP_INVENTORYICONPATH);
     const char* separator = *path ? "\\" : "";
     char texture[260];
@@ -2691,7 +2700,7 @@ static int32_t Script_GetItemSpell(lua_State* L) {
     }
 
     CGItem_C* item = CGActionBar::FindUseEnchantItemPtr(itemId);
-    int32_t spellId = item ? item->GetEnchantmentSpell(0) : CGItem_C::GetUseSpell(itemId);
+    int32_t spellId = item ? item->GetEnchantmentSpell(SPELL_EFFECT_NONE) : CGItem_C::GetUseSpell(itemId);
 
     if (g_spellDB.GetRecord(spellId, &spell)) {
         lua_pushstring(L, spell.m_name);
@@ -2714,8 +2723,8 @@ static int32_t Script_GetTotemTimeLeft(lua_State* L) {
 
     uint32_t slot = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (slot > 3) {
-        luaL_error(L, "Totem slot must be in range of 1 to %d", 4);
+    if (slot >= MAX_TOTEMS) {
+        luaL_error(L, "Totem slot must be in range of 1 to %d", MAX_TOTEMS);
         return 0;
     }
 
@@ -2741,9 +2750,9 @@ static int32_t Script_StopCinematic(lua_State* L) {
 // VERIFY: 8266a857 manual
 // OFFSET: 0x00525A90
 static int32_t Script_TargetNearest(lua_State* L) {
-    if (CGUIMacros::IsActionAllowed(5)) {
-        TargetNearestEnemy(StringToBOOL(L, 1, 0), 0);
-        CGUIMacros::m_state &= ~0x20u;
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
+        TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_ANY);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -2752,9 +2761,9 @@ static int32_t Script_TargetNearest(lua_State* L) {
 // VERIFY: 54ce30e6 manual
 // OFFSET: 0x00525AD0
 static int32_t Script_TargetNearestEnemy(lua_State* L) {
-    if (CGUIMacros::IsActionAllowed(5)) {
-        TargetNearestEnemy(StringToBOOL(L, 1, 0), 1);
-        CGUIMacros::m_state &= ~0x20u;
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
+        TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_ENEMY);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -2763,9 +2772,9 @@ static int32_t Script_TargetNearestEnemy(lua_State* L) {
 // VERIFY: 32d545fd manual
 // OFFSET: 0x00525B10
 static int32_t Script_TargetNearestEnemyPlayer(lua_State* L) {
-    if (CGUIMacros::IsActionAllowed(5)) {
-        TargetNearestEnemy(StringToBOOL(L, 1, 0), 2);
-        CGUIMacros::m_state &= ~0x20u;
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
+        TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_ENEMY_PLAYER);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -2774,9 +2783,9 @@ static int32_t Script_TargetNearestEnemyPlayer(lua_State* L) {
 // VERIFY: bcf021cd manual
 // OFFSET: 0x00525B50
 static int32_t Script_TargetNearestFriend(lua_State* L) {
-    if (CGUIMacros::IsActionAllowed(5)) {
-        TargetNearestEnemy(StringToBOOL(L, 1, 0), 3);
-        CGUIMacros::m_state &= ~0x20u;
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
+        TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_FRIEND);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -2785,9 +2794,9 @@ static int32_t Script_TargetNearestFriend(lua_State* L) {
 // VERIFY: 04298fa1 manual
 // OFFSET: 0x00525B90
 static int32_t Script_TargetNearestFriendPlayer(lua_State* L) {
-    if (CGUIMacros::IsActionAllowed(5)) {
-        TargetNearestEnemy(StringToBOOL(L, 1, 0), 4);
-        CGUIMacros::m_state &= ~0x20u;
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
+        TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_FRIEND_PLAYER);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -2796,14 +2805,14 @@ static int32_t Script_TargetNearestFriendPlayer(lua_State* L) {
 // VERIFY: b149bc61 auto
 // OFFSET: 0x00525BD0
 static int32_t Script_TargetNearestPartyMember(lua_State* L) {
-    TargetNearestEnemy(StringToBOOL(L, 1, 0), 5);
+    TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_PARTY_MEMBER);
     return 0;
 }
 
 // VERIFY: 3be6e022 auto
 // OFFSET: 0x00525C00
 static int32_t Script_TargetNearestRaidMember(lua_State* L) {
-    TargetNearestEnemy(StringToBOOL(L, 1, 0), 6);
+    TargetNearestEnemy(StringToBOOL(L, 1, 0), UNIT_TARGET_RAID_MEMBER);
     return 0;
 }
 
@@ -2856,10 +2865,10 @@ static int32_t Script_GetCursorInfo(lua_State* L) {
                 lua_pushstring(L, "companion");
                 lua_pushnumber(L, CGSpellBook::FindCompanionSlotByID(spellId, type) + 1);
 
-                if (type == 0) {
+                if (type == COMPANION_TYPE_CRITTER) {
                     lua_pushstring(L, "CRITTER");
                 } else {
-                    if (type != 1) {
+                    if (type != COMPANION_TYPE_MOUNT) {
                         lua_pushstring(L, "UNKNOWN");
                         SErrDisplayAppFatalMessage("", "", 0);
                     }
@@ -2991,7 +3000,7 @@ static int32_t Script_GetTitleName(lua_State* L) {
 
     int32_t maskId = static_cast<int32_t>(lua_tonumber(L, 1));
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-    int32_t gender = player ? player->m_player->m_playerBytes3[0] : 0;
+    int32_t gender = player ? player->m_player->sex : UNITSEX_MALE;
     char title[256];
     title[0] = 0;
     CharTitlesRec* rec = nullptr;
@@ -3009,7 +3018,7 @@ static int32_t Script_GetTitleName(lua_State* L) {
         return 0;
     }
 
-    if (gender == 1) {
+    if (gender == UNITSEX_FEMALE) {
         strcpy(title, strcmp(rec->m_name1, "") ? rec->m_name1 : rec->m_name);
     } else {
         strcpy(title, strcmp(rec->m_name, "") ? rec->m_name : rec->m_name1);
@@ -3052,11 +3061,11 @@ static int32_t Script_SitStandOrDescendStart(lua_State* L) {
 
     DescendStart();
 
-    if (player->m_movement->m_flags & 0x2000000) {
+    if (player->m_movement->m_flags & MOVEMENTFLAG_FLYING) {
         return 0;
     }
 
-    if (!player->m_unit->m_unitFieldBytes1[0]) {
+    if ((player->m_unit->m_standState == UNIT_STANDING)) {
         player->ChangeStandState(UNIT_SITTING);
     } else {
         player->ChangeStandState(UNIT_STANDING);
@@ -3334,7 +3343,7 @@ static int32_t RegisterCVar(lua_State* L, uint32_t flags) {
 // VERIFY: e614a034 auto
 // OFFSET: 0x0050FF30
 static int32_t Script_RegisterCVar(lua_State* L) {
-    return RegisterCVar(L, 0);
+    return RegisterCVar(L, CVAR_FLAGS::CVAR_NONE);
 }
 
 // VERIFY: b5349b75 auto
@@ -3846,21 +3855,21 @@ static int32_t Script_DeclineName(lua_State* L) {
         }
     }
 
-    char declensions[5][1024];
+    char declensions[NUM_DECLENSIONS][1024];
 
     if (GetNameDeclensions(s_locale, declensions[0], name, sex, static_cast<int32_t>(lua_tonumber(L, 3)) - 1)) {
-        for (uint32_t i = 0; i < 5; i++) {
+        for (uint32_t i = 0; i < NUM_DECLENSIONS; i++) {
             lua_pushstring(L, declensions[i]);
         }
 
-        return 5;
+        return NUM_DECLENSIONS;
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < NUM_DECLENSIONS; i++) {
         lua_pushnil(L);
     }
 
-    return 5;
+    return NUM_DECLENSIONS;
 }
 
 // VERIFY: 7075ea82 auto
@@ -3887,7 +3896,7 @@ static int32_t Script_GetCVarAbsoluteMin(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", lua_tolstring(L, 1, nullptr));
         return 0;
     }
@@ -3911,7 +3920,7 @@ static int32_t Script_GetCVarAbsoluteMax(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (!var || (var->m_flags & 0x40)) {
+    if (!var || (var->m_flags & CVAR_FLAGS::CVAR_HIDDEN)) {
         luaL_error(L, "Couldn't find CVar named '%s'", lua_tolstring(L, 1, nullptr));
         return 0;
     }
@@ -3966,7 +3975,7 @@ static int32_t Script_ResurrectHasSickness(lua_State* L) {
 // VERIFY: 89a5aed4 auto
 // OFFSET: 0x00515A00
 static int32_t Script_ResurrectHasTimer(lua_State* L) {
-    if (CGBattlefieldInfo::m_instanceType == 4 || !CGPlayer_C::s_resurrectOfferUseTimer) {
+    if (CGBattlefieldInfo::m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD || !CGPlayer_C::s_resurrectOfferUseTimer) {
         lua_pushnil(L);
         return 1;
     }
@@ -4185,10 +4194,10 @@ static int32_t Script_IsHelpfulItem(lua_State* L) {
     }
 
     CGItem_C* item = CGActionBar::FindUseEnchantItemPtr(itemId);
-    int32_t spellId = item ? item->GetEnchantmentSpell(0) : CGItem_C::GetUseSpell(itemId);
+    int32_t spellId = item ? item->GetEnchantmentSpell(SPELL_EFFECT_NONE) : CGItem_C::GetUseSpell(itemId);
     SpellRec spell;
 
-    if (g_spellDB.GetRecord(spellId, &spell) && SpellRec::IsHelpfulOrHarmful(&spell) == 1) {
+    if (g_spellDB.GetRecord(spellId, &spell) && SpellRec::IsHelpfulOrHarmful(&spell) == SPELL_DISPOSITION_HELPFUL) {
         lua_pushnumber(L, 1.0);
         return 1;
     }
@@ -4209,10 +4218,10 @@ static int32_t Script_IsHarmfulItem(lua_State* L) {
     }
 
     CGItem_C* item = CGActionBar::FindUseEnchantItemPtr(itemId);
-    int32_t spellId = item ? item->GetEnchantmentSpell(0) : CGItem_C::GetUseSpell(itemId);
+    int32_t spellId = item ? item->GetEnchantmentSpell(SPELL_EFFECT_NONE) : CGItem_C::GetUseSpell(itemId);
     SpellRec spell;
 
-    if (g_spellDB.GetRecord(spellId, &spell) && SpellRec::IsHelpfulOrHarmful(&spell) == 2) {
+    if (g_spellDB.GetRecord(spellId, &spell) && SpellRec::IsHelpfulOrHarmful(&spell) == SPELL_DISPOSITION_HARMFUL) {
         lua_pushnumber(L, 1.0);
         return 1;
     }
@@ -4240,11 +4249,11 @@ static int32_t Script_IsConsumableItem(lua_State* L) {
         return 1;
     }
 
-    if (stats->m_inventoryType != 24 && stats->m_inventoryType != 25) {
+    if (stats->m_inventoryType != INVTYPE_AMMO && stats->m_inventoryType != INVTYPE_THROWN) {
         uint32_t i;
 
-        for (i = 0; i < 5; i++) {
-            if (!stats->m_spellId[i] || stats->m_spellTrigger[i]) {
+        for (i = 0; i < NUM_ITEM_SPELLS; i++) {
+            if (!stats->m_spellId[i] || stats->m_spellTrigger[i] != ITEM_SPELL_TRIGGER::ITEM_SPELL_TRIGGER_ON_USE) {
                 continue;
             }
 
@@ -4256,7 +4265,7 @@ static int32_t Script_IsConsumableItem(lua_State* L) {
 
             int32_t reagents = 0;
 
-            for (uint32_t j = 0; j < 8; j++) {
+            for (uint32_t j = 0; j < NUM_SPELL_REAGENTS; j++) {
                 if (spell.m_reagent[j] && spell.m_reagentCount[j] > 0) {
                     reagents = 1;
                     break;
@@ -4268,7 +4277,7 @@ static int32_t Script_IsConsumableItem(lua_State* L) {
             }
         }
 
-        if (i >= 5) {
+        if (i >= NUM_ITEM_SPELLS) {
             lua_pushnil(L);
             return 1;
         }
@@ -4284,7 +4293,7 @@ static int32_t GetItemSpell(int32_t itemId) {
     CGItem_C* item = CGActionBar::FindUseEnchantItemPtr(itemId);
 
     if (item) {
-        return item->GetEnchantmentSpell(0);
+        return item->GetEnchantmentSpell(SPELL_EFFECT_NONE);
     }
 
     return CGItem_C::GetUseSpell(itemId);
@@ -4314,7 +4323,7 @@ static int32_t Script_IsDressableItem(lua_State* L) {
         return 1;
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < NUM_ITEM_SPELLS; i++) {
         if (!stats->m_spellId[i]) {
             continue;
         }
@@ -4334,8 +4343,8 @@ static int32_t Script_IsDressableItem(lua_State* L) {
         int32_t learnedId = spell.m_effectTriggerSpell[0];
 
         if (!learnedId) {
-            for (uint32_t j = 0; j < 5; j++) {
-                if (stats->m_spellTrigger[j] == 6) {
+            for (uint32_t j = 0; j < NUM_ITEM_SPELLS; j++) {
+                if (stats->m_spellTrigger[j] == ITEM_SPELL_TRIGGER::ITEM_SPELL_TRIGGER_LEARN_SPELL) {
                     learnedId = stats->m_spellId[j];
                     break;
                 }
@@ -4490,7 +4499,7 @@ static int32_t Script_EquipCursorItem(lua_State* L) {
             return 0;
         }
 
-        if (container == player->m_obj->m_guid && sourceSlot < 19) {
+        if (container == player->m_obj->m_guid && sourceSlot < INVSLOT_BAG0) {
             CGGameUI::ClearCursor(1, 1);
             return 0;
         }
@@ -4604,7 +4613,7 @@ static int32_t Script_UninviteUnit(lua_State* L) {
     }
 
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 1);
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_BLOCKED);
         return 0;
     }
 
@@ -4889,7 +4898,7 @@ static int32_t Script_GetItemGem(lua_State* L) {
         ItemLinkInfo link;
         link.Clear();
         link.GetItemIdFromLink(text);
-        enchantId = link.m_enchants[index + 2];
+        enchantId = link.m_enchants[index + CGItemData::ENCHANTMENT_SLOT::SOCKET_1];
     } else {
         CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
@@ -4968,7 +4977,7 @@ static int32_t Script_GetItemCount(lua_State* L) {
                     total = player->GetBag()->GetItemTypeCharges(itemId, 0);
                 }
 
-                int32_t spellId = item ? item->GetEnchantmentSpell(0) : CGItem_C::GetUseSpell(itemId);
+                int32_t spellId = item ? item->GetEnchantmentSpell(SPELL_EFFECT_NONE) : CGItem_C::GetUseSpell(itemId);
                 int32_t uses = Spell_C_GetSpellReagentUses(spellId);
 
                 if (uses) {
@@ -5009,7 +5018,7 @@ static int32_t Script_IsUsableItem(lua_State* L) {
         if (stats) {
             MapRec* map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID);
 
-            if (map && map->m_instanceType == 4 && !(stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS)) {
+            if (map && map->m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD && !(stats->m_flags[0] & ITEM_STATIC_FLAGS::ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS)) {
                 CGItem_C* item = CGActionBar::FindUseEnchantItemPtr(itemId);
                 uint32_t cooldown;
                 uint32_t categoryCooldown;
@@ -5152,9 +5161,9 @@ static int32_t Script_IsEquippedItemType(lua_State* L) {
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
     if (player) {
-        int32_t inventoryType = -1;
+        int32_t inventoryType = INVTYPE_INVALID;
 
-        for (int32_t i = 0; i < 29; i++) {
+        for (int32_t i = 0; i < INVTYPE_COUNT; i++) {
             if (!SStrCmpI(type, s_inventoryTypeTokens[i], STORM_MAX_STR) || !SStrCmpUTF8I(type, FrameScript_GetText(s_inventoryTypeTokens[i], -1, GENDER_NOT_APPLICABLE), STORM_MAX_STR)) {
                 inventoryType = i;
                 break;
@@ -5165,7 +5174,7 @@ static int32_t Script_IsEquippedItemType(lua_State* L) {
         uint32_t slot;
         CGItem_C* item;
 
-        if (inventoryType > 0) {
+        if (inventoryType > INVTYPE_NON_EQUIP) {
             item = player->m_bag.FindItem(&CanEquipInSlotCallback, &inventoryType, container, slot, 1);
         } else {
             item = player->m_bag.FindItem(&FindItemClassTypeCallback, const_cast<char*>(type), container, slot, 1);
@@ -5304,7 +5313,7 @@ static int32_t Script_EquipItemByName(lua_State* L) {
             return 0;
         }
 
-        if (item && !(item->m_itemFlags & 0x1) && (player->m_bag.m_guid != container || slot > 18)) {
+        if (item && !(item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED) && (player->m_bag.m_guid != container || slot > EQUIPPED_LAST)) {
             player->AutoEquipItem(container, slot, 0);
         }
 
@@ -5337,7 +5346,7 @@ static int32_t Script_EquipItemByName(lua_State* L) {
         }
     }
 
-    if (dstSlot > 18) {
+    if (dstSlot > EQUIPPED_LAST) {
         luaL_error(L, "EquipItemByName(): Invalid inventory dstSlot");
     }
 
@@ -5359,7 +5368,7 @@ static int32_t Script_EquipItemByName(lua_State* L) {
         return 0;
     }
 
-    if ((item->m_itemFlags & 0x1) || (player->m_bag.m_guid == container && slot == dstSlot)) {
+    if ((item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED) || (player->m_bag.m_guid == container && slot == dstSlot)) {
         return 0;
     }
 
@@ -5432,7 +5441,7 @@ static int32_t Script_GameMovieFinished(lua_State* L) {
 // OFFSET: 0x005222E0
 static int32_t Script_ReloadUI(lua_State* L) {
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 1);
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_BLOCKED);
         return 0;
     }
 
@@ -5487,10 +5496,10 @@ static int32_t Script_DeleteCursorItem(lua_State* L) {
 // OFFSET: 0x005224C0
 static int32_t Script_FollowUnit(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
-    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_PLAYER, 3, StringToBOOL(L, 2, 0), FLT_MAX, 0);
+    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_PLAYER, UNIT_TARGET_FRIEND, StringToBOOL(L, 2, 0), FLT_MAX, 0);
 
     if (!guid) {
-        guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, 0, StringToBOOL(L, 2, 0), FLT_MAX, 0);
+        guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, UNIT_TARGET_ANY, StringToBOOL(L, 2, 0), FLT_MAX, 0);
     }
 
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
@@ -5670,7 +5679,7 @@ static int32_t Script_SetCurrentTitle(lua_State* L) {
     }
 
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 1);
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_BLOCKED);
         return 0;
     }
 
@@ -5740,7 +5749,7 @@ static int32_t Script_StartAttack(lua_State* L) {
 
     if (token && *token) {
         if (!Script_GetGUIDFromToken(token, guid, false)) {
-            guid = CGGameUI::ClosestObjectMatch(token, TYPE_UNIT, 1, StringToBOOL(L, 2, 0), FLT_MAX, 1);
+            guid = CGGameUI::ClosestObjectMatch(token, TYPE_UNIT, UNIT_TARGET_ENEMY, StringToBOOL(L, 2, 0), FLT_MAX, 1);
         }
 
         hasTarget = 1;
@@ -5798,7 +5807,7 @@ static int32_t Script_SummonFriend(lua_State* L) {
     int32_t error = CGPlayer_C::CanSummonFriend(guid);
 
     if (!player || error) {
-        if (error != 9 && error != 13) {
+        if (error != CGPlayer_C::REFER_A_FRIEND_RESULT::RAF_RESULT_UI_TARGET_NOT_IN_GROUP && error != CGPlayer_C::REFER_A_FRIEND_RESULT::RAF_RESULT_UI_SUMMON_OFFLINE) {
             BroadcastUIError(error, nullptr);
             return 0;
         }
@@ -5898,7 +5907,7 @@ static void TargetIfValid(const WOWGUID& guid) {
 static int32_t Script_TargetUnit(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
     int32_t exact = StringToBOOL(L, 2, 0);
-    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, 0, exact, FLT_MAX, 1);
+    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, UNIT_TARGET_ANY, exact, FLT_MAX, 1);
 
     if (guid) {
         TargetIfValid(guid);
@@ -5915,11 +5924,11 @@ static int32_t Script_TargetDirectionEnemy(lua_State* L) {
         return 0;
     }
 
-    if (CGUIMacros::IsActionAllowed(5)) {
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
         float facing = static_cast<float>(lua_tonumber(L, 1));
         float angle = static_cast<float>(lua_isnumber(L, 2) ? lua_tonumber(L, 2) : 0.0);
-        CGGameUI::TargetDirection(facing, angle, 1);
-        CGUIMacros::m_state &= ~0x20u;
+        CGGameUI::TargetDirection(facing, angle, UNIT_TARGET_ENEMY);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -5933,11 +5942,11 @@ static int32_t Script_TargetDirectionFriend(lua_State* L) {
         return 0;
     }
 
-    if (CGUIMacros::IsActionAllowed(5)) {
+    if (CGUIMacros::IsActionAllowed(UI_ACTION_TARGET_NEAREST)) {
         float facing = static_cast<float>(lua_tonumber(L, 1));
         float angle = static_cast<float>(lua_isnumber(L, 2) ? lua_tonumber(L, 2) : 0.0);
-        CGGameUI::TargetDirection(facing, angle, 3);
-        CGUIMacros::m_state &= ~0x20u;
+        CGGameUI::TargetDirection(facing, angle, UNIT_TARGET_FRIEND);
+        CGUIMacros::m_state &= ~UI_ACTION_MASK_TARGET_NEAREST;
     }
 
     return 0;
@@ -5975,7 +5984,7 @@ static int32_t Script_TargetLastFriend(lua_State* L) {
 static int32_t Script_AssistUnit(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
     int32_t exact = StringToBOOL(L, 2, 0);
-    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, 0, exact, FLT_MAX, 0);
+    WOWGUID guid = CGGameUI::ClosestObjectMatch(name, TYPE_UNIT, UNIT_TARGET_ANY, exact, FLT_MAX, 0);
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
@@ -6015,7 +6024,7 @@ static int32_t Script_SetDungeonDifficulty(lua_State* L) {
 
     uint32_t difficulty = static_cast<uint32_t>(lua_tonumber(L, 1) - 1.0);
 
-    if (difficulty > 1) {
+    if (difficulty > DUNGEON_DIFFICULTY_HEROIC) {
         return 0;
     }
 
@@ -6050,7 +6059,7 @@ static int32_t Script_SetRaidDifficulty(lua_State* L) {
 
     uint32_t difficulty = static_cast<uint32_t>(lua_tonumber(L, 1) - 1.0);
 
-    if (difficulty > 3) {
+    if (difficulty > RAID_DIFFICULTY_25MAN_HEROIC) {
         return 0;
     }
 
@@ -6088,13 +6097,13 @@ static int32_t Script_InteractUnit(lua_State* L) {
     WOWGUID guid;
 
     if (SStrCmpI(token, "mouseover", STORM_MAX_STR)) {
-        guid = CGGameUI::ClosestObjectMatch(token, TYPE_OBJECT, 0, StringToBOOL(L, 2, 0), FLT_MAX, 0);
+        guid = CGGameUI::ClosestObjectMatch(token, TYPE_OBJECT, UNIT_TARGET_ANY, StringToBOOL(L, 2, 0), FLT_MAX, 0);
     } else {
         guid = CGGameUI::m_currentObjectTrack;
     }
 
     if (lua_tainted) {
-        CGGameUI::ShowBlockedActionFeedback(nullptr, 0);
+        CGGameUI::ShowBlockedActionFeedback(nullptr, BLOCKED_ACTION_FORBIDDEN);
         return 0;
     }
 

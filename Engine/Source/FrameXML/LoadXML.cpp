@@ -64,12 +64,12 @@ static const XMLENUMVALUE s_blendModes[] = {
 
 // STATIC: 0x00A44010
 static const XMLENUMVALUE s_justify[] = {
-    { 0x1, "LEFT" },
-    { 0x2, "CENTER" },
-    { 0x4, "RIGHT" },
-    { 0x8, "TOP" },
-    { 0x10, "MIDDLE" },
-    { 0x20, "BOTTOM" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_LEFT, "LEFT" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_CENTER, "CENTER" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_RIGHT, "RIGHT" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_TOP, "TOP" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_MIDDLE, "MIDDLE" },
+    { TEXTBLOCK_STYLE_FLAGS::TEXTBLOCK_JUSTIFY_BOTTOM, "BOTTOM" },
 };
 
 // STATIC: 0x00A44040
@@ -1077,7 +1077,7 @@ int32_t FrameXML_CheckSignature(const char* tocFile, const char* extraFile, cons
 
 #ifdef DISABLE_SIGNATURE_CHECKS
     CalculateSignatureMD5(tocFile, extraFile, digest);
-    return 3;
+    return XML_SIGNATURE_VALID;
 #endif
 
     char sigFile[260];
@@ -1087,12 +1087,12 @@ int32_t FrameXML_CheckSignature(const char* tocFile, const char* extraFile, cons
     uint32_t size;
 
     if (!SFile::ReadFile(nullptr, sigFile, &data, &size, 0, 1, nullptr)) {
-        return 0;
+        return XML_SIGNATURE_MISSING;
     }
 
     if (size != 276) {
         SFile::Unload(data);
-        return 1;
+        return XML_SIGNATURE_CORRUPT;
     }
 
     char* name = SStrChrR(sigFile, '\\');
@@ -1101,7 +1101,7 @@ int32_t FrameXML_CheckSignature(const char* tocFile, const char* extraFile, cons
 
     if (!VerifySignature(static_cast<const uint8_t*>(data), size, modulus, name)) {
         SFile::Unload(data);
-        return 1;
+        return XML_SIGNATURE_CORRUPT;
     }
 
     uint8_t signedDigest[16];
@@ -1110,5 +1110,5 @@ int32_t FrameXML_CheckSignature(const char* tocFile, const char* extraFile, cons
 
     CalculateSignatureMD5(tocFile, extraFile, digest);
 
-    return memcmp(signedDigest, digest, sizeof(signedDigest)) ? 2 : 3;
+    return memcmp(signedDigest, digest, sizeof(signedDigest)) ? XML_SIGNATURE_MODIFIED : XML_SIGNATURE_VALID;
 }

@@ -44,7 +44,7 @@ CMapStaticEntity::CMapStaticEntity() {
     this->unused_002B = 0;
     this->m_fadeLevel = 0;
     this->m_vec2 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_culled = 2;
+    this->m_culled = CULL_UNTESTED;
 }
 
 // VERIFY: cd4cc195 auto
@@ -69,11 +69,11 @@ void FogQueue::Erase(uint32_t index, uint32_t count) {
 
 // VERIFY: 67998dc9 manual
 // OFFSET: 0x007A0CD0
-static void LerpInteriorFog(SMOFog::Fog* dst, const SMOFog::Fog* src, float t) {
-    for (int32_t i = 0; i < 2; i++) {
-        dst[i].m_end = (src[i].m_end - dst[i].m_end) * t + dst[i].m_end;
-        dst[i].m_startScalar = t * (src[i].m_startScalar - dst[i].m_startScalar) + dst[i].m_startScalar;
-        dst[i].m_color = DayNight::InterpColor(dst[i].m_color, src[i].m_color, t);
+void SMOFog::Fogs::Blend(const Fogs& fogs, float t) {
+    for (int32_t i = 0; i < NUM_FOGS; i++) {
+        this->m_fog[i].m_end = (fogs.m_fog[i].m_end - this->m_fog[i].m_end) * t + this->m_fog[i].m_end;
+        this->m_fog[i].m_startScalar = t * (fogs.m_fog[i].m_startScalar - this->m_fog[i].m_startScalar) + this->m_fog[i].m_startScalar;
+        this->m_fog[i].m_color = DayNight::InterpColor(this->m_fog[i].m_color, fogs.m_fog[i].m_color, t);
     }
 }
 
@@ -162,7 +162,7 @@ CMapEntity::CMapEntity() {
     this->m_groundType = 0;
     this->m_liquidType = 0;
     this->unused_00BE = 0;
-    this->unk_00A4 = 0xFFFFFFFF;
+    this->m_splitBodyBone = 0xFFFFFFFF;
     this->m_targetAmbientColor.b = 0xFF;
     this->m_targetAmbientColor.g = 0x00;
     this->m_targetAmbientColor.r = 0x00;
@@ -190,7 +190,7 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
     for (uint32_t i = 0; i < CWorldScene::s_viewerMapObjGroups.m_count; i++) {
         CMapObjGroup* group = owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[i], 0);
 
-        if (group && !(group->m_flags & 0x48)) {
+        if (group && !(group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR_CLASSIFICATION_MASK)) {
             *found = 1;
             float portalDistance = owner->DistFromClosestExtPortal(group, localPos, 1);
 
@@ -228,7 +228,7 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
             float dz = groupFog.m_position.z - localPos.z;
             float fogDistance = sqrt(dx * dx + dy * dy + dz * dz);
 
-            if (fogDistance < groupFog.m_largerRadius && !(groupFog.m_flags & 1)) {
+            if (fogDistance < groupFog.m_largerRadius && !(groupFog.m_flags & SMOFog::F_IEBLEND)) {
                 s_fogQueue.Push(fogDistance, fogIndex);
             }
         }
@@ -253,7 +253,7 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
             weight = 1.0f;
         }
 
-        LerpInteriorFog(&fog->m_fog, &groupFog.m_fog, weight);
+        fog->m_fogs.Blend(groupFog.m_fogs, weight);
 
         if (s_fogQueue.m_count == 1) {
             fog->m_flags = groupFog.m_flags;
@@ -331,7 +331,7 @@ void CMapStaticEntity::SelectLights(CM2Lighting* lighting) {
 
     DayNight::DNInfo* dayNight = DayNight::GetInfo();
 
-    if ((this->m_flags & 0x8000) != 0) {
+    if ((this->m_flags & MAPOBJ_FLAG_INT_FOG) != 0) {
         lighting->SetFog(C3Vector(dayNight->m_fogInterior.m_color), dayNight->m_fogInterior.m_start, dayNight->m_fogInterior.m_end, dayNight->m_fogInterior.m_density);
     } else {
         lighting->SetFog(C3Vector(dayNight->m_fog.m_color), dayNight->m_fog.m_start, dayNight->m_fog.m_end, dayNight->m_fog.m_density);
@@ -529,7 +529,7 @@ bool CMapStaticEntity::GetMapObjAndGroup(CMapObjDef** mapObjDef, CMapObj** mapOb
         CMapObjDef* def = static_cast<CMapObjDef*>(ref->m_parentLinkList.Head()->m_ref);
         *mapObjDef = def;
 
-        if (skipHidden && (def->m_flags & 0x400)) {
+        if (skipHidden && (def->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT)) {
             continue;
         }
 
@@ -593,8 +593,8 @@ bool CMapEntity::QueryInteriorLighting(CMapObjDef* mapObjDef, int32_t groupNum, 
     } else {
         C3Vector local = this->m_position * mapObjDef->m_invMat;
         C3Segment seg;
-        seg.b = C3Vector(local.x, local.y, local.z + 1.0f);
-        seg.t = C3Vector(local.x, local.y, local.z - 12.0f);
+        seg.start = C3Vector(local.x, local.y, local.z + 1.0f);
+        seg.end = C3Vector(local.x, local.y, local.z - 12.0f);
         result = mapObjDef->m_owner->QueryLighting(groupNum, seg, &color, &flag);
     }
 
@@ -709,7 +709,7 @@ bool CMapEntity::QueryMapObjAreaTable(WMOAreaTableRec** groupRec, WMOAreaTableRe
         CMapObj* mapObj = mapObjDef->m_owner;
         CMapObjGroup* group = mapObj->GetGroup(mapObjDefGroup->m_groupNum, 0);
 
-        if (group && (!(group->m_flags & 0x8) || !(mapObjDef->m_flags & 0x400))) {
+        if (group && (!(group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR) || !(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT))) {
             *wmoGroupId = group->m_wmoGroupId;
             *groupRec = GetWMOAreaRec(mapObj->m_header->m_wmoID, mapObjDef->m_nameSet, group->m_wmoGroupId);
             WMOAreaTableRec* rec = GetWMOAreaRec(mapObj->m_header->m_wmoID, mapObjDef->m_nameSet, -1);
@@ -736,7 +736,7 @@ bool CMapEntity::QueryMapObjIDs(int32_t* wmoId, int32_t* wmoHash, int32_t* group
         CMapObj* mapObj = mapObjDef->m_owner;
         uint8_t groupFlags = static_cast<uint8_t>(mapObj->GetGroupFlags(mapObjDefGroup->m_groupNum));
 
-        if (!(mapObjDef->m_flags & 0x400) || !(groupFlags & 0x8)) {
+        if (!(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT) || !(groupFlags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR)) {
             *wmoId = mapObj->m_header->m_wmoID;
             *wmoHash = mapObjDef->m_owner->m_hashval;
             *groupNum = mapObjDefGroup->m_groupNum;
@@ -762,11 +762,11 @@ int32_t CMapEntity::QueryInterior() {
         CMapObjGroup* group = mapObjDef->m_owner->GetGroup(mapObjDefGroup->m_groupNum, 0);
 
         if (group) {
-            if (!(group->m_flags & 0x8)) {
+            if (!(group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR)) {
                 return 1;
             }
 
-            if (!(mapObjDef->m_flags & 0x400)) {
+            if (!(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT)) {
                 break;
             }
         }
@@ -791,7 +791,7 @@ int32_t CMapEntity::QueryMapObjFileName(const char** fileName) {
         CMapObj* mapObj = mapObjDef->m_owner;
         CMapObjGroup* group = mapObj->GetGroup(mapObjDefGroup->m_groupNum, 0);
 
-        if (group && (!(group->m_flags & 0x8) || !(mapObjDef->m_flags & 0x400))) {
+        if (group && (!(group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR) || !(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT))) {
             *fileName = mapObj->m_wmoName;
             return 1;
         }
@@ -815,8 +815,8 @@ bool CMapEntity::QueryMapObjMinimap(CAaBox* box, TSStackArray<MINIMAPQUADINFO>* 
         CMapObj* mapObj = mapObjDef->m_owner;
         uint8_t groupFlags = static_cast<uint8_t>(mapObj->GetGroupFlags(mapObjDefGroup->m_groupNum));
 
-        if (!(mapObjDef->m_flags & 0x400) || !(groupFlags & 0x8)) {
-            if (!(groupFlags & 0x48)) {
+        if (!(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT) || !(groupFlags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR)) {
+            if (!(groupFlags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR_CLASSIFICATION_MASK)) {
                 indoorArea = 0;
             }
 
@@ -844,7 +844,7 @@ bool CMapEntity::QueryMapObjMatrix(C44Matrix* matrix, C44Matrix* invMatrix) {
         CMapObjDefGroup* mapObjDefGroup = static_cast<CMapObjDefGroup*>(ref);
         CMapObjDef* mapObjDef = static_cast<CMapObjDef*>(ref->m_parentLinkList.Head()->m_ref);
 
-        if (!(mapObjDef->m_flags & 0x400)) {
+        if (!(mapObjDef->m_flags & MAPOBJ_FLAG_NO_DEPTH_SORT)) {
             if (matrix) {
                 *matrix = mapObjDef->m_mat;
             }
@@ -858,7 +858,7 @@ bool CMapEntity::QueryMapObjMatrix(C44Matrix* matrix, C44Matrix* invMatrix) {
 
         CMapObjGroup* group = mapObjDef->m_owner->GetGroup(mapObjDefGroup->m_groupNum, 0);
 
-        if (group && !(group->m_flags & 0x8)) {
+        if (group && !(group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR)) {
             if (matrix) {
                 *matrix = mapObjDef->m_mat;
             }

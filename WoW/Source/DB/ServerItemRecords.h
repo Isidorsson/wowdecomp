@@ -14,12 +14,12 @@ namespace ServerItemRecords {
 template <class Stats, class Rec>
 void FillItemRec(int32_t id, const Stats& stats, Rec& rec) {
     rec.m_id = id;
-    rec.m_classID = static_cast<int32_t>(stats.m_class);
+    rec.m_classID = static_cast<decltype(rec.m_classID)>(stats.m_class);
     rec.m_subclassID = static_cast<int32_t>(stats.m_subClass);
     rec.m_soundOverrideSubclassID = static_cast<int32_t>(stats.m_soundOverrideSubclass);
     rec.m_material = static_cast<int32_t>(stats.m_material);
     rec.m_displayInfoID = static_cast<int32_t>(stats.m_displayId);
-    rec.m_inventoryType = static_cast<int32_t>(stats.m_inventoryType);
+    rec.m_inventoryType = static_cast<decltype(rec.m_inventoryType)>(stats.m_inventoryType);
     rec.m_sheatheType = static_cast<int32_t>(stats.m_sheatheType);
 }
 

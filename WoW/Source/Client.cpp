@@ -156,35 +156,35 @@ static const _ARGLIST s_wowArgList[] = {
 static uint32_t s_startArchivePriority = 0x40;
 
 // STATIC: 0x00AB6168
-static ARCHIVEINFO s_archives[28] = {
-    { "alternate.MPQ", 3, 3, false },
-    { "interface.MPQ", 1, 1, false },
-    { "misc.MPQ", 1, 1, false },
-    { "model.MPQ", 1, 1, false },
-    { "texture.MPQ", 1, 1, false },
-    { "terrain.MPQ", 1, 1, false },
-    { "wmo.MPQ", 1, 1, false },
-    { "sound.MPQ", 1, 1, false },
-    { "fonts.MPQ", 1, 1, false },
-    { "dbc.MPQ", 1, 1, false },
-    { "speech.MPQ", 1, 1, false },
-    { "expansionloc.MPQ", 2, 1, false },
-    { "lichkingloc.MPQ", 2, 1, false },
-    { "expansionspeech.MPQ", 2, 1, false },
-    { "lichkingspeech.MPQ", 2, 1, false },
-    { "expansion.MPQ", 2, 3, false },
-    { "lichking.MPQ", 2, 3, false },
-    { "common.MPQ", 1, 2, false },
-    { "common-2.MPQ", 2, 2, false },
-    { "****\\locale-****.MPQ", 1, 2, false },
-    { "****\\speech-****.MPQ", 1, 2, false },
-    { "****\\expansion-locale-****.MPQ", 2, 2, false },
-    { "****\\lichking-locale-****.MPQ", 2, 2, false },
-    { "****\\expansion-speech-****.MPQ", 2, 2, false },
-    { "****\\lichking-speech-****.MPQ", 2, 2, false },
-    { "development.MPQ", 2, 1, false },
-    { "streaming.MPQ", 4, 1, false },
-    { "streamingloc.MPQ", 4, 1, false },
+static ARCHIVEINFO s_archives[NUM_ARCHIVES] = {
+    { "alternate.MPQ", ARCHIVE_ALTERNATE, 3, false },
+    { "interface.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "misc.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "model.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "texture.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "terrain.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "wmo.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "sound.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "fonts.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "dbc.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "speech.MPQ", ARCHIVE_REQUIRED, 1, false },
+    { "expansionloc.MPQ", ARCHIVE_OPTIONAL, 1, false },
+    { "lichkingloc.MPQ", ARCHIVE_OPTIONAL, 1, false },
+    { "expansionspeech.MPQ", ARCHIVE_OPTIONAL, 1, false },
+    { "lichkingspeech.MPQ", ARCHIVE_OPTIONAL, 1, false },
+    { "expansion.MPQ", ARCHIVE_OPTIONAL, 3, false },
+    { "lichking.MPQ", ARCHIVE_OPTIONAL, 3, false },
+    { "common.MPQ", ARCHIVE_REQUIRED, 2, false },
+    { "common-2.MPQ", ARCHIVE_OPTIONAL, 2, false },
+    { "****\\locale-****.MPQ", ARCHIVE_REQUIRED, 2, false },
+    { "****\\speech-****.MPQ", ARCHIVE_REQUIRED, 2, false },
+    { "****\\expansion-locale-****.MPQ", ARCHIVE_OPTIONAL, 2, false },
+    { "****\\lichking-locale-****.MPQ", ARCHIVE_OPTIONAL, 2, false },
+    { "****\\expansion-speech-****.MPQ", ARCHIVE_OPTIONAL, 2, false },
+    { "****\\lichking-speech-****.MPQ", ARCHIVE_OPTIONAL, 2, false },
+    { "development.MPQ", ARCHIVE_OPTIONAL, 1, false },
+    { "streaming.MPQ", ARCHIVE_STREAMING, 1, false },
+    { "streamingloc.MPQ", ARCHIVE_STREAMING, 1, false },
 };
 // STATIC: 0x009E0DA4
 static const uint8_t s_signatureExponent[4] = { 0x01, 0x00, 0x01, 0x00 };
@@ -215,10 +215,10 @@ static const char* s_dataDirectories[3] = { "Data\\", "..\\Data\\", "Data\\" };
 WowClientDB<Startup_StringsRec> g_startup_StringsDB;
 
 // STATIC: 0x00AD2FE0
-const char* s_iniLocaleNames[9] = { "enUS", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU" };
+const char* s_iniLocaleNames[NUM_LOCALES] = { "enUS", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU" };
 
 // STATIC: 0x00AD3004
-uint32_t s_localeIds[9] = { 'enUS', 'koKR', 'frFR', 'deDE', 'zhCN', 'zhTW', 'esES', 'esMX', 'ruRU' };
+uint32_t s_localeIds[NUM_LOCALES] = { 'enUS', 'koKR', 'frFR', 'deDE', 'zhCN', 'zhTW', 'esES', 'esMX', 'ruRU' };
 
 // STATIC: 0x00B2F99C
 int32_t s_region;
@@ -256,7 +256,7 @@ static char s_streamingError[2051];
 HEVENTCONTEXT g_clientEventContext;
 
 // STATIC: 0x00B2F9A4
-static int32_t s_closeErrorStringId;
+static STARTUP_STRING_ID s_closeErrorStringId;
 
 // STATIC: 0x00B2F9D8
 static uint32_t s_timeTestError;
@@ -271,7 +271,7 @@ static char s_installLocation[1024];
 bool g_hasIsoLocale[NUM_DB_LOCALES];
 
 // STATIC: 0x00C5DE9C
-int32_t s_locale;
+WOW_LOCALE s_locale;
 
 // STATIC: 0x00B2F040
 static const char* s_directory;
@@ -348,7 +348,7 @@ static int32_t ListArchiveFilter(const char* fileName, void* param) {
 
 // VERIFY: 4bb4cdc6 auto
 // OFFSET: 0x004049F0
-static void ListArchives(const char* prefix, int32_t index, int32_t (*callback)(const char* fileName, void* param), void* param) {
+static void ListArchives(const char* prefix, ARCHIVE_INDEX index, int32_t (*callback)(const char* fileName, void* param), void* param) {
     ARCHIVELISTPARAMS params;
     params.m_prefix = prefix;
     params.m_prefixLength = SStrLen(prefix);
@@ -646,10 +646,10 @@ bool CheckDataFilesExist() {
     char dataPath[1024];
     char parentPath[1024];
 
-    BuildDataFileName(0, dataPath, sizeof(dataPath), s_archives[17].m_name, "----");
-    BuildDataFileName(1, parentPath, sizeof(parentPath), s_archives[17].m_name, "----");
+    BuildDataFileName(0, dataPath, sizeof(dataPath), s_archives[ARCHIVE_INDEX_COMMON].m_name, "----");
+    BuildDataFileName(1, parentPath, sizeof(parentPath), s_archives[ARCHIVE_INDEX_COMMON].m_name, "----");
 
-    if (BuildDataFileName(2, installPath, sizeof(installPath), s_archives[17].m_name, "----")) {
+    if (BuildDataFileName(2, installPath, sizeof(installPath), s_archives[ARCHIVE_INDEX_COMMON].m_name, "----")) {
         return OsFileExists(dataPath) || OsFileExists(parentPath) || OsFileExists(installPath);
     }
 
@@ -668,7 +668,7 @@ static void CheckAvailableLocales(char* locale) {
         g_hasIsoLocale[i] = false;
 
         for (int32_t directory = 0; directory < 3; directory++) {
-            if (BuildDataFileName(directory, path, sizeof(path), s_archives[19].m_name, g_localeNames[i]) && OsFileExists(path)) {
+            if (BuildDataFileName(directory, path, sizeof(path), s_archives[ARCHIVE_INDEX_LOCALE].m_name, g_localeNames[i]) && OsFileExists(path)) {
                 g_hasIsoLocale[i] = true;
                 break;
             }
@@ -739,7 +739,7 @@ static void LoadMopaqFileSigningData(const char* locale) {
         return;
     }
 
-    bool expansion = s_expansionLevel >= 1;
+    bool expansion = s_expansionLevel >= EXPANSION_BURNING_CRUSADE;
     uint32_t localeTag = *reinterpret_cast<const uint32_t*>(locale);
 
     while (record < data + size && SStrCmp(record, "NGIS", 4)) {
@@ -781,7 +781,7 @@ static int32_t ClientIdle(const void* data, void* param) {
 
 // VERIFY: bf995614 auto
 // OFFSET: 0x004033C0
-void ClientPostClose(int32_t reason) {
+void ClientPostClose(STARTUP_STRING_ID reason) {
     s_closeErrorStringId = reason;
     EventPostClose();
 }
@@ -1055,7 +1055,7 @@ static void InitializeClient() {
         StartDataPreloadThread();
     }
 
-    if (s_expansionLevel == 1) {
+    if (s_expansionLevel == EXPANSION_BURNING_CRUSADE) {
         if (s_cvExpansionMovie->m_intValue == 1) {
             s_cvExpansionMovie->Set("0", true, false, false, true);
             s_cvMovie->Set("0", true, false, false, true);
@@ -1092,9 +1092,9 @@ int32_t InitializeEngineCallback(const void* data, void* param) {
     ScrnInitialize(0);
     ConsoleScreenInitialize(nullptr);
 
-    s_cvTextureFilteringMode = CVar::Register("textureFilteringMode", "Texture filtering mode", 1, "1", CWorldParam::TextureFilteringCallback, CATEGORY_GRAPHICS, false, nullptr, false);
-    s_cvarUIFaster = CVar::Register("UIFaster", "UI acceleration option", 0, "3", UIFasterCallback, CATEGORY_GRAPHICS, false, nullptr, false);
-    s_cvTextureCacheSize = CVar::Register("textureCacheSize", "Texture cache size in bytes", 1, "32", TextureCacheSizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvTextureFilteringMode = CVar::Register("textureFilteringMode", "Texture filtering mode", CVAR_FLAGS::CVAR_ARCHIVE, "1", CWorldParam::TextureFilteringCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvarUIFaster = CVar::Register("UIFaster", "UI acceleration option", CVAR_FLAGS::CVAR_NONE, "3", UIFasterCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvTextureCacheSize = CVar::Register("textureCacheSize", "Texture cache size in bytes", CVAR_FLAGS::CVAR_ARCHIVE, "32", TextureCacheSizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     TextureSetCacheSize(s_cvTextureCacheSize->m_intValue << 20);
     s_cvFastExit = CVar::Register("fastExit", "Save and exit without the full engine teardown", 0, "1", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
 
@@ -1257,7 +1257,7 @@ int32_t STORMAPI WowLogHeader(char* buffer, uint32_t bufferchars) {
     }
 
     SStrPack(buffer, "Settings: \r\n", bufferchars);
-    CVar::LogAll(buffer, bufferchars, 0, 64);
+    CVar::LogAll(buffer, bufferchars, 0, CVAR_FLAGS::CVAR_HIDDEN);
     GxLogCrashInfo(buffer, bufferchars);
 
     return 1;
@@ -1389,7 +1389,7 @@ static void OpenArchives() {
     uint32_t patchCount = slot;
 
     for (uint32_t i = 0; i < sizeof(s_archives) / sizeof(s_archives[0]); i++) {
-        if (s_archives[i].m_unk04 == 3 && OpenArchiveWithRetry(s_archives[i].m_name, priority, slot, locale)) {
+        if (s_archives[i].m_type == ARCHIVE_ALTERNATE && OpenArchiveWithRetry(s_archives[i].m_name, priority, slot, locale)) {
             slot++;
             s_archives[i].m_opened = true;
             priority++;
@@ -1400,7 +1400,7 @@ static void OpenArchives() {
         SArchive* patchArchive = s_archiveHandles[patch];
 
         for (uint32_t i = 0; i < sizeof(s_archives) / sizeof(s_archives[0]); i++) {
-            if (s_archives[i].m_unk04 != 3) {
+            if (s_archives[i].m_type != ARCHIVE_ALTERNATE) {
                 continue;
             }
 
@@ -1426,14 +1426,14 @@ static void OpenArchives() {
     for (uint32_t i = 0; i < sizeof(s_archives) / sizeof(s_archives[0]); i++) {
         s_archiveHandles[slot] = nullptr;
 
-        if (s_archives[i].m_unk04 == 3 || s_archives[i].m_unk04 == 4) {
+        if (s_archives[i].m_type == ARCHIVE_ALTERNATE || s_archives[i].m_type == ARCHIVE_STREAMING) {
             slot++;
             continue;
         }
 
-        bool optional = s_archives[i].m_unk04 == 2;
-        bool available = (availability & s_archives[i].m_unk08) != 0;
-        bool allowed = !SFile::IsTrial() || s_archives[i].m_unk04 != 2;
+        bool optional = s_archives[i].m_type == ARCHIVE_OPTIONAL;
+        bool available = (availability & s_archives[i].m_availabilityMask) != 0;
+        bool allowed = !SFile::IsTrial() || s_archives[i].m_type != ARCHIVE_OPTIONAL;
 
         if (allowed && available) {
             if (!OpenArchiveWithRetry(s_archives[i].m_name, basePriority, slot, locale) && !optional) {
@@ -1473,7 +1473,7 @@ static void OpenArchives() {
 
     if (SFile::IsStreamingMode()) {
         for (uint32_t i = 0; i < sizeof(s_archives) / sizeof(s_archives[0]); i++) {
-            if (s_archives[i].m_unk04 == 4 && OpenArchiveWithRetry(s_archives[i].m_name, basePriority, slot, locale)) {
+            if (s_archives[i].m_type == ARCHIVE_STREAMING && OpenArchiveWithRetry(s_archives[i].m_name, basePriority, slot, locale)) {
                 s_archives[i].m_opened = true;
                 slot++;
             }
@@ -1482,10 +1482,10 @@ static void OpenArchives() {
 
     s_archiveHandles.SetCount(slot);
 
-    if (s_archiveHandles[s_firstBaseArchive + 16]) {
-        s_expansionLevel = 2;
+    if (s_archiveHandles[s_firstBaseArchive + ARCHIVE_INDEX_LICHKING]) {
+        s_expansionLevel = EXPANSION_LICH_KING;
     } else {
-        s_expansionLevel = s_archiveHandles[s_firstBaseArchive + 15] != nullptr;
+        s_expansionLevel = s_archiveHandles[s_firstBaseArchive + ARCHIVE_INDEX_EXPANSION] ? EXPANSION_BURNING_CRUSADE : EXPANSION_CLASSIC;
     }
 
     void* profile = ProfileCreate();
@@ -1508,19 +1508,19 @@ static void OpenArchives() {
             SFile::s_locale = code;
             bool isGB = SStrCmpI("enGB", s_iniLocale, STORM_MAX_STR) == 0;
 
-            for (int32_t i = 0; i < 9; i++) {
+            for (int32_t i = 0; i < NUM_LOCALES; i++) {
                 if (!SStrCmpI(s_iniLocale, s_iniLocaleNames[i], STORM_MAX_STR) || (isGB && !SStrCmpI("enUS", s_iniLocaleNames[i], STORM_MAX_STR))) {
-                    s_locale = i;
+                    s_locale = static_cast<WOW_LOCALE>(i);
 
-                    switch (i) {
-                        case 1:
-                        case 2:
-                        case 4:
-                        case 5:
+                    switch (s_locale) {
+                        case LOCALE_ko_KR:
+                        case LOCALE_fr_FR:
+                        case LOCALE_zh_CN:
+                        case LOCALE_zh_TW:
                             FrameScript_SetPluralRule(PLURAL_RULE_1);
                             break;
 
-                        case 8:
+                        case LOCALE_ru_RU:
                             FrameScript_SetPluralRule(PLURAL_RULE_2);
                             break;
 
@@ -1726,14 +1726,14 @@ bool InitializeGlobal() {
         runOnce.Execute(static_cast<int32_t (*)(const char*)>(CVar::Load));
     }
 
-    CVar::Register("dbCompress", "Database compression", 0, "-1", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
-    CVar* locale = CVar::Register("locale", "Set the game locale", 0, "****", LocaleCallback, CATEGORY_DEFAULT, false, nullptr, false);
+    CVar::Register("dbCompress", "Database compression", CVAR_FLAGS::CVAR_NONE, "-1", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
+    CVar* locale = CVar::Register("locale", "Set the game locale", CVAR_FLAGS::CVAR_NONE, "****", LocaleCallback, CATEGORY_DEFAULT, false, nullptr, false);
 
     if (!SStrCmp(locale->m_stringValue.m_str, "****", STORM_MAX_STR)) {
         locale->Set("enUS", true, false, false, true);
     }
 
-    CVar::Register("useEnglishAudio", "override the locale and use English audio", 0, "0", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
+    CVar::Register("useEnglishAudio", "override the locale and use English audio", CVAR_FLAGS::CVAR_NONE, "0", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
 
     if (SFile::IsTrial()) {
         StartupReport(firstRun);
@@ -1750,7 +1750,7 @@ bool InitializeGlobal() {
     SFile::RebuildHash();
     OpenArchives();
 
-    CVar* affinity = CVar::Register("processAffinityMask", "Sets which core(s) WoW may execute on - changes require restart to take effect", 2, "0", ProcessAffinityMaskCallback, CATEGORY_DEBUG, false, nullptr, false);
+    CVar* affinity = CVar::Register("processAffinityMask", "Sets which core(s) WoW may execute on - changes require restart to take effect", CVAR_FLAGS::CVAR_LATCH, "0", ProcessAffinityMaskCallback, CATEGORY_DEBUG, false, nullptr, false);
     CVar* videoOptionsVersion = CVar::Lookup("videoOptionsVersion");
 
     if (!videoOptionsVersion || videoOptionsVersion->m_intValue < 3) {
@@ -1769,8 +1769,8 @@ bool InitializeGlobal() {
     BaseInitializeGlobal();
     EventInitialize(1, 0);
 
-    CVar* timingTestError = CVar::Register("timingTestError", "Error reported by the timing validation system", 6, "0", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
-    CVar* timingMethod = CVar::Register("timingMethod", "Desired method for game timing", 2, "0", TimingMethodCallback, CATEGORY_DEFAULT, false, timingTestError, false);
+    CVar* timingTestError = CVar::Register("timingTestError", "Error reported by the timing validation system", CVAR_FLAGS::CVAR_LATCH_READ_ONLY, "0", nullptr, CATEGORY_DEFAULT, false, nullptr, false);
+    CVar* timingMethod = CVar::Register("timingMethod", "Desired method for game timing", CVAR_FLAGS::CVAR_LATCH, "0", TimingMethodCallback, CATEGORY_DEFAULT, false, timingTestError, false);
     OsTimeStartup(static_cast<OsTimeManager::TimingMethod>(timingMethod->m_intValue));
     ConsoleCommandRegister("timingInfo", CCommand_TimingInfo, CATEGORY_DEBUG, nullptr);
 
@@ -1819,7 +1819,7 @@ void BeginCloseGame() {
     StopStreaming();
 
     if (s_closeErrorStringId) {
-        Startup_StringsRec* title = g_startup_StringsDB.GetRecord(1);
+        Startup_StringsRec* title = g_startup_StringsDB.GetRecord(MSG_TITLE_WOW);
         Startup_StringsRec* message = g_startup_StringsDB.GetRecord(s_closeErrorStringId);
         OsGuiMessageBox(nullptr, OSGUI_MESSAGE_STYLE_OK, message ? message->m_message : "Unknown Error", title ? title->m_message : "World of Warcraft");
     }
@@ -1877,10 +1877,10 @@ int32_t CommonMain() {
 // VERIFY: 8f0a8d05 manual
 // OFFSET: 0x00404A80
 void ListInterfaceArchive(const char* prefix, int32_t (*callback)(const char* fileName, void* param), void* param) {
-    if (s_archiveHandles.m_data[s_firstBaseArchive + 1]) {
-        ListArchives(prefix, 1, callback, param);
+    if (s_archiveHandles.m_data[s_firstBaseArchive + ARCHIVE_INDEX_INTERFACE]) {
+        ListArchives(prefix, ARCHIVE_INDEX_INTERFACE, callback, param);
     } else {
-        ListArchives(prefix, 19, callback, param);
+        ListArchives(prefix, ARCHIVE_INDEX_LOCALE, callback, param);
     }
 }
 
@@ -1951,32 +1951,32 @@ int32_t Packet_SMSG_TRANSFER_ABORTED(void* param, NETMESSAGE msgId, uint32_t tim
         char token[64];
 
         switch (reason) {
-            case 1:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_ERROR:
                 text = FrameScript_GetText("TRANSFER_ABORT_ERROR", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 2:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_MAX_PLAYERS:
                 text = FrameScript_GetText("TRANSFER_ABORT_MAX_PLAYERS", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 3:
-            case 12:
-            case 13:
-            case 14:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_NOT_FOUND:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_UNKNOWN_12:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_UNKNOWN_13:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_UNKNOWN_14:
                 text = FrameScript_GetText("TRANSFER_ABORT_NOT_FOUND", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 4:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_TOO_MANY_INSTANCES:
                 text = FrameScript_GetText("TRANSFER_ABORT_TOO_MANY_INSTANCES", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 6:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_ZONE_IN_COMBAT:
                 text = FrameScript_GetText("TRANSFER_ABORT_ZONE_IN_COMBAT", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 7: {
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_INSUFFICIENT_EXPANSION: {
                 uint8_t expansion;
                 msg->Get(expansion);
                 SStrPrintf(token, sizeof(token), "TRANSFER_ABORT_INSUF_EXPAN_LVL%d", expansion);
                 text = FrameScript_GetText(token, -1, GENDER_NOT_APPLICABLE);
                 break;
             }
-            case 8: {
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_DIFFICULTY: {
                 uint8_t difficulty;
                 msg->Get(difficulty);
                 MapDifficultyRec* entry = GetMapDifficultyEntryByMapIdAndDifficulty(map->m_id, difficulty, nullptr);
@@ -1989,7 +1989,7 @@ int32_t Packet_SMSG_TRANSFER_ABORTED(void* param, NETMESSAGE msgId, uint32_t tim
 
                 break;
             }
-            case 9: {
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_UNIQUE_MESSAGE: {
                 uint8_t message;
                 msg->Get(message);
                 char messageToken[64];
@@ -1997,16 +1997,16 @@ int32_t Packet_SMSG_TRANSFER_ABORTED(void* param, NETMESSAGE msgId, uint32_t tim
                 text = FrameScript_GetText(messageToken, -1, GENDER_NOT_APPLICABLE);
                 break;
             }
-            case 10:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_TOO_MANY_REALM_INSTANCES:
                 text = FrameScript_GetText("TRANSFER_ABORT_TOO_MANY_REALM_INSTANCES", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 11:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_NEED_GROUP:
                 text = FrameScript_GetText("TRANSFER_ABORT_NEED_GROUP", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 15:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_REALM_ONLY:
                 text = FrameScript_GetText("TRANSFER_ABORT_REALM_ONLY", -1, GENDER_NOT_APPLICABLE);
                 break;
-            case 16:
+            case TRANSFER_ABORT_REASON::TRANSFER_ABORT_MAP_NOT_ALLOWED:
                 text = FrameScript_GetText("TRANSFER_ABORT_MAP_NOT_ALLOWED", -1, GENDER_NOT_APPLICABLE);
                 break;
         }
@@ -2014,7 +2014,7 @@ int32_t Packet_SMSG_TRANSFER_ABORTED(void* param, NETMESSAGE msgId, uint32_t tim
         if (text && *text) {
             char buffer[1024];
             SStrPrintf(buffer, sizeof(buffer), text, map->m_mapName);
-            CGChat::AddChatMessage(buffer, 0, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID{ 0 }, 0, WOWGUID{ 0 }, 0, false, nullptr);
+            CGChat::AddChatMessage(buffer, CHAT_MSG_SYSTEM, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID{ 0 }, 0, WOWGUID{ 0 }, 0, false, nullptr);
         }
     }
 

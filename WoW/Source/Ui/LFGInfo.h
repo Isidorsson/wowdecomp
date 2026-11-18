@@ -155,6 +155,19 @@ struct LFGRoleCheckMember {
     /* 0014 */ uint32_t unused_0014;
 };
 
+// SMSG_LFG_TELEPORT_DENIED reason. Names follow the error the client shows for each value
+// (inferred); reasons 5 and 7 are silent, 3 and unlisted values show ERR_CLIENT_LOCKED_OUT.
+enum LFG_TELEPORT_DENIED_REASON : uint32_t {
+    LFG_TELEPORT_DENIED_NONE = 0,
+    LFG_TELEPORT_DENIED_PLAYER_DEAD = 1,
+    LFG_TELEPORT_DENIED_FALLING = 2,
+    LFG_TELEPORT_DENIED_UNKNOWN_3 = 3,
+    LFG_TELEPORT_DENIED_FATIGUE = 4,
+    LFG_TELEPORT_DENIED_UNKNOWN_5 = 5,
+    LFG_TELEPORT_DENIED_INVALID_LOCATION = 6,
+    LFG_TELEPORT_DENIED_UNKNOWN_7 = 7,
+};
+
 class LfgDungeonsRec;
 class CGLookingForGroup {
     public:
@@ -167,6 +180,12 @@ class CGLookingForGroup {
         LFG_TYPE_HEROIC_DUNGEON = 5,
         LFG_TYPE_RANDOM_DUNGEON = 6,
         NUM_LFG_TYPES = 7,
+    };
+
+    // Packed LFG slot: LFGDungeons record ID in the low 24 bits, DUNGEON_TYPE in the high byte.
+    enum SLOT_PACKING : int32_t {
+        SLOT_DUNGEON_ID_MASK = 0x00FFFFFF,
+        SLOT_TYPE_SHIFT = 24,
     };
 
     enum SORT_COLUMN : int32_t {
@@ -205,7 +224,15 @@ class CGLookingForGroup {
     static LFGPartyLockInfo m_partyLockInfo;
     static LFGRewardInfo m_reward;
     static LFGQueueStatus m_queueStatus;
-    static int32_t m_roleCheckState;
+    // Role check state from SMSG_LFG_ROLE_CHECK_UPDATE (names inferred from the client's reactions).
+    enum ROLE_CHECK_STATE : int32_t {
+        ROLE_CHECK_NONE = 0,
+        ROLE_CHECK_IN_PROGRESS = 2, // GetLFGRoleUpdate reports it as in progress; unconfirmed members get LFG_ROLE_CHECK_SHOW.
+        ROLE_CHECK_ABORTED = 5, // ERR_LFG_ROLE_CHECK_ABORTED.
+        ROLE_CHECK_UNKNOWN_6 = 6, // Plays the same failure sound as ROLE_CHECK_ABORTED, without the error text.
+    };
+
+    static int32_t m_roleCheckState; // ROLE_CHECK_STATE
     static TSGrowableArray<uint32_t> m_roleCheckSlots;
     static TSGrowableArray<LFGRoleCheckMember> m_roleCheckMembers;
     static void EnterWorld();

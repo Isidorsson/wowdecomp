@@ -61,7 +61,7 @@ std::string DevRemoteDescribeUnit(const std::string& which) {
     snprintf(buffer, sizeof(buffer),
         ",\"mapId\":%u,\"standState\":%u,\"clientStandState\":%u,\"animStandState\":%u,\"baseAnim\":%u,\"torsoAnim\":%u,\"pendingAnim\":%d,\"awaitingEndAnim\":%d,\"moveFlags\":\"0x%08X\",\"animFlags\":\"0x%08X\",\"castSpellId\":%u}\n",
         ClntObjMgrGetMapID(),
-        unit->m_unit->m_unitFieldBytes1[0],
+        unit->m_unit->m_standState,
         static_cast<uint32_t>(unit->GetClientStandState()),
         static_cast<uint32_t>(unit->m_animStandState),
         unit->GetCurrentBaseAnimId(),

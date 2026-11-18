@@ -38,7 +38,7 @@ static void FillRace(ServedRaceRecord& served, const Retail::ServedRace& race) {
     served.prefix = race.prefix;
     served.name = race.name;
     rec.m_id = static_cast<int32_t>(race.id);
-    rec.m_flags = race.flags;
+    rec.m_flags = static_cast<ChrRacesRec::RACE_FLAGS>(race.flags);
     rec.m_maleDisplayID = static_cast<int32_t>(race.displays[0]);
     rec.m_femaleDisplayID = static_cast<int32_t>(race.displays[1]);
     rec.m_clientPrefix = served.prefix.c_str();

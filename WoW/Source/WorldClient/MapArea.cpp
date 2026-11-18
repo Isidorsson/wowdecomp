@@ -57,8 +57,8 @@ void CMapArea::Purge() {
     for (CMapBaseObjLink* link = this->m_chunkLinkList.Head(); link;) {
         CMapChunk* chunk = static_cast<CMapChunk*>(link->m_owner);
         CMapBaseObjLink* next = this->m_chunkLinkList.Next(link);
-        this->m_mapChunks[16 * chunk->m_aIndex.y + chunk->m_aIndex.x] = nullptr;
-        this->m_chunkInfo[16 * chunk->m_aIndex.y + chunk->m_aIndex.x].m_flags = 0;
+        this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * chunk->m_aIndex.y + chunk->m_aIndex.x] = nullptr;
+        this->m_chunkInfo[MAP_CHUNKS_PER_AREA_AXIS * chunk->m_aIndex.y + chunk->m_aIndex.x].m_flags = 0;
         CMap::FreeBaseObjLink(link);
         chunk->Purge();
         CMap::FreeChunk(chunk);
@@ -89,15 +89,15 @@ bool CWorldScene::InsideFrustumRect(CiRect* rect) {
 // VERIFY: 8d38ed01 manual
 // OFFSET: 0x007D6810
 void CMapArea::BatchChunks(const C2iVector& pos) {
-    int32_t index = 16 * pos.y + pos.x;
+    int32_t index = MAP_CHUNKS_PER_AREA_AXIS * pos.y + pos.x;
 
-    CMapChunk* chunks[4];
+    CMapChunk* chunks[MAP_CHUNKS_PER_BATCH];
     chunks[0] = this->m_mapChunks[index];
-    chunks[1] = this->m_mapChunks[index + 16];
-    chunks[2] = this->m_mapChunks[16 * pos.y + 1 + pos.x];
-    chunks[3] = this->m_mapChunks[16 * pos.y + 17 + pos.x];
+    chunks[1] = this->m_mapChunks[index + MAP_CHUNKS_PER_AREA_AXIS];
+    chunks[2] = this->m_mapChunks[index + 1];
+    chunks[3] = this->m_mapChunks[index + MAP_CHUNKS_PER_AREA_AXIS + 1];
 
-    for (int32_t i = 0; i < 4; i++) {
+    for (int32_t i = 0; i < MAP_CHUNKS_PER_BATCH; i++) {
         if (!chunks[i]) {
             return;
         }
@@ -121,14 +121,14 @@ void CMapArea::BatchChunks(const C2iVector& pos) {
         int32_t secondStart = 1;
         int32_t firstMerge = mergeTop;
         int32_t secondMerge = mergeBottom;
-        uint8_t orientation = 2;
+        uint8_t orientation = CMapRenderChunk::BATCH_FLAGS::BATCH_PAIR_HORIZONTAL;
 
         if (vertical > horizontal) {
             firstMerge = mergeLeft;
             firstPartner = 1;
             secondStart = 2;
             secondMerge = mergeRight;
-            orientation = 1;
+            orientation = CMapRenderChunk::BATCH_FLAGS::BATCH_PAIR_VERTICAL;
         }
 
         if (firstMerge) {
@@ -160,7 +160,7 @@ void CMapArea::BatchChunks(const C2iVector& pos) {
 // VERIFY: bb694f33 manual
 // OFFSET: 0x007D6980
 void CMapArea::LoadTerrainTexture(CMapAreaTexture* areaTexture, int32_t textureId) {
-    bool shaders = g_theGxDevicePtr->Caps().m_texTarget[1] && g_theGxDevicePtr->Caps().m_shaderTargets[0] && g_theGxDevicePtr->Caps().m_shaderTargets[4];
+    bool shaders = g_theGxDevicePtr->Caps().m_texTarget[1] && g_theGxDevicePtr->Caps().m_shaderTargets[GxSh_Vertex] && g_theGxDevicePtr->Caps().m_shaderTargets[GxSh_Pixel];
 
     uint8_t flags = 0;
 
@@ -168,8 +168,8 @@ void CMapArea::LoadTerrainTexture(CMapAreaTexture* areaTexture, int32_t textureI
         flags = this->m_textureFlags[textureId];
     }
 
-    if ((flags & 0x1) || !CMap::enableSpecularTerrain) {
-        if (!(flags & 0x1) || shaders) {
+    if ((flags & TEXTURE_FLAG_NO_SPECULAR) || !CMap::enableSpecularTerrain) {
+        if (!(flags & TEXTURE_FLAG_NO_SPECULAR) || shaders) {
             areaTexture->m_texture = CMap::LoadTexture(areaTexture->m_textureName);
         } else {
             CImVector color;
@@ -198,10 +198,10 @@ void CMapArea::PurgeChunks(CiRect* chunkRect) {
 
     for (int32_t y = minY; y <= maxY; y++) {
         for (int32_t x = minX; x <= maxX; x++) {
-            CMapChunk* chunk = this->m_mapChunks[16 * y + x];
+            CMapChunk* chunk = this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * y + x];
 
             if (chunk) {
-                this->m_mapChunks[16 * y + x] = nullptr;
+                this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * y + x] = nullptr;
                 CMap::FreeBaseObjLink(chunk->m_parentLinkList.Head());
                 CMapArea::PurgeChunk(chunk);
             }
@@ -213,15 +213,15 @@ void CMapArea::PurgeChunks(CiRect* chunkRect) {
 // OFFSET: 0x007D6B30
 CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     wxl::seam::MapArea::PrepareChunk::Before(this, chunkX, chunkY);
-    int32_t index = chunkX + 16 * chunkY;
+    int32_t index = chunkX + MAP_CHUNKS_PER_AREA_AXIS * chunkY;
 
     bool firstUse = true;
 
-    if (this->m_chunkInfo[index].m_flags & 0x1) {
+    if (this->m_chunkInfo[index].m_flags & SMChunkInfo::F_PREPARED) {
         firstUse = false;
     }
 
-    this->m_chunkInfo[index].m_flags |= 0x1;
+    this->m_chunkInfo[index].m_flags |= SMChunkInfo::F_PREPARED;
 
     CMapChunk* chunk = CMap::AllocMapChunk();
     CMapBaseObjLink* link = CMap::AllocBaseObjLink(chunk);
@@ -229,7 +229,7 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     this->m_chunkLinkList.LinkToTail(link);
 
     chunk->m_aIndex.x = chunkX;
-    chunk->m_flags = static_cast<MapObjFlag>(0);
+    chunk->m_flags = MAPOBJ_FLAG_NONE;
     chunk->m_aIndex.y = chunkY;
     chunk->m_cOffset.x = chunkX + this->m_tileChunkIndex.x;
     chunk->m_cOffset.y = chunkY + this->m_tileChunkIndex.y;
@@ -245,13 +245,13 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
 // OFFSET: 0x007D6BF0
 void CMapArea::Update(int32_t addToScene, CiRect* chunkRect) {
     for (int32_t chunkY = chunkRect->minY; chunkY <= chunkRect->maxY; chunkY++) {
-        int32_t localY = chunkY & 0xF;
+        int32_t localY = chunkY & MAP_CHUNK_INDEX_MASK;
 
         for (int32_t chunkX = chunkRect->minX; chunkX <= chunkRect->maxX; chunkX++) {
-            int32_t localX = chunkX & 0xF;
+            int32_t localX = chunkX & MAP_CHUNK_INDEX_MASK;
 
             if (chunkX >= CWorld::gbChunkRect.minX && chunkX <= CWorld::gbChunkRect.maxX && chunkY >= CWorld::gbChunkRect.minY && chunkY <= CWorld::gbChunkRect.maxY) {
-                CMapChunk** slot = &this->m_mapChunks[localX + 16 * localY];
+                CMapChunk** slot = &this->m_mapChunks[localX + MAP_CHUNKS_PER_AREA_AXIS * localY];
                 CMapChunk* chunk = *slot;
 
                 if (!chunk) {
@@ -264,10 +264,10 @@ void CMapArea::Update(int32_t addToScene, CiRect* chunkRect) {
                     chunk->CullAndBucketChunk();
                 }
             } else {
-                CMapChunk* chunk = this->m_mapChunks[16 * localY + localX];
+                CMapChunk* chunk = this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * localY + localX];
 
                 if (chunk) {
-                    this->m_mapChunks[16 * chunk->m_aIndex.y + chunk->m_aIndex.x] = nullptr;
+                    this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * chunk->m_aIndex.y + chunk->m_aIndex.x] = nullptr;
                     CMap::FreeBaseObjLink(chunk->m_parentLinkList.Head());
                     CMapArea::PurgeChunk(chunk);
                 }
@@ -322,7 +322,7 @@ void CMapArea::ProcessIffChunks() {
     this->m_modelFilenamesOffsets = reinterpret_cast<uint32_t*>(&reinterpret_cast<SIffChunk*>(header + this->m_header->m_mmid)->m_data);
     this->m_wmoFilenamesOffsets = reinterpret_cast<uint32_t*>(&reinterpret_cast<SIffChunk*>(header + this->m_header->m_mwid)->m_data);
 
-    if (this->m_header->m_flags & 0x1) {
+    if (this->m_header->m_flags & SMAreaHeader::FLAGS::HAS_FLYING_BBOX) {
         this->m_flyingBbox = reinterpret_cast<int16_t*>(&reinterpret_cast<SIffChunk*>(header + this->m_header->m_mfbo)->m_data);
     }
 
@@ -398,7 +398,7 @@ void CMapArea::Load(const char* fileName) {
     this->m_asyncObject->m_buffer = this->m_fileBuffer;
     this->m_asyncObject->m_size = this->m_fileSize;
     this->m_asyncObject->m_userArg = this;
-    this->m_asyncObject->m_userPostloadCallback = reinterpret_cast<void*>(&CMapArea::AsyncCallback);
+    this->m_asyncObject->m_userPostloadCallback = &CMapArea::AsyncCallback;
     AsyncFileReadObject(this->m_asyncObject, 0);
 }
 
@@ -468,32 +468,32 @@ void CMapArea::QueryLiquidSounds(C3Vector* pos, float radius, TSGrowableArray<Wo
     float relY = -(pos->y - this->m_topLeft2.y);
     int32_t chunkX = CMath::fint_(-(pos->x - this->m_topLeft2.x) * OO_COORD_TO_CHUNK - 0.5f);
     int32_t chunkY = CMath::fint_(relY * OO_COORD_TO_CHUNK - 0.5f);
-    int32_t chunkRadius = CMath::fint_(static_cast<float>(ceil(radius * 0.030000001f)) - 0.5f);
+    int32_t chunkRadius = CMath::fint_(static_cast<float>(ceil(radius * OO_COORD_TO_CHUNK_RADIUS)) - 0.5f);
     int32_t rowStart = chunkX - chunkRadius <= 0 ? 0 : chunkX - chunkRadius;
     int32_t colStart = chunkY - chunkRadius <= 0 ? 0 : chunkY - chunkRadius;
-    int32_t rowEnd = chunkX + chunkRadius >= 15 ? 15 : chunkX + chunkRadius;
-    int32_t colEnd = chunkY + chunkRadius >= 15 ? 15 : chunkY + chunkRadius;
+    int32_t rowEnd = chunkX + chunkRadius >= MAP_CHUNKS_PER_AREA_AXIS - 1 ? MAP_CHUNKS_PER_AREA_AXIS - 1 : chunkX + chunkRadius;
+    int32_t colEnd = chunkY + chunkRadius >= MAP_CHUNKS_PER_AREA_AXIS - 1 ? MAP_CHUNKS_PER_AREA_AXIS - 1 : chunkY + chunkRadius;
     float radiusSq = radius * radius;
 
     TSGrowableArray<LiquidChunkAndDistance> chunks;
 
     for (int32_t row = rowStart; row <= rowEnd; row++) {
         for (int32_t col = colStart; col <= colEnd; col++) {
-            CMapChunk* chunk = this->m_mapChunks[row * 16 + col];
+            CMapChunk* chunk = this->m_mapChunks[row * MAP_CHUNKS_PER_AREA_AXIS + col];
 
             if (!chunk) {
                 continue;
             }
 
             for (CChunkLiquid* liquid = chunk->m_liquidChunkLinkList.Head(); liquid; liquid = chunk->m_liquidChunkLinkList.Next(liquid)) {
-                float height = (liquid->m_height.y + liquid->m_height.x) * 0.5f;
+                float height = (liquid->m_height.m_h + liquid->m_height.m_l) * 0.5f;
                 LiquidChunkAndDistance* entry = chunks.New();
                 entry->m_chunk = chunk;
                 entry->m_liquid = liquid;
-                float dx = chunk->m_topLeftCoords.x - 16.666666f - pos->x;
-                float dy = chunk->m_topLeftCoords.y - 16.666666f - pos->y;
+                float dx = chunk->m_topLeftCoords.x - HALF_LIQUID_TILE_GRID_SIZE - pos->x;
+                float dy = chunk->m_topLeftCoords.y - HALF_LIQUID_TILE_GRID_SIZE - pos->y;
                 float dz = height - pos->z;
-                entry->m_distance = dx * dx + dz * dz + dy * dy - 277.77777f;
+                entry->m_distance = dx * dx + dz * dz + dy * dy - HALF_LIQUID_TILE_GRID_SIZE_SQ;
             }
         }
     }
@@ -511,11 +511,11 @@ void CMapArea::QueryLiquidSounds(C3Vector* pos, float radius, TSGrowableArray<Wo
             CMapChunk* chunk = entry->m_chunk;
             float dx = chunk->m_topLeftCoords.x - pos->x;
             float dy = chunk->m_topLeftCoords.y - pos->y;
-            float dz = (liquid->m_height.y + liquid->m_height.x) * 0.5f - pos->z;
+            float dz = (liquid->m_height.m_h + liquid->m_height.m_l) * 0.5f - pos->z;
 
-            for (uint32_t row = 0; row < 8; row++) {
-                for (uint32_t col = 0; col < 8; col++) {
-                    if ((liquid->m_tiles[row * 8 + col] & 0xF) != 0xF) {
+            for (uint32_t row = 0; row < LIQUID_TILES_PER_CHUNK_AXIS; row++) {
+                for (uint32_t col = 0; col < LIQUID_TILES_PER_CHUNK_AXIS; col++) {
+                    if ((reinterpret_cast<const uint8_t*>(liquid->m_tiles)[row * LIQUID_TILES_PER_CHUNK_AXIS + col] & 0xF) != 0xF) {
                         if (dx * dx + dy * dy + dz * dz > radiusSq) {
                             continue;
                         }
@@ -530,14 +530,14 @@ void CMapArea::QueryLiquidSounds(C3Vector* pos, float radius, TSGrowableArray<Wo
                     dy -= SMOLTILE_SIZE;
                 }
 
-                dy += 33.333332f;
+                dy += LIQUID_TILE_GRID_SIZE;
                 dx -= SMOLTILE_SIZE;
             }
         } else {
             CMapChunk* chunk = entry->m_chunk;
             float relTileY = -(pos->y - chunk->m_topLeftCoords.y);
             float relTileX = -(pos->x - chunk->m_topLeftCoords.x);
-            int32_t tileRadius = CMath::fint_(static_cast<float>(ceil(radius * 0.24000001f)) - 0.5f);
+            int32_t tileRadius = CMath::fint_(static_cast<float>(ceil(radius * OOSMOLTILE_SIZE)) - 0.5f);
             int32_t tileY = CMath::fint_(relTileY * OO_COORD_TO_SUBCHUNK - 0.5f);
             int32_t tileX = CMath::fint_(relTileX * OO_COORD_TO_SUBCHUNK - 0.5f);
             int32_t tileRowStart = tileX - tileRadius;
@@ -567,7 +567,7 @@ void CMapArea::QueryLiquidSounds(C3Vector* pos, float radius, TSGrowableArray<Wo
 
             float dx = chunk->m_topLeftCoords.x - static_cast<float>(tileRowStart) * SMOLTILE_SIZE - HALF_SMOLTILE_SIZE - pos->x;
             float dy = chunk->m_topLeftCoords.y - static_cast<float>(tileColStart) * SMOLTILE_SIZE - HALF_SMOLTILE_SIZE - pos->y;
-            float dz = (liquid->m_height.y + liquid->m_height.x) * 0.5f - pos->z;
+            float dz = (liquid->m_height.m_h + liquid->m_height.m_l) * 0.5f - pos->z;
 
             int32_t colBegin = tileColStart - liquid->m_tileBegin.y;
             int32_t colEnd = tileColEnd - liquid->m_tileBegin.y;

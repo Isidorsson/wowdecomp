@@ -1101,7 +1101,7 @@ namespace WarcraftXL::Binding {
             return WXL_FALSE;
         }
         // AttachToParent drops a request for a point a loaded parent lacks without saying so.
-        if (!to_root && (to->m_fFlags & 1)) {
+        if (!to_root && (to->m_runtimeFlags & 1)) {
             M2Data* data = to->m_shared->m_data;
             uint32_t index = attachment < data->m_attachmentIndicesById.m_count ? data->m_attachmentIndicesById[attachment] : 0xFFFF;
             if (index == 0xFFFF) {
@@ -1224,7 +1224,7 @@ namespace WarcraftXL::Binding {
             return WXL_FALSE;
         }
         *attachment = child->m_attachmentId;
-        *to_root = (child->m_fFlags & 0x40000) ? WXL_TRUE : WXL_FALSE;
+        *to_root = (child->m_runtimeFlags & 0x40000) ? WXL_TRUE : WXL_FALSE;
         return WXL_TRUE;
     }
 
@@ -1250,7 +1250,7 @@ namespace WarcraftXL::Binding {
 
     wxl_bool WXL_CALL m2_attachment_point(const void* model, uint32_t attachment, wxl_vec3* out) {
         const CM2Model* m = static_cast<const CM2Model*>(model);
-        if (!m || !out || !(m->m_fFlags & 1)) {
+        if (!m || !out || !(m->m_runtimeFlags & 1)) {
             return WXL_FALSE;
         }
         const M2Data* data = m->m_shared->m_data;
@@ -1272,7 +1272,7 @@ namespace WarcraftXL::Binding {
 
     wxl_bool WXL_CALL m2_skeleton(void* model, wxl_core_m2_skeleton* out) {
         CM2Model* m = static_cast<CM2Model*>(model);
-        if (!m || !out || !(m->m_fFlags & 1) || !m->m_boneMatrices) {
+        if (!m || !out || !(m->m_runtimeFlags & 1) || !m->m_boneMatrices) {
             return WXL_FALSE;
         }
         const M2Data* data = m->m_shared->m_data;
@@ -1321,7 +1321,7 @@ namespace WarcraftXL::Binding {
         }
         CM2Model* m = static_cast<CM2Model*>(model);
         CM2Scene* s = static_cast<CM2Scene*>(scene);
-        if (m->m_fFlags & 0x1000) {
+        if (m->m_runtimeFlags & 0x1000) {
             m->AnimateMTSimple(&s->m_view, C3Vector(1.0f, 1.0f, 1.0f), C3Vector(0.0f, 0.0f, 0.0f), 1.0f, 1.0f);
         } else {
             m->AnimateMT(&s->m_view, C3Vector(1.0f, 1.0f, 1.0f), C3Vector(0.0f, 0.0f, 0.0f), 1.0f, 1.0f);
@@ -1755,6 +1755,17 @@ namespace WarcraftXL::Binding {
 
     // --- unit.def, item.def: what the client works out of an object ----------------------------
 
+    // UNIT_FIELD_BYTES_0 packed again from the four bytes the client names (race, class, sex, power type).
+    uint32_t WXL_CALL unit_bytes0(const void* object) {
+        const CGUnit_C* unit = static_cast<const CGUnit_C*>(Object(object));
+        const CGUnitData* data = unit ? unit->m_unit : nullptr;
+        if (!data) {
+            return 0;
+        }
+        return static_cast<uint32_t>(data->m_raceID) | (static_cast<uint32_t>(data->m_classID) << 8) |
+               (static_cast<uint32_t>(data->m_sex) << 16) | (static_cast<uint32_t>(data->m_displayPower) << 24);
+    }
+
     wxl_bool WXL_CALL unit_speed(const void* object, uint32_t index, float* out) {
         const CGUnit_C* unit = static_cast<const CGUnit_C*>(Object(object));
         const CMovementShared* movement = unit ? unit->m_movement : nullptr;
@@ -1955,8 +1966,8 @@ namespace WarcraftXL::Binding {
         Give(&out->up, cam->Up());
         out->fov = cam->FOV();
         out->fov_base = cam->m_fov;
-        out->near_z = cam->m_nearZ;
-        out->far_z = cam->m_farZ;
+        out->near_z = cam->m_clipRange.m_l;
+        out->far_z = cam->m_clipRange.m_h;
         out->aspect = cam->m_aspect;
         Give(&out->pivot, cam->m_targetPosition);
         out->pivot.z += cam->m_height;
@@ -2179,8 +2190,8 @@ namespace WarcraftXL::Binding {
         model->SetAnimating(1);
         if (model->IsLoaded(0, 0) && !model->m_attachParent) {
             const uint32_t visible = flags & 1;
-            model->m_fFlags = (model->m_fFlags & ~0x8u) | (visible << 3);
-            model->m_fFlags = (model->m_fFlags & ~0x10000u) | (visible << 16);
+            model->m_runtimeFlags = (model->m_runtimeFlags & ~0x8u) | (visible << 3);
+            model->m_runtimeFlags = (model->m_runtimeFlags & ~0x10000u) | (visible << 16);
         }
         return 1;
     }
@@ -2225,7 +2236,7 @@ namespace WarcraftXL::Binding {
         m->SetWorldTransform(PlacementMatrix(*placement));
         // Its projected batches lie on the terrain whatever the projected-textures option says, as
         // the client's own spell effects of such spells do (CEffect::PostInitialize).
-        m->m_fFlags |= 0x4;
+        m->m_runtimeFlags |= 0x4;
         C44Matrix world = m->m_worldTransform;
         CMapEntity*& entity = WorldEntities()[m];
         if (!entity) {
@@ -2260,7 +2271,7 @@ namespace WarcraftXL::Binding {
         if (entity) {
             World::ObjectDestroy(entity);
         }
-        m->m_fFlags &= ~(0x8u | 0x10000u);
+        m->m_runtimeFlags &= ~(0x8u | 0x10000u);
     }
 
     void WXL_CALL m2_set_transform(void* model, const wxl_m2_placement* placement) {
@@ -2274,7 +2285,7 @@ namespace WarcraftXL::Binding {
         if (!m) {
             return;
         }
-        if (!(m->m_fFlags & 1)) {
+        if (!(m->m_runtimeFlags & 1)) {
             PendingAnims()[m] = PendingAnim{anim, speed};
             return;
         }
@@ -2282,12 +2293,12 @@ namespace WarcraftXL::Binding {
     }
 
     wxl_bool WXL_CALL m2_loaded(const void* model) {
-        return model && (static_cast<const CM2Model*>(model)->m_fFlags & 1) ? WXL_TRUE : WXL_FALSE;
+        return model && (static_cast<const CM2Model*>(model)->m_runtimeFlags & 1) ? WXL_TRUE : WXL_FALSE;
     }
 
     uint32_t WXL_CALL m2_animation_length(void* model, uint32_t anim) {
         CM2Model* m = static_cast<CM2Model*>(model);
-        if (!m || !(m->m_fFlags & 1) || !m->HasSequence(anim)) {
+        if (!m || !(m->m_runtimeFlags & 1) || !m->HasSequence(anim)) {
             return 0;
         }
         M2SequenceInfo info;
@@ -2310,7 +2321,7 @@ namespace WarcraftXL::Binding {
 
     wxl_bool WXL_CALL m2_attachment_world(void* model, uint32_t attachment, wxl_vec3* out) {
         CM2Model* m = static_cast<CM2Model*>(model);
-        if (!m || !out || !(m->m_fFlags & 1) || !m->m_scene || !m->HasAttachment(attachment)) {
+        if (!m || !out || !(m->m_runtimeFlags & 1) || !m->m_scene || !m->HasAttachment(attachment)) {
             return WXL_FALSE;
         }
         const C3Vector position = m->GetAttachmentPosition(attachment);
@@ -2326,7 +2337,7 @@ namespace WarcraftXL::Binding {
 
     wxl_bool WXL_CALL m2_bones(void* model, wxl_m2_bones* out) {
         CM2Model* m = static_cast<CM2Model*>(model);
-        if (!m || !out || !(m->m_fFlags & 1) || !m->m_boneMatrices || !m->m_scene || !m->m_shared || !m->m_shared->m_data) {
+        if (!m || !out || !(m->m_runtimeFlags & 1) || !m->m_boneMatrices || !m->m_scene || !m->m_shared || !m->m_shared->m_data) {
             return WXL_FALSE;
         }
         const CM2Shared* shared = m->m_shared;
@@ -2481,7 +2492,7 @@ namespace WarcraftXL::Binding {
     void WXL_CALL unit_animation_speed(void* object, uint32_t anim, float speed) {
         CGUnit_C* unit = UnitOf(object);
         CM2Model* model = unit ? unit->m_worldModel : nullptr;
-        if (!model || !(model->m_fFlags & 1)) {
+        if (!model || !(model->m_runtimeFlags & 1)) {
             return;
         }
         if (model->GetBoneSequenceId(0xFFFFFFFF) == anim) {

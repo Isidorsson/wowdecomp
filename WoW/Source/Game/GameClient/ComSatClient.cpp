@@ -31,7 +31,7 @@
 #include "GameVersion.h"
 
 // STATIC: 0x00D31AA0
-COMSATDATA s_comsatData[32];
+COMSATDATA s_comsatData[MAX_VOICE_SESSIONS];
 
 // STATIC: 0x00D37CA0
 int32_t s_voiceActivation;
@@ -348,21 +348,21 @@ static void ResetVoiceVolumeState() {
 
     if (s_cvarSoundSFXVolume) {
         s_sfxVolumeBase = s_cvarSoundSFXVolume->m_floatValue;
-        SI2::SetChannelGroupVolume(0, s_sfxVolumeBase);
+        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_SFX, s_sfxVolumeBase);
     } else {
         s_sfxVolumeBase = 0.0f;
     }
 
     if (s_cvarSoundMusicVolume) {
         s_musicVolumeBase = s_cvarSoundMusicVolume->m_floatValue;
-        SI2::SetChannelGroupVolume(1, s_musicVolumeBase);
+        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC, s_musicVolumeBase);
     } else {
         s_musicVolumeBase = 0.0f;
     }
 
     if (s_cvarSoundAmbienceVolume) {
         s_ambienceVolumeBase = s_cvarSoundAmbienceVolume->m_floatValue;
-        SI2::SetChannelGroupVolume(2, s_ambienceVolumeBase);
+        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE, s_ambienceVolumeBase);
     } else {
         s_ambienceVolumeBase = 0.0f;
     }
@@ -465,7 +465,7 @@ void UpdatePushToTalkKey() {
 // VERIFY: 968200fd manual
 // OFFSET: 0x007DB600
 int32_t ComSatClient_IsTalkerSquelched(WOWGUID guid, uint32_t session) {
-    if (!guid || session > 31) {
+    if (!guid || session >= MAX_VOICE_SESSIONS) {
         return 0;
     }
 
@@ -474,7 +474,7 @@ int32_t ComSatClient_IsTalkerSquelched(WOWGUID guid, uint32_t session) {
 
     for (int32_t i = 0; i < static_cast<int32_t>(data.m_numMembers); i++) {
         if (data.m_members[i].m_guid == guid) {
-            int32_t result = data.m_members[i].m_flags & 0x8;
+            int32_t result = data.m_members[i].m_flags & COMSATMEMBER::F_TALKER_SQUELCHED;
             s_comsatDeviceLock.Leave();
             return result;
         }
@@ -494,7 +494,7 @@ int32_t ComSatClient_IsTalkerSquelchedInChannel(WOWGUID guid, int32_t type, cons
 // VERIFY: 75ebd9f3 manual
 // OFFSET: 0x007DB6E0
 int32_t ComSatClient_IsMemberVoiceActive(WOWGUID guid, uint32_t session) {
-    if (!guid || session > 31) {
+    if (!guid || session >= MAX_VOICE_SESSIONS) {
         return 0;
     }
 
@@ -503,7 +503,7 @@ int32_t ComSatClient_IsMemberVoiceActive(WOWGUID guid, uint32_t session) {
 
     for (int32_t i = 0; i < static_cast<int32_t>(data.m_numMembers); i++) {
         if (data.m_members[i].m_guid == guid) {
-            int32_t result = data.m_members[i].m_flags & 0x40;
+            int32_t result = data.m_members[i].m_flags & COMSATMEMBER::F_TALKER_ACTIVE;
             s_comsatDeviceLock.Leave();
             return result;
         }
@@ -523,7 +523,7 @@ int32_t ComSatClient_IsMemberInVoiceSession(WOWGUID guid, int32_t type, const ch
 // VERIFY: 8c8597f1 manual
 // OFFSET: 0x007DB7A0
 int32_t ComSatClient_GetMemberVoiceStatus(WOWGUID guid, uint32_t session) {
-    if (!guid || session > 31) {
+    if (!guid || session >= MAX_VOICE_SESSIONS) {
         return 0;
     }
 
@@ -532,7 +532,7 @@ int32_t ComSatClient_GetMemberVoiceStatus(WOWGUID guid, uint32_t session) {
 
     for (int32_t i = 0; i < static_cast<int32_t>(data.m_numMembers); i++) {
         if (data.m_members[i].m_guid == guid) {
-            int32_t result = data.m_members[i].m_flags & 0x4;
+            int32_t result = data.m_members[i].m_flags & COMSATMEMBER::F_TALKER_ENABLED;
             s_comsatDeviceLock.Leave();
             return result;
         }
@@ -628,7 +628,7 @@ int32_t ComSatClient_FindSessionByTypeAndName(int32_t type, const char* name) {
         return -1;
     }
 
-    for (int32_t i = 0; i < 32; i++) {
+    for (int32_t i = 0; i < MAX_VOICE_SESSIONS; i++) {
         COMSATDATA* data = &s_comsatData[i];
 
         if (data->m_sessionID && data->m_type == type && (type || !SStrCmpUTF8I(data->m_name, name, 0x7FFFFFFF))) {
@@ -796,12 +796,12 @@ void ComSatClient_LeaveAllSessions(WOWGUID guid) {
         int32_t index = 0;
 
         while (!static_cast<uint32_t>(s_comsatData[index].m_sessionID)) {
-            if (++index >= 32) {
+            if (++index >= MAX_VOICE_SESSIONS) {
                 break;
             }
         }
 
-        if (index < 32) {
+        if (index < MAX_VOICE_SESSIONS) {
             comsat->SessionRemove(s_comsatData[index].m_sessionID, guid.m_guid);
             comsat->SessionDestroy(s_comsatData[index].m_sessionID);
             ComSatClient_LeaveSessionNotifyAll(index);
@@ -845,7 +845,7 @@ static bool FillComsatData(uint64_t session, int32_t type, const char* name) {
     int32_t index = -1;
     int32_t i;
 
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < MAX_VOICE_SESSIONS; i++) {
         if (s_comsatData[i].m_sessionID == session) {
             break;
         }
@@ -855,7 +855,7 @@ static bool FillComsatData(uint64_t session, int32_t type, const char* name) {
         }
     }
 
-    if (i < 32) {
+    if (i < MAX_VOICE_SESSIONS) {
         index = i;
         s_comsatData[index].m_sessionID = 0;
     }
@@ -966,13 +966,13 @@ void VoiceSessionRosterUpdate(uint64_t session, uint16_t networkId, int32_t type
     comsat->SessionSetTalkerNetworkIdLocal(session, self, selfNetworkId);
     int32_t index;
 
-    for (index = 0; index < 32; index++) {
+    for (index = 0; index < MAX_VOICE_SESSIONS; index++) {
         if (s_comsatData[index].m_sessionID == session) {
             break;
         }
     }
 
-    if (index < 32 && s_comsatData[index].m_type != type) {
+    if (index < MAX_VOICE_SESSIONS && s_comsatData[index].m_type != type) {
         s_comsatData[index].m_type = static_cast<COMSATDATA::SESSION_TYPE>(type);
 
         if (type) {
@@ -1051,13 +1051,13 @@ void VoiceSessionRosterUpdate(uint64_t session, uint16_t networkId, int32_t type
         }
 
         if (j < FriendList::s_friendList->GetNumIgnores()) {
-            comsat->MuteTalker(0, members[i].m_guid.m_guid, static_cast<ComSat::MuteSetting>(0));
+            comsat->MuteTalker(0, members[i].m_guid.m_guid, ComSat::MUTE_SETTING_MUTE);
             continue;
         }
 
         for (uint32_t k = 0; k < FriendList::s_friendList->GetNumMutes(); k++) {
             if (members[i].m_guid.m_guid == FriendList::s_friendList->GetIgnore(k)) {
-                comsat->MuteTalker(0, members[i].m_guid.m_guid, static_cast<ComSat::MuteSetting>(0));
+                comsat->MuteTalker(0, members[i].m_guid.m_guid, ComSat::MUTE_SETTING_MUTE);
             }
         }
     }
@@ -1107,13 +1107,13 @@ void VoiceSessionLeave(uint64_t talker, uint64_t session, int32_t type) {
     comsat->SessionDestroy(session);
     int32_t index;
 
-    for (index = 0; index < 32; index++) {
+    for (index = 0; index < MAX_VOICE_SESSIONS; index++) {
         if (s_comsatData[index].m_sessionID == session || (type == s_comsatData[index].m_type && (type == COMSATDATA::SESSION_TYPE::PARTY || type == COMSATDATA::SESSION_TYPE::RAID))) {
             break;
         }
     }
 
-    if (index < 32) {
+    if (index < MAX_VOICE_SESSIONS) {
         if (s_currentSession == index) {
             ComSatClient_LeaveSessionNotifyAll(index);
 
@@ -1177,13 +1177,13 @@ void Comsat::VoicePlateStop(uint64_t sessionId, uint64_t guid) {
 
     int32_t index;
 
-    for (index = 0; index < 32; index++) {
+    for (index = 0; index < MAX_VOICE_SESSIONS; index++) {
         if (s_comsatData[index].m_sessionID == sessionId) {
             break;
         }
     }
 
-    if (index >= 32) {
+    if (index >= MAX_VOICE_SESSIONS) {
         return;
     }
 
@@ -1231,13 +1231,13 @@ void Comsat::VoicePlateStart(uint64_t sessionId, uint64_t guid) {
 
     int32_t index;
 
-    for (index = 0; index < 32; index++) {
+    for (index = 0; index < MAX_VOICE_SESSIONS; index++) {
         if (s_comsatData[index].m_sessionID == sessionId) {
             break;
         }
     }
 
-    if (index >= 32) {
+    if (index >= MAX_VOICE_SESSIONS) {
         return;
     }
 
@@ -1276,9 +1276,9 @@ static void InitSoundGroupFadeRates() {
     s_voiceFadeDelayRate = 0.0f == delay ? 0.0f : 1.0f / delay;
     float time = s_cvarStartTalkingTime ? s_cvarStartTalkingTime->m_floatValue : 0.2f;
     s_voiceFadeRate = 0.0f != time ? 1.0f / time : 0.0f;
-    s_sfxVolumeBase = SI2::GetChannelGroupVolume(0);
-    s_musicVolumeBase = SI2::GetChannelGroupVolume(1);
-    s_ambienceVolumeBase = SI2::GetChannelGroupVolume(2);
+    s_sfxVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_SFX);
+    s_musicVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC);
+    s_ambienceVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE);
 
     if (s_cvarSoundSFXVolume && s_cvarChatSoundVolume) {
         s_sfxVolumeDelta = s_cvarChatSoundVolume->m_floatValue * s_cvarSoundSFXVolume->m_floatValue - s_sfxVolumeBase;
@@ -1306,9 +1306,9 @@ static void UpdateSoundGroupFadeRates() {
     s_voiceFadeDelayRate = 0.0f == delay ? 0.0f : 1.0f / delay;
     float time = s_cvarStopTalkingTime ? s_cvarStopTalkingTime->m_floatValue : 3.0f;
     s_voiceFadeRate = 0.0f != time ? 1.0f / time : 0.0f;
-    s_sfxVolumeBase = SI2::GetChannelGroupVolume(0);
-    s_musicVolumeBase = SI2::GetChannelGroupVolume(1);
-    s_ambienceVolumeBase = SI2::GetChannelGroupVolume(2);
+    s_sfxVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_SFX);
+    s_musicVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC);
+    s_ambienceVolumeBase = SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE);
 
     if (s_cvarSoundSFXVolume) {
         s_sfxVolumeDelta = s_cvarSoundSFXVolume->m_floatValue - s_sfxVolumeBase;
@@ -1454,24 +1454,24 @@ static void ApplySoundGroupFade(uint32_t time) {
                 if (s_cvarSoundSFXVolume && s_cvarChatSoundVolume) {
                     float volume = s_cvarChatSoundVolume->m_floatValue * s_cvarSoundSFXVolume->m_floatValue;
 
-                    if (volume != SI2::GetChannelGroupVolume(0)) {
-                        SI2::SetChannelGroupVolume(0, s_cvarChatSoundVolume->m_floatValue * s_cvarSoundSFXVolume->m_floatValue);
+                    if (volume != SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_SFX)) {
+                        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_SFX, s_cvarChatSoundVolume->m_floatValue * s_cvarSoundSFXVolume->m_floatValue);
                     }
                 }
 
                 if (s_cvarSoundMusicVolume && s_cvarChatMusicVolume) {
                     float volume = s_cvarChatMusicVolume->m_floatValue * s_cvarSoundMusicVolume->m_floatValue;
 
-                    if (volume != SI2::GetChannelGroupVolume(1)) {
-                        SI2::SetChannelGroupVolume(1, s_cvarChatMusicVolume->m_floatValue * s_cvarSoundMusicVolume->m_floatValue);
+                    if (volume != SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC)) {
+                        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC, s_cvarChatMusicVolume->m_floatValue * s_cvarSoundMusicVolume->m_floatValue);
                     }
                 }
 
                 if (s_cvarSoundAmbienceVolume && s_cvarChatAmbienceVolume) {
                     float volume = s_cvarChatAmbienceVolume->m_floatValue * s_cvarSoundAmbienceVolume->m_floatValue;
 
-                    if (volume != SI2::GetChannelGroupVolume(2)) {
-                        SI2::SetChannelGroupVolume(2, s_cvarChatAmbienceVolume->m_floatValue * s_cvarSoundAmbienceVolume->m_floatValue);
+                    if (volume != SI2::GetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE)) {
+                        SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE, s_cvarChatAmbienceVolume->m_floatValue * s_cvarSoundAmbienceVolume->m_floatValue);
                     }
                 }
             }
@@ -1484,9 +1484,9 @@ static void ApplySoundGroupFade(uint32_t time) {
                 s_voiceFadeStartTime = 0.0f;
             }
 
-            SI2::SetChannelGroupVolume(0, fade * s_sfxVolumeDelta + s_sfxVolumeBase);
-            SI2::SetChannelGroupVolume(1, s_musicVolumeDelta * fade + s_musicVolumeBase);
-            SI2::SetChannelGroupVolume(2, s_ambienceVolumeDelta * fade + s_ambienceVolumeBase);
+            SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_SFX, fade * s_sfxVolumeDelta + s_sfxVolumeBase);
+            SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_MUSIC, s_musicVolumeDelta * fade + s_musicVolumeBase);
+            SI2::SetChannelGroupVolume(SI2_SOUND_GROUP_AMBIENCE, s_ambienceVolumeDelta * fade + s_ambienceVolumeBase);
         }
     } else if (s_voiceFadeDelayRate * (now - s_voiceFadeStartTime) >= 1.0) {
         s_voiceFadeDelayRate = 0.0f;

@@ -53,6 +53,7 @@
 #include <ctime>
 #include <malloc.h>
 #include "WoW/Source/Ui/PartyFrame.h"
+#include "WoW/Source/Object/GameObjectDef.h"
 #include "WoW/Source/Ui/RaidInfo.h"
 #include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
@@ -150,11 +151,17 @@ CTexture* s_blipTexture;
 // STATIC: 0x00BEBA3C
 CTexture* s_iconTexture;
 
+// Icon cells in the minimap object icon atlas, a square grid (inferred name).
+static const uint32_t NUM_MINIMAP_ICONS = 196;
+
+// Cells in the class blip atlas, two rows of eight (inferred name).
+static const uint32_t NUM_CLASS_BLIPS = 16;
+
 // STATIC: 0x00BF6148
-static C2Vector s_iconTexCoords[196][4];
+static C2Vector s_iconTexCoords[NUM_MINIMAP_ICONS][4];
 
 // STATIC: 0x00BF79C8
-static C2Vector s_classBlipTexCoords[16][4];
+static C2Vector s_classBlipTexCoords[NUM_CLASS_BLIPS][4];
 
 // STATIC: 0x00BF7BC8
 static C2Vector s_blipTexCoords[32][4];
@@ -207,21 +214,21 @@ static uint64_t s_hoverRaid;
 
 // STATIC: 0x00A11C50
 const TrackingTypeInfo CGMinimapFrame::s_trackingTypes[15] = {
-    { 1, 0x1000, "MINIMAP_TRACKING_REPAIR", "Repair", 0x0 },
-    { 1, 0x200, "MINIMAP_TRACKING_VENDOR_FOOD", "Food", 0x0 },
-    { 1, 0x400, "MINIMAP_TRACKING_VENDOR_POISON", "Poisons", 1u << CLASS_ROGUE },
-    { 1, 0x100, "MINIMAP_TRACKING_VENDOR_AMMO", "Ammunition", (1u << CLASS_WARRIOR) | (1u << CLASS_HUNTER) | (1u << CLASS_ROGUE) },
-    { 1, 0x800, "MINIMAP_TRACKING_VENDOR_REAGENT", "Reagents", 0x0 },
-    { 1, 0x10000, "MINIMAP_TRACKING_INNKEEPER", "Innkeeper", 0x0 },
-    { 1, 0x2000, "MINIMAP_TRACKING_FLIGHTMASTER", "FlightMaster", 0x0 },
-    { 1, 0x400000, "MINIMAP_TRACKING_STABLEMASTER", "StableMaster", 1u << CLASS_HUNTER },
-    { 1, 0x100000, "MINIMAP_TRACKING_BATTLEMASTER", "BattleMaster", 0x0 },
-    { 1, 0x20, "MINIMAP_TRACKING_TRAINER_CLASS", "Class", 0x0 },
-    { 1, 0x40, "MINIMAP_TRACKING_TRAINER_PROFESSION", "Profession", 0x0 },
-    { 1, 0x200000, "MINIMAP_TRACKING_AUCTIONEER", "Auctioneer", 0x0 },
-    { 1, 0x20000, "MINIMAP_TRACKING_BANKER", "Banker", 0x0 },
-    { 2, 0x13, "MINIMAP_TRACKING_MAILBOX", "Mailbox", 0x0 },
-    { 3, 0x0, "MINIMAP_TRACKING_TRIVIAL_QUESTS", "TrivialQuests", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_REPAIR, "MINIMAP_TRACKING_REPAIR", "Repair", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_VENDOR_FOOD, "MINIMAP_TRACKING_VENDOR_FOOD", "Food", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_VENDOR_POISON, "MINIMAP_TRACKING_VENDOR_POISON", "Poisons", 1u << CLASS_ROGUE },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_VENDOR_AMMO, "MINIMAP_TRACKING_VENDOR_AMMO", "Ammunition", (1u << CLASS_WARRIOR) | (1u << CLASS_HUNTER) | (1u << CLASS_ROGUE) },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_VENDOR_REAGENT, "MINIMAP_TRACKING_VENDOR_REAGENT", "Reagents", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_INNKEEPER, "MINIMAP_TRACKING_INNKEEPER", "Innkeeper", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_FLIGHT_MASTER, "MINIMAP_TRACKING_FLIGHTMASTER", "FlightMaster", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_STABLE_MASTER, "MINIMAP_TRACKING_STABLEMASTER", "StableMaster", 1u << CLASS_HUNTER },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_BATTLEMASTER, "MINIMAP_TRACKING_BATTLEMASTER", "BattleMaster", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_TRAINER_CLASS, "MINIMAP_TRACKING_TRAINER_CLASS", "Class", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_TRAINER_PROFESSION, "MINIMAP_TRACKING_TRAINER_PROFESSION", "Profession", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_AUCTIONEER, "MINIMAP_TRACKING_AUCTIONEER", "Auctioneer", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_NPC_FLAGS, UNIT_NPC_FLAGS::UNIT_NPC_FLAG_BANKER, "MINIMAP_TRACKING_BANKER", "Banker", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_GAMEOBJECT, TYPE_MAILBOX, "MINIMAP_TRACKING_MAILBOX", "Mailbox", 0x0 },
+    { TRACKING_TYPE::TRACKING_TYPE_TRIVIAL_QUESTS, 0x0, "MINIMAP_TRACKING_TRIVIAL_QUESTS", "TrivialQuests", 0x0 },
 };
 
 // STATIC: 0x00A41E04
@@ -295,8 +302,11 @@ static MINIMAPQUAD s_quads[4] = {
     { { 0.0f, 0.5f, 0.5f, 1.0f }, C2Vector(0.0f, 1.0f) },
 };
 
+// Tile slots for the indoor (WMO) minimap (inferred name).
+static const uint32_t MAX_MINIMAP_TILES = 256;
+
 // STATIC: 0x00BEBB10
-static MINIMAPTILE s_tiles[256];
+static MINIMAPTILE s_tiles[MAX_MINIMAP_TILES];
 
 // STATIC: 0x00BF5F10
 static MINIMAPINDOOR s_indoor;
@@ -323,7 +333,7 @@ static C2Vector s_poiArrowPositions[3];
 static C2Vector s_partyArrowPositions[5];
 
 // STATIC: 0x00BF6008
-static C2Vector s_raidArrowPositions[40];
+static C2Vector s_raidArrowPositions[CGRaidInfo::MAX_RAID_MEMBERS];
 
 // STATIC: 0x00BF8088
 static TSGrowableArray<POIDIRECTIONDATA> s_poiDirections;
@@ -338,7 +348,7 @@ static float s_arrowRotation = 2.3561945f;
 static MEMBERINFO s_partyMembers[5];
 
 // STATIC: 0x00BF8398
-static MEMBERINFO s_raidMembers[40];
+static MEMBERINFO s_raidMembers[CGRaidInfo::MAX_RAID_MEMBERS];
 
 // STATIC: 0x00ACECE4
 static uint16_t s_quadIndices[4] = { 0, 1, 2, 3 };
@@ -353,7 +363,16 @@ static uint16_t s_insideIndices[4] = { 0, 1, 3, 2 };
 static float s_indoorTexScale = 0.33333334f;
 
 // STATIC: 0x00D3922C
-static uint32_t s_updateFlags;
+// Pending minimap rebuild work.
+enum MINIMAP_UPDATE_FLAGS : uint32_t {
+    MINIMAP_UPDATE_NONE = 0x0,
+    // Zoom or indoor state changed; the tile/quad layout must be rebuilt.
+    MINIMAP_UPDATE_RELOAD = 0x1,
+    // The rebuilt layout is waiting for tile textures to finish loading.
+    MINIMAP_UPDATE_TEXTURES_PENDING = 0x2,
+};
+
+static uint32_t s_updateFlags; // MINIMAP_UPDATE_FLAGS
 
 // STATIC: 0x00D39330
 static char s_mapObjName[260];
@@ -416,7 +435,7 @@ static float s_mapObjRotation = 90.0f;
 static C2Vector s_tileSize(1066.6666f, 1066.6666f);
 
 // STATIC: 0x00A41EF0
-static const int32_t s_tileOffsets[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+static const C2iVector s_tileOffsets[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 
 // INLINED
 void CGMinimapFrame::operator delete(void* ptr) {
@@ -527,9 +546,9 @@ void CGMinimapFrame::OnLayerUpdate(float elapsedSec) {
 
 // VERIFY: 44ce878d auto
 // OFFSET: 0x0057D580
-void CGMinimapFrame::OnLayerCursorExit(int32_t motion, int32_t a3) {
+void CGMinimapFrame::OnLayerCursorExit(int32_t motion, BOOL releaseMouse) {
     CGGameUI::m_gameTooltip->Hide();
-    CSimpleFrame::OnLayerCursorExit(motion, a3);
+    CSimpleFrame::OnLayerCursorExit(motion, releaseMouse);
 }
 
 // VERIFY: b41af30f auto
@@ -646,11 +665,11 @@ void CGMinimapFrame::InitializeGame() {
     uint32_t height = 256;
     TextureGetDimensions(s_iconTexture, &width, &height, 1);
 
-    uint32_t columns = CMath::sqrt_(196);
+    uint32_t columns = CMath::sqrt_(NUM_MINIMAP_ICONS);
     float texel = 1.0f / width;
     float size = texel * 18.0f;
 
-    for (uint32_t i = 0; i < 196; i++) {
+    for (uint32_t i = 0; i < NUM_MINIMAP_ICONS; i++) {
         float left = (i % columns) * size + texel;
         float right = left + size - texel;
         float top = (i / columns) * size + texel;
@@ -666,7 +685,7 @@ void CGMinimapFrame::InitializeGame() {
         s_iconTexCoords[i][3].y = top;
     }
 
-    for (uint32_t i = 0; i < 16; i++) {
+    for (uint32_t i = 0; i < NUM_CLASS_BLIPS; i++) {
         float left = (i & 7) * 0.125f;
         float bottom = ((i >> 3) + 1) * 0.5f;
         float right = ((i & 7) + 1) * 0.125f;
@@ -707,7 +726,7 @@ void CGMinimapFrame::InitializeGame() {
 int32_t CGMinimapFrame::CountAvailableTrackingTypes() {
     int32_t count = 0;
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-    uint32_t classMask = player ? 1 << player->m_unit->m_unitFieldBytes0[1] : 0;
+    uint32_t classMask = player ? 1 << player->m_unit->m_classID : 0;
 
     for (uint32_t i = 0; i < sizeof(CGMinimapFrame::s_trackingTypes) / sizeof(CGMinimapFrame::s_trackingTypes[0]); i++) {
         uint32_t mask = CGMinimapFrame::s_trackingTypes[i].m_classMask;
@@ -725,7 +744,7 @@ int32_t CGMinimapFrame::CountAvailableTrackingTypes() {
 const TrackingTypeInfo* CGMinimapFrame::GetTrackingTypeByIndex(int32_t index) {
     int32_t count = 0;
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-    uint32_t classMask = player ? 1 << player->m_unit->m_unitFieldBytes0[1] : 0;
+    uint32_t classMask = player ? 1 << player->m_unit->m_classID : 0;
 
     for (uint32_t i = 0; i < sizeof(CGMinimapFrame::s_trackingTypes) / sizeof(CGMinimapFrame::s_trackingTypes[0]); i++) {
         uint32_t mask = CGMinimapFrame::s_trackingTypes[i].m_classMask;
@@ -810,7 +829,7 @@ void UpdatePointsOfInterest() {
             continue;
         }
 
-        if (!(poi->m_flags & 2)) {
+        if (!(poi->m_flags & AREA_POI_FLAG_SHOW_MINIMAP_ICON)) {
             if (!s_poiVisible.m_data[i] && !s_poiOnEdge.m_data[i]) {
                 continue;
             }
@@ -939,7 +958,7 @@ void MinimapSetCorpsePOI(float x, float y) {
     const char* name = FrameScript_GetText("CORPSE_RED", -1, GENDER_NOT_APPLICABLE);
     s_dynamicPOIs[2].m_pos[0] = x;
     s_dynamicPOIs[2].m_pos[1] = y;
-    s_dynamicPOIs[2].m_flags = 2;
+    s_dynamicPOIs[2].m_flags = AREA_POI_FLAG_SHOW_MINIMAP_ICON;
     s_dynamicPOIs[2].m_continentID = s_mapId;
     s_dynamicPOIs[2].m_icon[0] = 8;
     s_dynamicPOIs[2].m_importance = -1;
@@ -954,7 +973,7 @@ void MinimapSetSpiritHealerPOI(float x, float y) {
     const char* name = FrameScript_GetText("SPIRIT_HEALER_RELEASE_RED", -1, GENDER_NOT_APPLICABLE);
     s_dynamicPOIs[3].m_pos[0] = x;
     s_dynamicPOIs[3].m_pos[1] = y;
-    s_dynamicPOIs[3].m_flags = 2;
+    s_dynamicPOIs[3].m_flags = AREA_POI_FLAG_SHOW_MINIMAP_ICON;
     s_dynamicPOIs[3].m_continentID = s_mapId;
     s_dynamicPOIs[3].m_icon[0] = 8;
     s_dynamicPOIs[3].m_importance = -1;
@@ -1045,7 +1064,7 @@ void MinimapInitialize(int32_t mapId) {
         for (int32_t i = g_areaPOIDB.m_numRecords - 1; i >= 0; i--) {
             AreaPOIRec* rec = g_areaPOIDB.GetRecordByIndex(i);
 
-            if (rec->m_continentID == mapId && (rec->m_flags & 1)) {
+            if (rec->m_continentID == mapId && (rec->m_flags & AREA_POI_FLAG_SHOW_ON_MINIMAP)) {
                 if (pass > 0) {
                     s_pois.m_data[count] = rec;
                 }
@@ -1138,7 +1157,7 @@ void MINIMAPTILE::BuildQuad(const CRect& rect, uint32_t index, const C2Vector* c
 // VERIFY: 92f7692a auto
 // OFFSET: 0x0057E540
 void MINIMAPTILE::Render(uint32_t index, const CImVector* color) {
-    if (!(this->m_flags & 1) || !this->m_texture) {
+    if (!(this->m_flags & MINIMAPTILE::FLAGS::QUAD_BUILT) || !this->m_texture) {
         return;
     }
 
@@ -1164,7 +1183,7 @@ void MINIMAPTILE::Render(uint32_t index, const CImVector* color) {
 // VERIFY: e8182a5d manual
 // OFFSET: 0x0057E630
 void MINIMAPTILE::UpdateQuad(uint32_t index, C2Vector center, float scale, float layoutScale, float width) {
-    this->m_flags &= ~1u;
+    this->m_flags &= ~MINIMAPTILE::FLAGS::QUAD_BUILT;
 
     if (index >= 4) {
         return;
@@ -1206,14 +1225,14 @@ void MINIMAPTILE::UpdateQuad(uint32_t index, C2Vector center, float scale, float
 
     if (quad.minX < maxY && quad.maxX > minY && maxX > quad.minY && quad.maxY > minX) {
         this->BuildQuad(rect, index, &center, scale, bounds, layoutScale, width);
-        this->m_flags |= 1;
+        this->m_flags |= MINIMAPTILE::FLAGS::QUAD_BUILT;
     }
 }
 
 // VERIFY: 2aace7b1 auto
 // OFFSET: 0x0057E780
 void CGMinimapFrame::UpdateQuads(const C2Vector& center, float scale) {
-    for (uint32_t i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
         s_tiles[i].UpdateQuad(i, center, scale, this->m_layoutScale, this->GetWidth());
     }
 }
@@ -1252,7 +1271,7 @@ static int32_t MinimapBuildSource(const int32_t* tile, char* path, uint32_t size
     MapRec* map = g_mapDB.GetRecord(s_mapId);
 
     if (!map || !*map->m_directory) {
-        SysMsgPrintf(SYSMSG_ERROR, 2, "NOCONTINENTNAME|%d", s_mapId);
+        SysMsgPrintf(SYSMSG_ERROR, SYSMSG_FILTER_WORLD, "NOCONTINENTNAME|%d", s_mapId);
         return 0;
     }
 
@@ -1260,7 +1279,7 @@ static int32_t MinimapBuildSource(const int32_t* tile, char* path, uint32_t size
     MINIMAPMD5NAME* name = s_md5Names.Ptr(path);
 
     if (!name) {
-        SysMsgPrintf(SYSMSG_ERROR, 2, "No minimap texture: \"%s\"", path);
+        SysMsgPrintf(SYSMSG_ERROR, SYSMSG_FILTER_WORLD, "No minimap texture: \"%s\"", path);
         *path = 0;
         return 0;
     }
@@ -1272,43 +1291,43 @@ static int32_t MinimapBuildSource(const int32_t* tile, char* path, uint32_t size
 // VERIFY: dd828e8c manual
 // OFFSET: 0x007F5760
 static void SetupTextureHandles(const int32_t* tile, int32_t reset, MINIMAPTILE* tiles) {
-    tiles[0].m_flags &= ~2u;
-    tiles[1].m_flags &= ~2u;
-    tiles[2].m_flags &= ~2u;
-    tiles[3].m_flags &= ~2u;
+    tiles[0].m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
+    tiles[1].m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
+    tiles[2].m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
+    tiles[3].m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
 
     if (!reset) {
         for (uint32_t i = 0; i < 4; i++) {
-            int32_t x = tile[0] + s_tileOffsets[i][0];
-            int32_t y = tile[1] + s_tileOffsets[i][1];
+            int32_t x = tile[0] + s_tileOffsets[i].x;
+            int32_t y = tile[1] + s_tileOffsets[i].y;
 
             for (uint32_t j = 0; j < 4; j++) {
-                if (tiles[j].m_x == x && tiles[j].m_y == y) {
+                if (tiles[j].m_tileCoords.x == x && tiles[j].m_tileCoords.y == y) {
                     if (j != i) {
                         if (tiles[i].m_texture) {
                             HandleClose(reinterpret_cast<HOBJECT>(tiles[i].m_texture));
                         }
 
                         tiles[i].m_texture = tiles[j].m_texture;
-                        tiles[i].m_x = x;
-                        tiles[i].m_y = y;
+                        tiles[i].m_tileCoords.x = x;
+                        tiles[i].m_tileCoords.y = y;
                         tiles[j].m_texture = nullptr;
                     }
 
-                    tiles[i].m_flags |= 2;
+                    tiles[i].m_flags |= MINIMAPTILE::FLAGS::IN_USE;
                 }
             }
         }
     }
 
     for (uint32_t i = 0; i < 4; i++) {
-        if (tiles[i].m_flags & 2) {
+        if (tiles[i].m_flags & MINIMAPTILE::FLAGS::IN_USE) {
             continue;
         }
 
         int32_t source[2];
-        source[0] = tile[0] + s_tileOffsets[i][0];
-        source[1] = tile[1] + s_tileOffsets[i][1];
+        source[0] = tile[0] + s_tileOffsets[i].x;
+        source[1] = tile[1] + s_tileOffsets[i].y;
         char path[260];
         MinimapBuildSource(source, path, sizeof(path));
 
@@ -1320,12 +1339,12 @@ static void SetupTextureHandles(const int32_t* tile, int32_t reset, MINIMAPTILE*
 
             CStatus status;
             CTexture* texture = TextureCreate(path, CGxTexFlags(GxTex_Linear, 0, 0, 0, 0, 0, 1), &status, 1);
-            tiles[i].m_flags |= 2;
+            tiles[i].m_flags |= MINIMAPTILE::FLAGS::IN_USE;
             tiles[i].m_texture = texture;
-            tiles[i].m_x = source[0];
-            tiles[i].m_y = source[1];
+            tiles[i].m_tileCoords.x = source[0];
+            tiles[i].m_tileCoords.y = source[1];
         } else {
-            SysMsgPrintf(SYSMSG_ERROR, 4, "MINIMAPCHUNKNOTFOUND|%d|%d", source[0], source[1]);
+            SysMsgPrintf(SYSMSG_ERROR, SYSMSG_FILTER_UI, "MINIMAPCHUNKNOTFOUND|%d|%d", source[0], source[1]);
         }
     }
 }
@@ -1365,7 +1384,7 @@ static int32_t MinimapUpdatePosition(int32_t mapId, const C3Vector* position, C2
         }
     }
 
-    if ((s_updateFlags & 1) || s_tileMinX != baseTile[0] || s_tileMinY != baseTile[1] || s_tileMaxX != endX || s_tileMaxY != endY) {
+    if ((s_updateFlags & MINIMAP_UPDATE_RELOAD) || s_tileMinX != baseTile[0] || s_tileMinY != baseTile[1] || s_tileMaxX != endX || s_tileMaxY != endY) {
         SetupTextureHandles(baseTile, mapChanged, tiles);
         s_tileMinX = baseTile[0];
         s_tileMinY = baseTile[1];
@@ -1373,7 +1392,7 @@ static int32_t MinimapUpdatePosition(int32_t mapId, const C3Vector* position, C2
         s_tileMaxY = endY;
     }
 
-    s_updateFlags &= ~1u;
+    s_updateFlags &= ~MINIMAP_UPDATE_RELOAD;
     C3Vector origin(HALF_WORLD_SIZE - baseTile[1] * MD_AREA_POLY_SIZE, s_mapOrigin - MD_AREA_POLY_SIZE * baseTile[0], 0.0f);
     C2Vector origin2(origin);
     float inv = 1.0f / s_tileSize.y;
@@ -1441,15 +1460,15 @@ static void MinimapSetMapObjName(CMapEntity* entity) {
 // VERIFY: a165470a manual
 // OFFSET: 0x007F3CE0
 static MINIMAPTILE* MinimapFindTile(MINIMAPTILE* tiles, const MINIMAPQUADINFO* quad, int32_t currentGroup, float height) {
-    for (uint32_t i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
         MINIMAPTILE* tile = &tiles[i];
 
-        if (tile->m_groupId == quad->m_groupId && tile->m_x == quad->m_x && tile->m_y == quad->m_y) {
+        if (tile->m_groupId == quad->m_groupId && tile->m_tileCoords.x == quad->m_quad.x && tile->m_tileCoords.y == quad->m_quad.y) {
             if (tile->m_groupId == currentGroup) {
-                tile->m_flags |= 2;
+                tile->m_flags |= MINIMAPTILE::FLAGS::IN_USE;
                 tile->m_depth = 3.4028235e38f;
             } else {
-                tile->m_flags |= 2;
+                tile->m_flags |= MINIMAPTILE::FLAGS::IN_USE;
                 tile->m_depth = (quad->m_bounds.t.z + quad->m_bounds.b.z) * 0.5f - height;
             }
 
@@ -1465,24 +1484,24 @@ static MINIMAPTILE* MinimapFindTile(MINIMAPTILE* tiles, const MINIMAPQUADINFO* q
 static void SetupQuad(MINIMAPTILE* tiles, const MINIMAPQUADINFO* quad, int32_t currentGroup, float height, const char* mapObjName) {
     uint32_t index = 0;
 
-    while (tiles->m_flags & 2) {
+    while (tiles->m_flags & MINIMAPTILE::FLAGS::IN_USE) {
         index++;
         tiles++;
 
-        if (index >= 256) {
+        if (index >= MAX_MINIMAP_TILES) {
             return;
         }
     }
 
-    tiles->m_flags |= 2;
+    tiles->m_flags |= MINIMAPTILE::FLAGS::IN_USE;
     char path[260];
-    SStrPrintf(path, sizeof(path), s_minimapQuadFormat, mapObjName, quad->m_groupId, quad->m_x, quad->m_y);
+    SStrPrintf(path, sizeof(path), s_minimapQuadFormat, mapObjName, quad->m_groupId, quad->m_quad.x, quad->m_quad.y);
     MINIMAPMD5NAME* name = s_md5Names.Ptr(path);
 
     if (name) {
         SStrPrintf(path, sizeof(path), "%s\\%s", s_minimapTexturePath, name->m_md5Name);
     } else {
-        SysMsgPrintf(SYSMSG_ERROR, 2, "No minimap texture: \"%s\"", path);
+        SysMsgPrintf(SYSMSG_ERROR, SYSMSG_FILTER_WORLD, "No minimap texture: \"%s\"", path);
         path[0] = 0;
     }
 
@@ -1493,15 +1512,15 @@ static void SetupQuad(MINIMAPTILE* tiles, const MINIMAPQUADINFO* quad, int32_t c
     if (path[0]) {
         CStatus status;
         CTexture* texture = TextureCreate(path, CGxTexFlags(GxTex_Linear, 0, 0, 0, 0, 0, 1), &status, 1);
-        tiles->m_flags |= 4;
+        tiles->m_flags |= MINIMAPTILE::FLAGS::TEXTURE_PENDING;
         tiles->m_texture = texture;
     } else {
-        tiles->m_flags &= ~2u;
+        tiles->m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
         tiles->m_texture = nullptr;
     }
 
-    tiles->m_x = quad->m_x;
-    tiles->m_y = quad->m_y;
+    tiles->m_tileCoords.x = quad->m_quad.x;
+    tiles->m_tileCoords.y = quad->m_quad.y;
     tiles->m_bounds = quad->m_bounds;
     tiles->m_groupId = quad->m_groupId;
 
@@ -1515,8 +1534,8 @@ static void SetupQuad(MINIMAPTILE* tiles, const MINIMAPQUADINFO* quad, int32_t c
 // VERIFY: e07bae80 manual
 // OFFSET: 0x007F5BA0
 int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* position, C2Vector* center, float* scale, MINIMAPTILE* tiles, MINIMAPINDOOR* indoor, int32_t force) {
-    uint8_t reload = s_updateFlags & 1;
-    bool changed = (s_updateFlags & 3) != 0;
+    uint8_t reload = s_updateFlags & MINIMAP_UPDATE_RELOAD;
+    bool changed = (s_updateFlags & (MINIMAP_UPDATE_RELOAD | MINIMAP_UPDATE_TEXTURES_PENDING)) != 0;
     bool result = changed;
 
     if (s_worldMapRefreshTime && time(nullptr) >= static_cast<time_t>(s_worldMapRefreshTime)) {
@@ -1548,11 +1567,11 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
         uint8_t indoorArea = 0;
 
         if (rootRec) {
-            if (rootRec->m_flags & 1) {
+            if (rootRec->m_flags & WMO_AREA_FLAG_RENDER_MINIMAP) {
                 outdoorArea = 1;
             }
 
-            if (rootRec->m_flags & 0x18) {
+            if (rootRec->m_flags & (WMO_AREA_FLAG_GENERATE_SINGLE_EXTERIOR_MAP | WMO_AREA_FLAG_STORMWIND)) {
                 indoorArea = 1;
             }
         }
@@ -1561,7 +1580,7 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
         int32_t wmoId;
         int32_t wmoHash;
 
-        if (groupRec && (groupRec->m_flags & 0x20)) {
+        if (groupRec && (groupRec->m_flags & WMO_AREA_FLAG_CHUNK_USES_TERRAIN_FOR_MINIMAP)) {
             inside = 0;
             s_mapObjIndoorArea = 0;
         } else if ((outdoorArea || indoorArea || inside) && World::QueryMapObjIDs(entity, &wmoId, &wmoHash, &groupId)) {
@@ -1572,7 +1591,7 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
                 SetupMapObjMatrices(entity);
                 MinimapSetMapObjName(entity);
 
-                for (uint32_t i = 0; i < 256; i++) {
+                for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
                     tiles[i].m_groupId = -1;
                 }
 
@@ -1601,7 +1620,7 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
 
     indoorChecked:
         if (s_isIndoors != indoor->m_active) {
-            s_updateFlags |= 1;
+            s_updateFlags |= MINIMAP_UPDATE_RELOAD;
             s_isIndoors = indoor->m_active;
             FrameScript_SignalEvent(SCRIPT_EVENT_MINIMAP_UPDATE_ZOOM, nullptr);
         }
@@ -1632,15 +1651,15 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
             s_indoorBounds.t.y = radius + minY;
             s_indoorBounds.t.z = s_indoorBounds.b.z + half;
 
-            MINIMAPQUADINFO* buffer = static_cast<MINIMAPQUADINFO*>(alloca(256 * sizeof(MINIMAPQUADINFO)));
+            MINIMAPQUADINFO* buffer = static_cast<MINIMAPQUADINFO*>(alloca(MAX_MINIMAP_TILES * sizeof(MINIMAPQUADINFO)));
             TSStackArray<MINIMAPQUADINFO> quads(buffer, 0, 0);
             CAaBox box = s_indoorBounds;
             box.Expand(radius);
-            World::QueryMapObjMinimap(entity, &box, &quads, 256, inside != 0, s_mapObjIndoorArea);
+            World::QueryMapObjMinimap(entity, &box, &quads, MAX_MINIMAP_TILES, inside != 0, s_mapObjIndoorArea);
             C3Vector local = *position * s_mapObjInvMatrix;
 
-            for (uint32_t i = 0; i < 256; i++) {
-                tiles[i].m_flags &= ~2u;
+            for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
+                tiles[i].m_flags &= ~MINIMAPTILE::FLAGS::IN_USE;
             }
 
             if (quads.m_count) {
@@ -1659,27 +1678,27 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
                 }
             }
 
-            s_updateFlags = (s_updateFlags & ~1u) | 2;
+            s_updateFlags = (s_updateFlags & ~MINIMAP_UPDATE_RELOAD) | MINIMAP_UPDATE_TEXTURES_PENDING;
         }
 
-        if (s_updateFlags & 2) {
-            for (uint32_t i = 0; i < 256; i++) {
+        if (s_updateFlags & MINIMAP_UPDATE_TEXTURES_PENDING) {
+            for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
                 uint32_t flags = tiles[i].m_flags;
 
-                if ((flags & 2) && (flags & 4)) {
+                if ((flags & MINIMAPTILE::FLAGS::IN_USE) && (flags & MINIMAPTILE::FLAGS::TEXTURE_PENDING)) {
                     if (tiles[i].m_texture) {
                         if (!TextureGetGxTex(tiles[i].m_texture, 0, nullptr)) {
                             goto texturesPending;
                         }
 
-                        tiles[i].m_flags &= ~4u;
+                        tiles[i].m_flags &= ~MINIMAPTILE::FLAGS::TEXTURE_PENDING;
                     } else {
-                        tiles[i].m_flags = flags & ~2u;
+                        tiles[i].m_flags = flags & ~MINIMAPTILE::FLAGS::IN_USE;
                     }
                 }
             }
 
-            s_updateFlags &= ~2u;
+            s_updateFlags &= ~MINIMAP_UPDATE_TEXTURES_PENDING;
             C3Vector boxCenter;
             boxCenter.x = (s_indoorBounds.t.x + s_indoorBounds.b.x) * 0.5f;
             indoor->m_center.x = boxCenter.x;
@@ -1695,7 +1714,7 @@ int32_t MinimapUpdate(CMapEntity* entity, int32_t mapId, const C3Vector* positio
 
     texturesPending:
         if (!reload && indoor->m_invMatrix != s_mapObjInvMatrix) {
-            bool notPending = !(s_updateFlags & 2);
+            bool notPending = !(s_updateFlags & MINIMAP_UPDATE_TEXTURES_PENDING);
             indoor->m_center.x = indoor->m_center.x + delta.x;
             indoor->m_center.y = delta.y + indoor->m_center.y;
             indoor->m_center.z = delta.z + indoor->m_center.z;
@@ -1747,7 +1766,7 @@ done:
 // VERIFY: 49439d70 manual
 // OFFSET: 0x00581E80
 void CGMinimapFrame::Render() {
-    if (!s_maskTexture || !(this->m_layoutFlags & 0x100) || !s_inWorld) {
+    if (!s_maskTexture || !(this->m_layoutFlags & CLayoutFrame::LayoutFlags::LAYOUT_RECT_VALID) || !s_inWorld) {
         return;
     }
 
@@ -1833,7 +1852,7 @@ void CGMinimapFrame::Render() {
     GxRsSet(GxRs_Fog, 0);
     GxRsSet(GxRs_DepthTest, 0);
     GxRsSet(GxRs_DepthWrite, 0);
-    GxRsSet(GxRs_BlendingMode, 2);
+    GxRsSet(GxRs_BlendingMode, GxBlend_Alpha);
     GxUpdateAlphaRef(GxRs_AlphaRef);
 
     DayNight::DNInfo* info = DayNight::GetInfo();
@@ -2078,26 +2097,26 @@ void CGMinimapFrame::Render() {
 
             VehicleRec* vehicleRec = vehicle->m_vehicle ? vehicle->m_vehicle->m_vehicleRec : nullptr;
 
-            if (!vehicleRec || !(vehicleRec->m_flags & 0x10000000)) {
+            if (!vehicleRec || !(vehicleRec->m_flags & VehicleRec::FLAGS::BATTLEFIELD_VEHICLE)) {
                 continue;
             }
 
             TSGrowableArray<OBJINFO>* list;
 
             switch (vehicleRec->m_uiLocomotionType) {
-                case 0:
+                case VEHICLE_UI_LOCOMOTION_DRIVE:
                     list = (vehicle->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_POSSESSED) ? &s_objInfo[MINIMAP_VEHICLE_GROUND_OCCUPIED] : &s_objInfo[MINIMAP_VEHICLE_GROUND_UNOCCUPIED];
                     break;
 
-                case 1:
+                case VEHICLE_UI_LOCOMOTION_FLY:
                     list = (vehicle->m_unit->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_POSSESSED) ? &s_objInfo[MINIMAP_VEHICLE_AIR_OCCUPIED] : &s_objInfo[MINIMAP_VEHICLE_AIR_UNOCCUPIED];
                     break;
 
-                case 3:
+                case VEHICLE_UI_LOCOMOTION_AIRSHIP_HORDE:
                     list = &s_objInfo[MINIMAP_VEHICLE_AIR_HORDE];
                     break;
 
-                case 4:
+                case VEHICLE_UI_LOCOMOTION_AIRSHIP_ALLIANCE:
                     list = &s_objInfo[MINIMAP_VEHICLE_AIR_ALLIANCE];
                     break;
 
@@ -2143,7 +2162,7 @@ void CGMinimapFrame::Render() {
             info2->m_icon = s_partyMembers[i].m_class;
         }
 
-        for (uint32_t i = 0; i < 40; i++) {
+        for (uint32_t i = 0; i < CGRaidInfo::MAX_RAID_MEMBERS; i++) {
             if (!s_raidMembers[i].m_onMap) {
                 continue;
             }
@@ -2182,7 +2201,7 @@ void CGMinimapFrame::Render() {
 // VERIFY: cabffc62 auto
 // OFFSET: 0x0057BF30
 bool CGMinimapFrame::IsTrackingTrivialQuests() {
-    return CGMinimapFrame::s_trackingInfo && CGMinimapFrame::s_trackingInfo->m_type == 3;
+    return CGMinimapFrame::s_trackingInfo && CGMinimapFrame::s_trackingInfo->m_type == TRACKING_TYPE::TRACKING_TYPE_TRIVIAL_QUESTS;
 }
 
 // VERIFY: 6d24deb9 auto
@@ -2317,7 +2336,7 @@ int32_t CGMinimapFrame::ObjectEnumProc(WOWGUID guid, void* param) {
             }
 
             if (unit->IsTracked() && player->CanInteract(unit)) {
-                if (CGMinimapFrame::s_trackingInfo->m_npcFlags & 0x40) {
+                if (CGMinimapFrame::s_trackingInfo->m_npcFlags & UNIT_NPC_FLAGS::UNIT_NPC_FLAG_TRAINER_PROFESSION) {
                     tracked = 1;
                 }
 
@@ -2405,7 +2424,7 @@ static void SetMemberData(WOWGUID guid, MEMBERINFO* member, CGPlayer_C* player, 
                 }
 
                 VehicleRec* vehicleRec = vehicle->m_vehicle ? vehicle->m_vehicle->m_vehicleRec : nullptr;
-                bool shown = vehicleRec && (vehicleRec->m_flags & 0x10000000);
+                bool shown = vehicleRec && (vehicleRec->m_flags & VehicleRec::FLAGS::BATTLEFIELD_VEHICLE);
                 CGUnitData* unitData = vehicle->m_unit;
 
                 if (unitData->m_unitFieldFlags & UNIT_FLAGS::UNIT_FLAG_POSSESSED) {
@@ -2423,7 +2442,7 @@ static void SetMemberData(WOWGUID guid, MEMBERINFO* member, CGPlayer_C* player, 
         dx = dx - unit->GetPosition().x;
         dy = dy - unit->GetPosition().y;
         position = unit->GetPosition();
-        member->m_class = unit->m_unit->m_unitFieldBytes0[1];
+        member->m_class = unit->m_unit->m_classID;
     } else {
         if (guid == player->m_obj->m_guid) {
             member->m_offMap = 0;
@@ -2431,7 +2450,7 @@ static void SetMemberData(WOWGUID guid, MEMBERINFO* member, CGPlayer_C* player, 
             return;
         }
 
-        CGPartyMemberState* state = raid ? CGRaidInfo::GetRemoteStats(guid) : (index < 4 ? CGPartyInfo::GetMemberState(index) : nullptr);
+        CGPartyMemberState* state = raid ? CGRaidInfo::GetRemoteStats(guid) : (index < CGPartyInfo::MAX_PARTY_MEMBERS ? CGPartyInfo::GetMemberState(index) : nullptr);
         int32_t continentId = -1;
 
         if (!state) {
@@ -2446,7 +2465,7 @@ static void SetMemberData(WOWGUID guid, MEMBERINFO* member, CGPlayer_C* player, 
             continentId = area->m_continentID;
         }
 
-        if (continentId != CGPlayer_C::GetNewContinentID() || !(state->m_flags & 1) || (state->m_flags & 0x20)) {
+        if (continentId != CGPlayer_C::GetNewContinentID() || !(state->m_flags & CGPartyMemberState::MEMBER_FLAG_CONNECTED) || (state->m_flags & CGPartyMemberState::MEMBER_FLAG_UNKNOWN_5)) {
             member->m_offMap = 0;
             member->m_onMap = 0;
             return;
@@ -2465,7 +2484,7 @@ static void SetMemberData(WOWGUID guid, MEMBERINFO* member, CGPlayer_C* player, 
             }
 
             VehicleRec* vehicleRec = vehicle->m_vehicle ? vehicle->m_vehicle->m_vehicleRec : nullptr;
-            bool shown = vehicleRec && (vehicleRec->m_flags & 0x10000000);
+            bool shown = vehicleRec && (vehicleRec->m_flags & VehicleRec::FLAGS::BATTLEFIELD_VEHICLE);
 
             if (vehicle->IsPossessedBy(guid) && shown) {
                 member->m_offMap = 0;
@@ -2514,7 +2533,7 @@ static void MinimapGetPartyMembers(MEMBERINFO* members) {
         return;
     }
 
-    for (uint32_t i = 0; i < 4; i++) {
+    for (uint32_t i = 0; i < CGPartyInfo::MAX_PARTY_MEMBERS; i++) {
         WOWGUID guid = GetPartyMemberGUID(i);
 
         if (guid) {
@@ -2537,7 +2556,7 @@ static void MinimapGetRaidMembers(MEMBERINFO* members) {
 
     CGRaidMember* self = CGRaidInfo::FindMemberByGuid(player->m_obj->m_guid);
 
-    for (uint32_t i = 0; i < 40; i++) {
+    for (uint32_t i = 0; i < CGRaidInfo::MAX_RAID_MEMBERS; i++) {
         CGRaidMember* raidMember;
 
         if (i < CGRaidInfo::m_numMembers && (raidMember = CGRaidInfo::m_members[i]) != nullptr && self && raidMember->m_guid && raidMember->m_subgroup != self->m_subgroup) {
@@ -2569,7 +2588,7 @@ static int32_t MinimapBuildPOIDirectionData(TSGrowableArray<POIDIRECTIONDATA>* d
         SStrCopy(direction->m_name, poi->m_name, sizeof(direction->m_name));
         direction->m_facing = s_closestPOIFacing[i];
         poi = s_pois.m_data[s_closestPOIs[i]];
-        direction->m_alwaysShow = poi == &s_dynamicPOIs[1] || poi == &s_dynamicPOIs[2] || poi == &s_dynamicPOIs[0] || (poi->m_flags & 0x100);
+        direction->m_alwaysShow = poi == &s_dynamicPOIs[1] || poi == &s_dynamicPOIs[2] || poi == &s_dynamicPOIs[0] || (poi->m_flags & AREA_POI_FLAG_SHOW_WHEN_INDOORS);
         direction->m_dynamicIndex = -2;
 
         for (uint32_t j = 0; j < 4; j++) {
@@ -2671,15 +2690,15 @@ void CGMinimapFrame::RenderOverlay(const C44Matrix& rotation) {
 void CGMinimapFrame::LeaveWorld() {
     MinimapShutdown();
 
-    for (uint32_t i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
         if (s_tiles[i].m_texture) {
             HandleClose(reinterpret_cast<HOBJECT>(s_tiles[i].m_texture));
             s_tiles[i].m_texture = nullptr;
         }
 
         s_tiles[i].m_flags = 0;
-        s_tiles[i].m_x = -1;
-        s_tiles[i].m_y = -1;
+        s_tiles[i].m_tileCoords.x = -1;
+        s_tiles[i].m_tileCoords.y = -1;
     }
 
     if (s_indoor.m_texture) {
@@ -3018,7 +3037,7 @@ void CGMinimapFrame::RenderRaidArrows(const C44Matrix& rotation) {
 
     MinimapGetRaidMembers(s_raidMembers);
 
-    for (uint32_t i = 0; i < 40; i++) {
+    for (uint32_t i = 0; i < CGRaidInfo::MAX_RAID_MEMBERS; i++) {
         if (!s_raidMembers[i].m_offMap) {
             continue;
         }
@@ -3097,10 +3116,10 @@ void CGMinimapFrame::RenderRaidArrows(const C44Matrix& rotation) {
 // VERIFY: b168ac00 manual
 // OFFSET: 0x0057BD10
 void CGMinimapFrame::RenderInsideSortQuads(MINIMAPTILE** head) {
-    for (uint32_t i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < MAX_MINIMAP_TILES; i++) {
         MINIMAPTILE* tile = &s_tiles[i];
 
-        if (!(tile->m_flags & 2) || !tile->m_texture) {
+        if (!(tile->m_flags & MINIMAPTILE::FLAGS::IN_USE) || !tile->m_texture) {
             continue;
         }
 
@@ -3172,7 +3191,7 @@ void CGMinimapFrame::RenderInsideTexture(const CImVector* color) {
     GxRsSet(GxRs_Fog, 0);
     GxRsSet(GxRs_DepthTest, 0);
     GxRsSet(GxRs_DepthWrite, 0);
-    GxRsSet(GxRs_BlendingMode, 1);
+    GxRsSet(GxRs_BlendingMode, GxBlend_AlphaKey);
     GxUpdateAlphaRef(GxRs_AlphaRef);
 
     g_theGxDevicePtr->XformPush(GxXform_World);
@@ -3297,7 +3316,7 @@ static int32_t UpdateObjectInteractIcon(WOWGUID guid, void* param) {
 // VERIFY: b1b39bd3 auto
 // OFFSET: 0x0057E070
 void CGMinimapFrame::LoadTrackingInfo(const TrackingTypeInfo* info) {
-    bool wasQuestTracking = CGMinimapFrame::s_trackingInfo ? CGMinimapFrame::s_trackingInfo->m_type == 3 : false;
+    bool wasQuestTracking = CGMinimapFrame::s_trackingInfo ? CGMinimapFrame::s_trackingInfo->m_type == TRACKING_TYPE::TRACKING_TYPE_TRIVIAL_QUESTS : false;
     CGMinimapFrame::s_trackingInfo = info;
     CVar* var = CVar::Lookup("minimapTrackedInfo");
 
@@ -3309,7 +3328,7 @@ void CGMinimapFrame::LoadTrackingInfo(const TrackingTypeInfo* info) {
         }
     }
 
-    bool isQuestTracking = CGMinimapFrame::s_trackingInfo ? CGMinimapFrame::s_trackingInfo->m_type == 3 : false;
+    bool isQuestTracking = CGMinimapFrame::s_trackingInfo ? CGMinimapFrame::s_trackingInfo->m_type == TRACKING_TYPE::TRACKING_TYPE_TRIVIAL_QUESTS : false;
 
     if (wasQuestTracking != isQuestTracking) {
         ClntObjMgrEnumVisibleObjects(UpdateObjectInteractIcon, nullptr);
@@ -3408,7 +3427,7 @@ int32_t CGMinimapFrame::OnLayerTrackUpdate(const CMouseEvent& evt) {
 
     uint64_t raid = 0;
 
-    for (uint32_t i = 0; i < 40; i++) {
+    for (uint32_t i = 0; i < CGRaidInfo::MAX_RAID_MEMBERS; i++) {
         if (s_raidMembers[i].m_offMap && std::fabs(mouseX - (s_raidArrowPositions[i].x + rect.minX)) < tolerance && std::fabs(mouseY - (s_raidArrowPositions[i].y + rect.minY)) < tolerance) {
             raid |= 1ull << i;
         }
@@ -3491,7 +3510,7 @@ int32_t CGMinimapFrame::OnLayerTrackUpdate(const CMouseEvent& evt) {
     }
 
     if (s_hoverRaid) {
-        for (uint32_t i = 0; i < 40; i++) {
+        for (uint32_t i = 0; i < CGRaidInfo::MAX_RAID_MEMBERS; i++) {
             if (s_hoverRaid & (1ull << i)) {
                 if (!first) {
                     SStrPack(text, "\n", sizeof(text));
@@ -3583,7 +3602,7 @@ void MinimapSetZoom(uint32_t zoom) {
     *current = zoom >= 5 ? 5 : zoom;
 
     if (previous != *current) {
-        s_updateFlags |= 0x1;
+        s_updateFlags |= MINIMAP_UPDATE_RELOAD;
         (indoors ? g_minimapInsideZoomCVar : g_minimapZoomCVar)->Set(*current, true, false, false, true);
     }
 }

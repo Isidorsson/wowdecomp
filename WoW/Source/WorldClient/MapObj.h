@@ -98,7 +98,7 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
         DEFAULT_RENDER = 5,
     };
 
-    static void RenderMapObjGroupsShadowMap(void* groups, uint32_t count, void* groupData, const C44Matrix& translation, CFrustum& frustum);
+    static void RenderMapObjGroupsShadowMap(CMapObjGroup** groups, uint32_t count, C44Matrix** groupMatrices, const C44Matrix& translation, CFrustum& frustum);
     bool QueryLighting(uint32_t groupNum, const C3Vector& point, uint16_t face, CImVector* color, uint8_t* flag);
     bool QueryLighting(uint32_t groupNum, const C3Segment& seg, CImVector* color, uint8_t* flag);
     static TSList<CMapObj, TSGetExplicitLink<CMapObj> > s_asyncLoadQueue;
@@ -278,6 +278,10 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
 };
 
 struct SMOBatch {
+    enum FLAGS : uint8_t {
+        F_RENDERED = 0xF0,
+    };
+
     /* 0000 */ int16_t m_bx;
     /* 0002 */ int16_t m_by;
     /* 0004 */ int16_t m_bz;
@@ -306,6 +310,19 @@ struct SMOGroupInfo {
 };
 
 struct SMOHeader {
+    // MOHD flags tested by the client.
+    enum FLAGS : uint16_t {
+        NONE = 0x0,
+        // Vertex colors are not attenuated toward portals.
+        NO_VERTEX_ATTENUATION = 0x1,
+        // Groups render through UnifiedRender.
+        UNIFIED_RENDER = 0x2,
+        // Group liquid values are LiquidType IDs rather than legacy indexes.
+        LIQUID_TYPE_IDS = 0x4,
+        // FixColorVertexAlpha is skipped.
+        NO_VERTEX_ALPHA_FIX = 0x8,
+    };
+
     /* 0000 */ uint32_t m_nTextures;
     /* 0004 */ uint32_t m_nGroups;
     /* 0008 */ uint32_t m_nPortals;
@@ -313,15 +330,22 @@ struct SMOHeader {
     /* 0010 */ uint32_t m_nDoodadNames;
     /* 0014 */ uint32_t m_nDoodadDefs;
     /* 0018 */ uint32_t m_nDoodadSets;
-    /* 001C */ uint32_t m_ambColor;
+    /* 001C */ CImVector m_ambColor;
     /* 0020 */ uint32_t m_wmoID;
     /* 0024 */ CAaBox m_boundingBox;
-    /* 003C */ uint16_t m_flags;
+    /* 003C */ uint16_t m_flags; // FLAGS
     /* 003E */ uint16_t m_numLod;
 };
 
 struct SMOLight {
-    /* 0000 */ uint8_t m_type;
+    enum LightType : uint8_t {
+        OMNI_LGT = 0x0,
+        SPOT_LGT = 0x1,
+        DIRECT_LGT = 0x2,
+        AMBIENT_LGT = 0x3,
+    };
+
+    /* 0000 */ LightType m_type;
     /* 0001 */ uint8_t m_atten;
     /* 0002 */ uint8_t m_pad [2];
     /* 0004 */ CImVector m_color;
@@ -333,6 +357,24 @@ struct SMOLight {
 };
 
 struct SMOMaterial {
+    enum FLAGS : uint32_t {
+        F_UNLIT = 0x1,
+        F_UNFOGGED = 0x2,
+        F_UNCULLED = 0x4,
+        UNKNOWN_0x08 = 0x8, // Called EXTLIGHT in 0.5.3; no 3.3.5 reader found.
+        F_SIDN = 0x10,
+        F_WINDOW = 0x20,
+        F_CLAMP_S = 0x40,
+        F_CLAMP_T = 0x80,
+        UNKNOWN_0x100 = 0x100, // Guessed bitfield entry; no 3.3.5 reader found.
+    };
+
+    enum MAPID : uint32_t {
+        MAPID_DIFFUSE = 0x0,
+        MAPID_ENV = 0x1,
+        MAPID_COUNT = 0x2,
+    };
+
     /* 0000 */ uint32_t m_flags;
     /* 0004 */ uint32_t m_shader;
     /* 0008 */ uint32_t m_blendMode;
@@ -351,7 +393,7 @@ struct SMOMaterial {
 };
 
 inline CTexture** SMOMaterial::Textures() {
-    return reinterpret_cast<CTexture**>(&this->m_runTimeData[4 - 2 * sizeof(CTexture*) / sizeof(uint32_t)]);
+    return reinterpret_cast<CTexture**>(&this->m_runTimeData[4 - SMOMaterial::MAPID_COUNT * sizeof(CTexture*) / sizeof(uint32_t)]);
 }
 
 struct SMOPortal {

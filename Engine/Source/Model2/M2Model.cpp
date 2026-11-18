@@ -88,7 +88,7 @@ void CM2Model::DetachFromScene() {
     this->m_scenePrev = nullptr;
     this->m_sceneNext = nullptr;
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         for (CM2ModelCall* call = this->m_modelCallList; call; call = call->m_next) {
             call->m_time -= this->m_scene->m_time;
         }
@@ -108,7 +108,7 @@ void CM2Model::DetachFromScene() {
 // VERIFY: d45d8886 auto
 // OFFSET: 0x00823E40
 int32_t CM2Model::CanUpdateNonReadyTextures() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return 0;
     }
 
@@ -140,7 +140,7 @@ void CM2Model::WaitForLoad(const char* reason) {
         AsyncFileReadWait(this->m_shared->m_asyncObject);
     }
 
-    if (this->m_flags & 0x20) {
+    if (this->m_creationFlags & INSTANCE_FLAGS::INSTANCE_INITIALIZE_ON_DEMAND) {
         this->InitializeLoaded();
     }
 }
@@ -148,12 +148,12 @@ void CM2Model::WaitForLoad(const char* reason) {
 // VERIFY: 240e75c9 auto
 // OFFSET: 0x00823F10
 void CM2Model::SetAnimating(int32_t animating) {
-    if (this->m_flags & 0x20) {
+    if (this->m_creationFlags & INSTANCE_FLAGS::INSTANCE_INITIALIZE_ON_DEMAND) {
         if (!animating) {
             goto unlink;
         }
 
-        if (!(this->m_fFlags & 1)) {
+        if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
             this->WaitForLoad(nullptr);
         }
     }
@@ -194,7 +194,7 @@ static int32_t BatchesMatch(const M2Batch* a, const M2Batch* b, const M2SkinSect
 
 // VERIFY: bf4ba22e auto
 // OFFSET: 0x00823FE0
-void CM2Model::SetSequenceCallback(void* callback, uint64_t param) {
+void CM2Model::SetSequenceCallback(M2SequenceCallback callback, uint64_t param) {
     if (this->m_sequenceCallback == callback && this->m_sequenceCallbackParam == param) {
         return;
     }
@@ -202,22 +202,22 @@ void CM2Model::SetSequenceCallback(void* callback, uint64_t param) {
     this->m_sequenceCallbackParam = param;
     this->m_sequenceCallback = callback;
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
     M2Data* data = this->m_shared->m_data;
 
     if (callback) {
-        this->m_fFlags |= 0x400000;
+        this->m_runtimeFlags |= M2_FLAGS::M2_UNKNOWN_400000;
     } else if (data->m_sequences.m_count <= 1 && (!this->m_eventCallback || !data->m_events.m_count)) {
-        this->m_fFlags &= ~0x400000u;
+        this->m_runtimeFlags &= ~M2_FLAGS::M2_UNKNOWN_400000;
     }
 }
 
 // VERIFY: 673d0acf auto
 // OFFSET: 0x00824060
-void CM2Model::SetEventCallback(void* callback, uint64_t param) {
+void CM2Model::SetEventCallback(M2EventCallback callback, uint64_t param) {
     if (this->m_eventCallback == callback && this->m_eventCallbackParam == param) {
         return;
     }
@@ -225,7 +225,7 @@ void CM2Model::SetEventCallback(void* callback, uint64_t param) {
     this->m_eventCallbackParam = param;
     this->m_eventCallback = callback;
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
@@ -233,17 +233,17 @@ void CM2Model::SetEventCallback(void* callback, uint64_t param) {
 
     if (!callback || !data->m_events.m_count) {
         if (!this->m_sequenceCallback && data->m_sequences.m_count <= 1) {
-            this->m_fFlags &= ~0x400000u;
+            this->m_runtimeFlags &= ~M2_FLAGS::M2_UNKNOWN_400000;
         }
     } else {
-        this->m_fFlags |= 0x400000;
+        this->m_runtimeFlags |= M2_FLAGS::M2_UNKNOWN_400000;
     }
 }
 
 // VERIFY: af6c7545 manual
 // OFFSET: 0x008240F0
 void CM2Model::SetLightEnabled(uint32_t index, uint32_t enabled) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         this->m_lights[index].m_enabled = enabled;
         return;
     }
@@ -263,8 +263,8 @@ void CM2Model::SetLightEnabled(uint32_t index, uint32_t enabled) {
 
 // VERIFY: 15a8f3dc auto
 // OFFSET: 0x00824170
-void* CM2Model::GetCameraByIndex(uint32_t index) {
-    if (!(this->m_fFlags & 1)) {
+CCamera* CM2Model::GetCameraByIndex(uint32_t index) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -274,7 +274,7 @@ void* CM2Model::GetCameraByIndex(uint32_t index) {
 // VERIFY: 38985dd6 auto
 // OFFSET: 0x008241D0
 int32_t CM2Model::HasLiveRibbons() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return 0;
     }
 
@@ -292,7 +292,7 @@ int32_t CM2Model::HasLiveRibbons() {
 // VERIFY: fdbbd9d7 manual
 // OFFSET: 0x00824230
 void CM2Model::SetRibbonsEnabled(uint32_t enabled) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         int32_t count = this->m_shared->m_data->m_ribbons.m_count;
 
         for (int32_t i = 0; i < count; i++) {
@@ -317,7 +317,7 @@ void CM2Model::SetRibbonsEnabled(uint32_t enabled) {
 // VERIFY: 8386034a manual
 // OFFSET: 0x008242C0
 int32_t CM2Model::HasLiveParticles() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return 0;
     }
 
@@ -335,7 +335,7 @@ int32_t CM2Model::HasLiveParticles() {
 // VERIFY: b133747e auto
 // OFFSET: 0x00824320
 uint32_t CM2Model::GetInstanceCountMax() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -345,7 +345,7 @@ uint32_t CM2Model::GetInstanceCountMax() {
 // VERIFY: 1593de47 auto
 // OFFSET: 0x00824380
 uint32_t CM2Model::GetCurrentLightCount() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -371,13 +371,13 @@ void CM2Model::ChangeEmittersFrameOfReference(const C44Matrix* matrix) {
 // VERIFY: 2e7cc77d auto
 // OFFSET: 0x00824460
 void CM2Model::ChangeFrameOfReference(const C44Matrix* matrix) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
     if (matrix) {
-        void* previous = this->m_frameOfReference;
-        this->m_frameOfReference = const_cast<C44Matrix*>(matrix);
+        const C44Matrix* previous = this->m_frameOfReference;
+        this->m_frameOfReference = matrix;
 
         if (!previous) {
             C44Matrix inverse = matrix->AffineInverse();
@@ -385,7 +385,7 @@ void CM2Model::ChangeFrameOfReference(const C44Matrix* matrix) {
         }
     } else {
         if (this->m_frameOfReference) {
-            this->ChangeEmittersFrameOfReference(static_cast<C44Matrix*>(this->m_frameOfReference));
+            this->ChangeEmittersFrameOfReference(this->m_frameOfReference);
         }
 
         this->m_frameOfReference = nullptr;
@@ -432,7 +432,7 @@ void CM2Model::UnlinkFromCallbackList() {
 int32_t CM2Model::IsBatchDoodadCompatible(M2Batch* batch) {
     uint32_t cacheFlags = M2GetCacheFlags();
 
-    if ((cacheFlags & 0x20) && (this->m_fFlags & 0x10) && (this->m_shared->m_data->m_bones.m_count > 1 || !(cacheFlags & 0x40)) && (batch->m_flags & 0x10)) {
+    if ((cacheFlags & CM2Cache::CACHE_FLAGS::CACHE_BATCH_DOODADS) && (this->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_10) && (this->m_shared->m_data->m_bones.m_count > 1 || !(cacheFlags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES)) && (batch->m_flags & M2Batch::FLAGS::DOODAD_BATCHABLE)) {
         CM2Lighting* lighting = this->m_currentLighting;
 
         if (!lighting || !lighting->m_lightCount) {
@@ -449,7 +449,7 @@ void CM2Model::ComputeLoadProgress(int64_t& loaded, int64_t& total) {
     SFile::FileGetIsLocalAmount(this->m_shared->m_fileName, loaded, total);
     total++;
 
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         loaded++;
 
         for (uint32_t i = 0; i < this->m_shared->m_data->m_textures.m_count; i++) {
@@ -471,11 +471,11 @@ CM2Lighting::CM2Lighting() {
     this->m_sphere4.r = 0.0f;
     this->m_sphere4.c.y = 0.0f;
     this->m_sphere4.c.z = 0.0f;
-    this->m_vector18 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector24 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector30 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector3C = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector48 = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_redDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_greenDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_blueDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_luminanceDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_diffuseColorSum = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunAmbient = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunDiffuse = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunSpecular = C3Vector(0.0f, 0.0f, 0.0f);
@@ -534,7 +534,7 @@ static void __fastcall ComputeWorldTransformBasis(C44Matrix* matrix, const C3Vec
 // VERIFY: b81a5759 manual
 // OFFSET: 0x00824D30
 void CM2Model::FreeExternalResources() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
@@ -595,8 +595,8 @@ int32_t CM2Model::Release() {
 // VERIFY: f4fc2dd4 manual
 // OFFSET: 0x00824F00
 uint32_t CM2Model::IsLoaded(int32_t wait, int32_t recursive) {
-    if (this->m_flags & 0x20) {
-        if (this->m_fFlags & 1) {
+    if (this->m_creationFlags & INSTANCE_FLAGS::INSTANCE_INITIALIZE_ON_DEMAND) {
+        if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
             return 1;
         }
 
@@ -606,18 +606,18 @@ uint32_t CM2Model::IsLoaded(int32_t wait, int32_t recursive) {
 
         uint32_t sharedFlags = this->m_shared->m_flags;
 
-        return (this->m_fFlags & 1) | (((sharedFlags & (2 * sharedFlags)) >> 1) & 1);
+        return (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) | (((sharedFlags & (2 * sharedFlags)) >> 1) & 1);
     }
 
-    if (!(this->m_fFlags & 1) && wait) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) && wait) {
         this->WaitForLoad(nullptr);
     }
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return 0;
     }
 
-    if (!recursive || (this->m_fFlags & 0x100)) {
+    if (!recursive || (this->m_runtimeFlags & M2_FLAGS::M2_ATTACHMENTS_LOADED)) {
         return 1;
     }
 
@@ -627,7 +627,7 @@ uint32_t CM2Model::IsLoaded(int32_t wait, int32_t recursive) {
         }
     }
 
-    this->m_fFlags |= 0x100;
+    this->m_runtimeFlags |= M2_FLAGS::M2_ATTACHMENTS_LOADED;
 
     return 1;
 }
@@ -635,12 +635,12 @@ uint32_t CM2Model::IsLoaded(int32_t wait, int32_t recursive) {
 // VERIFY: 1574132e auto
 // OFFSET: 0x00824FC0
 int32_t CM2Model::IsDrawable(int32_t wait, int32_t recursive) {
-    if (!(this->m_fFlags & 1) && wait) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) && wait) {
         this->WaitForLoad(nullptr);
     }
 
-    if (!(this->m_fFlags & 2)) {
-        if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_DRAWABLE)) {
+        if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
             return 0;
         }
 
@@ -650,17 +650,17 @@ int32_t CM2Model::IsDrawable(int32_t wait, int32_t recursive) {
             }
         }
 
-        this->m_fFlags |= 2;
+        this->m_runtimeFlags |= M2_FLAGS::M2_DRAWABLE;
     }
 
-    if (recursive && !(this->m_fFlags & 0x200)) {
+    if (recursive && !(this->m_runtimeFlags & M2_FLAGS::M2_ATTACHMENTS_DRAWABLE)) {
         for (CM2Model* model = this->m_attachList; model; model = model->m_attachNext) {
             if (!model->IsDrawable(wait, 1)) {
                 return 0;
             }
         }
 
-        this->m_fFlags |= 0x200;
+        this->m_runtimeFlags |= M2_FLAGS::M2_ATTACHMENTS_DRAWABLE;
     }
 
     return 1;
@@ -675,7 +675,7 @@ void CM2Model::LinkToAsyncHeadRecursive(int32_t textures) {
         AsyncFileReadLinkObject(object, 1);
     }
 
-    if ((this->m_fFlags & 1) && textures) {
+    if ((this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) && textures) {
         for (uint32_t i = 0; i < this->m_shared->m_data->m_textures.m_count; i++) {
             if (this->m_textures[i]) {
                 TextureIncreasePriority(this->m_textures[i]);
@@ -702,7 +702,7 @@ void CM2Model::UpdateLoaded() {
     CM2Model* model = this;
 
     do {
-        if (!model->IsLoaded(0, !(model->m_flags & 0x20))) {
+        if (!model->IsLoaded(0, !(model->m_creationFlags & INSTANCE_FLAGS::INSTANCE_INITIALIZE_ON_DEMAND))) {
             break;
         }
 
@@ -747,14 +747,14 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
     matrix.Scale(scale);
     matrix.d0 = position.x;
     matrix.d1 = position.y;
-    this->m_fFlags |= 0x8000;
+    this->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
     matrix.d2 = position.z;
 }
 
 // VERIFY: ceb10740 manual
 // OFFSET: 0x00825260
 void CM2Model::ReplaceTexture(uint32_t type, CTexture* texture) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -785,7 +785,7 @@ void CM2Model::ReplaceTexture(uint32_t type, CTexture* texture) {
             this->m_textures[i] = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(texture)));
 
             if (!TextureGetGxTex(this->m_textures[i], 0, nullptr)) {
-                this->m_fFlags &= ~2u;
+                this->m_runtimeFlags &= ~M2_FLAGS::M2_DRAWABLE;
             }
         } else {
             this->m_textures[i] = nullptr;
@@ -802,13 +802,13 @@ void CM2Model::ReplaceTexture(uint32_t type, CTexture* texture) {
         }
     }
 
-    this->m_fFlags &= ~0x10u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_UNKNOWN_10;
 }
 
 // VERIFY: 859397f9 manual
 // OFFSET: 0x00825410
 void CM2Model::ReplaceParticleColor(uint32_t id, CImVector color0, CImVector color1, CImVector color2) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2Data* data = this->m_shared->m_data;
 
         for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
@@ -838,7 +838,7 @@ void CM2Model::ReplaceParticleColor(uint32_t id, CImVector color0, CImVector col
 // VERIFY: bf0dc568 manual
 // OFFSET: 0x008254F0
 CAaBox CM2Model::GetMaxBoundingBoxPlusAttachments() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -871,7 +871,7 @@ CAaBox CM2Model::GetMaxBoundingBoxPlusAttachments() {
 // VERIFY: fbee199d manual
 // OFFSET: 0x00825660
 CAaSphere CM2Model::GetMaxBoundingSpherePlusAttachments() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -900,7 +900,7 @@ CAaSphere CM2Model::GetMaxBoundingSpherePlusAttachments() {
 // VERIFY: 4e809ba8 manual
 // OFFSET: 0x00825750
 CAaBox CM2Model::GetCurrentBoundingBox() {
-    if (!(this->m_fFlags & 1) || !(this->m_fFlags & 0x8000)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) || !(this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         CAaBox result;
         result.b.x = FLT_MAX;
         result.b.y = FLT_MAX;
@@ -944,7 +944,7 @@ CAaBox CM2Model::GetCurrentBoundingBox() {
     for (uint32_t i = 0; i < this->m_shared->m_data->m_particles.m_count; i++) {
         CParticleEmitter2* emitter = this->m_particleEmitters[i];
 
-        if (emitter->m_flags & 0x200) {
+        if (emitter->m_flags & CParticleEmitter2::RUNTIME_FLAGS::LOCAL_SPACE) {
             box |= emitter->WorldBounds();
         }
     }
@@ -959,7 +959,7 @@ CAaBox CM2Model::GetCurrentBoundingBox() {
 // VERIFY: 21639f35 manual
 // OFFSET: 0x00825A60
 CAaBox CM2Model::GetSplitBodyBoundingBox(uint32_t boneId) {
-    if (!(this->m_fFlags & 1) || !(this->m_fFlags & 0x8000)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) || !(this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         CAaBox result;
         result.b.x = FLT_MAX;
         result.b.y = FLT_MAX;
@@ -986,7 +986,7 @@ CAaBox CM2Model::GetSplitBodyBoundingBox(uint32_t boneId) {
 
     uint32_t count = data->m_sequences.m_count;
 
-    if (count <= 1 || boneId == 0xFFFFFFFF || boneId >= data->m_boneIndicesById.m_count) {
+    if (count <= 1 || boneId == M2_KEY_BONE_NONE || boneId >= data->m_boneIndicesById.m_count) {
         return this->GetCurrentBoundingBox();
     }
 
@@ -1013,7 +1013,7 @@ CAaBox CM2Model::GetSplitBodyBoundingBox(uint32_t boneId) {
     for (uint32_t i = 0; i < this->m_shared->m_data->m_particles.m_count; i++) {
         CParticleEmitter2* emitter = this->m_particleEmitters[i];
 
-        if (emitter->m_flags & 0x200) {
+        if (emitter->m_flags & CParticleEmitter2::RUNTIME_FLAGS::LOCAL_SPACE) {
             box |= emitter->WorldBounds();
         }
     }
@@ -1088,7 +1088,7 @@ int32_t CM2Model::HasSequence(const M2Data* data, uint32_t id) {
 // VERIFY: 73b3e0d6 auto
 // OFFSET: 0x00825EE0
 int32_t CM2Model::HasSequence(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1099,10 +1099,10 @@ int32_t CM2Model::HasSequence(uint32_t id) {
 // OFFSET: 0x00825F40
 uint32_t CM2Model::ResolveSequenceFallback(uint32_t id) {
     if (id >= ANIM_COUNT) {
-        return 0xFFFFFFFF;
+        return INVALID_ANIMATION;
     }
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1136,7 +1136,7 @@ uint32_t CM2Model::ResolveSequenceFallback(uint32_t id) {
         }
     }
 
-    return 0xFFFFFFFF;
+    return INVALID_ANIMATION;
 }
 
 // VERIFY: af94bf41 manual
@@ -1147,7 +1147,7 @@ int32_t CM2Model::IsSequenceLoaded(uint32_t id) {
         return 0;
     }
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1203,7 +1203,7 @@ uint16_t CM2Model::FindSequenceIndex(const M2Data* data, uint32_t id, int32_t va
 // VERIFY: 5546bff4 manual
 // OFFSET: 0x008261B0
 uint32_t CM2Model::FindSequenceVariationCount(const M2Data* data, uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1252,7 +1252,7 @@ uint32_t CM2Model::FindSequenceVariationCount(const M2Data* data, uint32_t id) {
 // VERIFY: 339ad9b4 auto
 // OFFSET: 0x008262F0
 uint32_t CM2Model::GetSequenceVariationCount(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1287,7 +1287,7 @@ M2SequenceFallback* CM2Model::SequenceFallbackById(M2SequenceFallback* result, u
 
             if (id >= ANIM_COUNT || visited[id] || !rec || id == (fallback = rec->m_fallback)) {
                 result->m_id = defaultId;
-                result->m_mode = 0;
+                result->m_mode = M2SequenceFallback::MODE_NORMAL;
                 return result;
             }
 
@@ -1295,12 +1295,12 @@ M2SequenceFallback* CM2Model::SequenceFallbackById(M2SequenceFallback* result, u
             visited[id] = 1;
             id = fallback;
 
-            if (flags & 0x10) {
+            if (flags & AnimationDataRec::ANIM_FLAG_REVERSE_FALLBACK) {
                 reversals += direction;
                 direction = -direction;
             }
 
-            if (flags & 0x20) {
+            if (flags & AnimationDataRec::ANIM_FLAG_FREEZE_FALLBACK) {
                 reversals += direction;
                 direction = 0;
             }
@@ -1310,9 +1310,9 @@ M2SequenceFallback* CM2Model::SequenceFallbackById(M2SequenceFallback* result, u
             result->m_id = id;
 
             if (direction >= 0) {
-                result->m_mode = (reversals > 0) + 2;
+                result->m_mode = reversals > 0 ? M2SequenceFallback::MODE_REVERSE_FREEZE : M2SequenceFallback::MODE_FREEZE;
             } else {
-                result->m_mode = 1;
+                result->m_mode = M2SequenceFallback::MODE_REVERSE;
             }
 
             return result;
@@ -1320,33 +1320,33 @@ M2SequenceFallback* CM2Model::SequenceFallbackById(M2SequenceFallback* result, u
     }
 
     result->m_id = id;
-    result->m_mode = 0;
+    result->m_mode = M2SequenceFallback::MODE_NORMAL;
     return result;
 }
 
 // VERIFY: ba1ac68b auto
 // OFFSET: 0x008264B0
 int32_t CM2Model::HasBone(uint32_t boneId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
 
-    return data->m_bones.m_count && (boneId == 0xFFFFFFFF || (boneId < data->m_boneIndicesById.m_count && data->m_boneIndicesById[boneId] != 0xFFFF));
+    return data->m_bones.m_count && (boneId == M2_KEY_BONE_NONE || (boneId < data->m_boneIndicesById.m_count && data->m_boneIndicesById[boneId] != 0xFFFF));
 }
 
 // VERIFY: addba282 manual
 // OFFSET: 0x00826530
 C3Vector CM2Model::GetBonePivot(uint32_t boneId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1364,7 +1364,7 @@ C3Vector CM2Model::GetBonePivot(uint32_t boneId) {
 // VERIFY: 5861eddd manual
 // OFFSET: 0x008265E0
 void CM2Model::SetBoneFlags(uint32_t boneId, uint32_t flags, uint32_t mask) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -1384,7 +1384,7 @@ void CM2Model::SetBoneFlags(uint32_t boneId, uint32_t flags, uint32_t mask) {
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1400,14 +1400,14 @@ void CM2Model::SetBoneFlags(uint32_t boneId, uint32_t flags, uint32_t mask) {
 // VERIFY: 5b14b345 manual
 // OFFSET: 0x008266B0
 int32_t CM2Model::GetBoneSequenceInfo(uint32_t boneId, M2BoneSequenceInfo& info) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1442,19 +1442,19 @@ int32_t CM2Model::GetBoneSequenceInfo(uint32_t boneId, M2BoneSequenceInfo& info)
 // VERIFY: 271ac2da manual
 // OFFSET: 0x008267E0
 uint32_t CM2Model::GetBoneSequenceId(uint32_t boneId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     // Not in the original: a model whose load failed (e.g. a refused skin) has no bones to read.
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & 1)) {
         return 0;
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1476,14 +1476,14 @@ uint32_t CM2Model::GetBoneSequenceAnimId(uint32_t boneId, uint32_t* variation) {
         *variation = 0;
     }
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1492,13 +1492,13 @@ uint32_t CM2Model::GetBoneSequenceAnimId(uint32_t boneId, uint32_t* variation) {
     }
 
     if (index >= data->m_bones.m_count) {
-        return 0xFFFFFFFF;
+        return INVALID_ANIMATION;
     }
 
     uint16_t sequenceIndex = this->m_bones[index].m_sequence.m_sequenceIndex;
 
     if (sequenceIndex >= data->m_sequences.m_count) {
-        return 0xFFFFFFFF;
+        return INVALID_ANIMATION;
     }
 
     if (variation) {
@@ -1511,14 +1511,14 @@ uint32_t CM2Model::GetBoneSequenceAnimId(uint32_t boneId, uint32_t* variation) {
 // VERIFY: a5462ec6 manual
 // OFFSET: 0x00826930
 float CM2Model::GetBoneSequenceSpeed(uint32_t boneId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1536,7 +1536,7 @@ float CM2Model::GetBoneSequenceSpeed(uint32_t boneId) {
 // VERIFY: 6b99d12c manual
 // OFFSET: 0x008269C0
 int32_t CM2Model::OnSequenceInterrupted(uint32_t boneId, uint16_t boneIndex) {
-    M2SequenceCallback callback = reinterpret_cast<M2SequenceCallback>(this->m_sequenceCallback);
+    M2SequenceCallback callback = this->m_sequenceCallback;
     M2ModelBone* bone = &this->m_bones[boneIndex];
 
     if (!callback || bone->m_sequence.m_sequenceIndex == 0xFFFF || bone->m_sequence.m_finished) {
@@ -1545,7 +1545,7 @@ int32_t CM2Model::OnSequenceInterrupted(uint32_t boneId, uint16_t boneIndex) {
 
     M2CompBone* compBone = &this->m_shared->m_data->m_bones[boneIndex];
 
-    if (compBone->m_boneId == 0xFFFFFFFF && boneIndex) {
+    if (compBone->m_boneId == M2_KEY_BONE_NONE && boneIndex) {
         return 1;
     }
 
@@ -1561,14 +1561,14 @@ int32_t CM2Model::OnSequenceInterrupted(uint32_t boneId, uint16_t boneIndex) {
 // VERIFY: a5ebd842 manual
 // OFFSET: 0x00826A60
 int32_t CM2Model::BoneHasParent(uint32_t boneId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1590,7 +1590,7 @@ void CM2Model::SetupBoneSequence(uint16_t sequenceIndex, M2SequenceFallback fall
     repeats += repeats == 0;
     uint32_t duration = repeats * sequence->m_duration;
 
-    if (fallback.m_mode == 1 || fallback.m_mode == 3) {
+    if (fallback.m_mode == M2SequenceFallback::MODE_REVERSE || fallback.m_mode == M2SequenceFallback::MODE_REVERSE_FREEZE) {
         speed = -speed;
     }
 
@@ -1600,7 +1600,7 @@ void CM2Model::SetupBoneSequence(uint16_t sequenceIndex, M2SequenceFallback fall
         startOffset = duration;
     }
 
-    if (fallback.m_mode == 2 || fallback.m_mode == 3) {
+    if (fallback.m_mode == M2SequenceFallback::MODE_FREEZE || fallback.m_mode == M2SequenceFallback::MODE_REVERSE_FREEZE) {
         speed = 0.0f;
     }
 
@@ -1612,7 +1612,7 @@ void CM2Model::SetupBoneSequence(uint16_t sequenceIndex, M2SequenceFallback fall
     float absInvSpeed = fabsf(invSpeed);
     uint32_t startTime = scene->m_time - static_cast<uint32_t>(time * absInvSpeed);
 
-    if (!((scene->m_flags >> 2) & 1)) {
+    if (!((scene->m_flags & CM2Scene::SCENE_FLAGS::PROCESSING_CALLBACKS) != 0)) {
         startTime++;
     }
 
@@ -1657,7 +1657,7 @@ void CM2Model::SetPrimaryBoneSequence(uint16_t sequenceIndex, uint16_t boneIndex
 
     this->SetupBoneSequence(sequenceIndex, fallback, time, speed, &bone->m_sequence);
 
-    if (bone->m_sequence.m_startTime == bone->m_sequence.m_endTime || ((sequence->m_flags & 1) && static_cast<int32_t>(bone->m_sequence.m_endTime - this->m_scene->m_time) <= 0)) {
+    if (bone->m_sequence.m_startTime == bone->m_sequence.m_endTime || ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) && static_cast<int32_t>(bone->m_sequence.m_endTime - this->m_scene->m_time) <= 0)) {
         bone->m_sequence.m_finished = 1;
     }
 
@@ -1712,7 +1712,7 @@ void CM2Model::PickRandomSequenceVariation(uint32_t* variation, uint16_t* sequen
 // VERIFY: b25072e9 manual
 // OFFSET: 0x00826ED0
 void CM2Model::SetBoneSequenceTime(uint32_t boneId, uint32_t time) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -1731,7 +1731,7 @@ void CM2Model::SetBoneSequenceTime(uint32_t boneId, uint32_t time) {
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1760,7 +1760,7 @@ void CM2Model::SetBoneSequenceTime(uint32_t boneId, uint32_t time) {
 // VERIFY: 1344bdcc manual
 // OFFSET: 0x00827000
 void CM2Model::SetBoneSequenceSpeed(uint32_t boneId, float speed) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -1779,7 +1779,7 @@ void CM2Model::SetBoneSequenceSpeed(uint32_t boneId, float speed) {
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1812,7 +1812,7 @@ void CM2Model::SetBoneSequenceSpeed(uint32_t boneId, float speed) {
 // VERIFY: 13ebc48b manual
 // OFFSET: 0x00827190
 void CM2Model::LoadSequence(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -1830,7 +1830,7 @@ void CM2Model::LoadSequence(uint32_t id) {
     M2SequenceFallback fallback;
     this->SequenceFallbackById(&fallback, id);
 
-    uint32_t key = fallback.m_id | (fallback.m_mode << 16);
+    uint32_t key = fallback.m_id | (fallback.m_mode << M2SequenceFallback::MODE_KEY_SHIFT);
     M2Data* data = this->m_shared->m_data;
     uint32_t hashCount = data->m_sequenceIdxHashById.m_count;
     uint32_t index = 0xFFFFFFFF;
@@ -1865,7 +1865,7 @@ void CM2Model::LoadSequence(uint32_t id) {
     while (index < data->m_sequences.m_count) {
         M2Sequence* sequence = &data->m_sequences[index];
 
-        if (!(sequence->m_flags & 0x30)) {
+        if (!(sequence->m_flags & M2Sequence::FLAGS::LOAD_STATE_MASK)) {
             this->m_shared->LoadLowPrioritySequence(static_cast<uint16_t>(index));
         }
 
@@ -1876,7 +1876,7 @@ void CM2Model::LoadSequence(uint32_t id) {
 // VERIFY: 0b075a87 manual
 // OFFSET: 0x008272F0
 void CM2Model::SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matrix) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -1895,7 +1895,7 @@ void CM2Model::SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matr
     M2Data* data = this->m_shared->m_data;
     uint32_t index;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         index = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         index = data->m_boneIndicesById[boneId];
@@ -1919,7 +1919,7 @@ void CM2Model::SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matr
 // VERIFY: 9445f766 auto
 // OFFSET: 0x008273D0
 int32_t CM2Model::HasAttachment(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1935,7 +1935,7 @@ int32_t CM2Model::HasAttachment(uint32_t id) {
 // VERIFY: f01becc2 manual
 // OFFSET: 0x00827460
 C3Vector CM2Model::GetAttachmentPivot(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -1956,13 +1956,13 @@ void CM2Model::DetachFromParent() {
         this->m_attachNext->m_attachPrev = this->m_attachPrev;
     }
 
-    this->m_fFlags &= ~0x40000u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_ATTACHED_TO_ROOT;
 
     bool release = this->m_refCount-- == 1;
     this->m_attachPrev = nullptr;
     this->m_attachNext = nullptr;
     this->m_attachParent = nullptr;
-    this->m_attachmentId = 0xFFFFFFFF;
+    this->m_attachmentId = MODEL_ATTACHMENT_ID::ATTACH_NONE;
     this->m_frameOfReference = nullptr;
 
     if (release) {
@@ -1987,13 +1987,13 @@ void CM2Model::DetachAllChildrenById(uint32_t id) {
                 model->m_attachNext->m_attachPrev = model->m_attachPrev;
             }
 
-            model->m_fFlags &= ~0x40000u;
+            model->m_runtimeFlags &= ~M2_FLAGS::M2_ATTACHED_TO_ROOT;
 
             bool release = model->m_refCount-- == 1;
             model->m_attachPrev = nullptr;
             model->m_attachNext = nullptr;
             model->m_attachParent = nullptr;
-            model->m_attachmentId = 0xFFFFFFFF;
+            model->m_attachmentId = MODEL_ATTACHMENT_ID::ATTACH_NONE;
             model->m_frameOfReference = nullptr;
 
             if (release) {
@@ -2008,7 +2008,7 @@ void CM2Model::DetachAllChildrenById(uint32_t id) {
 // VERIFY: ad2a989b manual
 // OFFSET: 0x008275F0
 int32_t CM2Model::HasEvent(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2042,7 +2042,7 @@ int32_t CM2Model::FindEvent(uint32_t id, C3Vector** position, uint16_t* bone) {
 // VERIFY: 3c23ff24 manual
 // OFFSET: 0x008276F0
 C3Vector CM2Model::GetEventPivot(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2059,7 +2059,7 @@ C3Vector CM2Model::GetEventPivot(uint32_t id) {
 // VERIFY: 64018054 manual
 // OFFSET: 0x00827780
 uint32_t CM2Model::GetEventSequenceTime(uint32_t sequenceId, uint32_t eventId) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2111,7 +2111,7 @@ uint32_t CM2Model::GetEventSequenceTime(uint32_t sequenceId, uint32_t eventId) {
 // VERIFY: db72d94c manual
 // OFFSET: 0x008278E0
 int32_t CM2Model::HasCamera(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2122,7 +2122,7 @@ int32_t CM2Model::HasCamera(uint32_t id) {
 // VERIFY: 37987c84 manual
 // OFFSET: 0x00827960
 CCamera* CM2Model::GetCameraById(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2144,16 +2144,16 @@ CCamera* CM2Model::GetCameraById(uint32_t id) {
 // VERIFY: be32ea2b manual
 // OFFSET: 0x008279F0
 void CM2Model::SetEmittersEnabled(int32_t enabled) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         uint32_t count = this->m_shared->m_data->m_particles.m_count;
 
         for (uint32_t i = 0; i < count; i++) {
             CParticleEmitter2* emitter = this->m_particleEmitters[i];
 
             if (enabled) {
-                emitter->m_flags |= 2;
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::USER_ENABLED;
             } else {
-                emitter->m_flags &= ~2u;
+                emitter->m_flags &= ~CParticleEmitter2::RUNTIME_FLAGS::USER_ENABLED;
             }
         }
     } else {
@@ -2173,7 +2173,7 @@ void CM2Model::SetEmittersEnabled(int32_t enabled) {
 // VERIFY: 962d124c manual
 // OFFSET: 0x00827A90
 uint32_t CM2Model::GetNumGeometryBatches() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2196,7 +2196,7 @@ uint32_t CM2Model::GetNumGeometryBatches() {
             }
         }
 
-        if (batch->m_shader == 0x8000) {
+        if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED) {
             continue;
         }
 
@@ -2222,7 +2222,7 @@ uint32_t CM2Model::GetNumGeometryBatches() {
 // VERIFY: 71314806 manual
 // OFFSET: 0x00827E30
 uint32_t CM2Model::GetNumCombinableDoodadBatches() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2249,7 +2249,7 @@ uint32_t CM2Model::GetNumCombinableDoodadBatches() {
             }
         }
 
-        if (batch->m_shader == 0x8000) {
+        if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED) {
             continue;
         }
 
@@ -2275,7 +2275,7 @@ uint32_t CM2Model::GetNumCombinableDoodadBatches() {
 // VERIFY: d7b7ec48 manual
 // OFFSET: 0x00827F70
 uint32_t CM2Model::GetNumPrimitives() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2301,7 +2301,7 @@ uint32_t CM2Model::GetNumPrimitives() {
             }
         }
 
-        if (batch->m_shader == 0x8000) {
+        if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED) {
             continue;
         }
 
@@ -2523,14 +2523,14 @@ void M2AnimateTrack<M2CompQuat, C4Quaternion>(CM2Model* model, M2ModelBone* bone
 // VERIFY: 4a40646d manual
 // OFFSET: 0x00828A00
 void CM2Model::AnimateST() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
     M2Data* data = this->m_shared->m_data;
     CM2Model* parent = this->m_attachParent;
 
-    if (!parent || (this->m_fFlags ^= (this->m_fFlags ^ parent->m_fFlags) & 0x8000, parent->m_flags & 1)) {
+    if (!parent || (this->m_runtimeFlags ^= (this->m_runtimeFlags ^ parent->m_runtimeFlags) & M2_FLAGS::M2_WORLD_TRANSFORM_VALID, parent->m_creationFlags & INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE)) {
         this->m_currentLighting = &this->m_lighting;
     } else {
         this->m_currentLighting = parent->m_currentLighting;
@@ -2622,8 +2622,8 @@ void CM2Model::AnimateST() {
 
         emitter->SetDataEnabled(ribbon->m_visibilityTrack.m_currentValue != 0);
 
-        if (this->m_fFlags & 0x8000) {
-            emitter->SetPos(transform, C3Vector(0.0f, 0.0f, 0.0f), static_cast<const C44Matrix*>(this->m_frameOfReference));
+        if (this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID) {
+            emitter->SetPos(transform, C3Vector(0.0f, 0.0f, 0.0f), this->m_frameOfReference);
             emitter->Update(deltaTime, ribbon->m_visibilityTrack.m_currentValue == 0);
         }
     }
@@ -2632,7 +2632,7 @@ void CM2Model::AnimateST() {
         this->AnimateParticleST(deltaTime, i);
     }
 
-    if (this->m_fFlags & 8) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_DRAW_ENABLED) {
         CM2Model** head = &this->m_scene->m_drawList;
         this->m_drawPrev = head;
         this->m_drawNext = *head;
@@ -2643,7 +2643,7 @@ void CM2Model::AnimateST() {
         }
     }
 
-    if ((this->m_fFlags & 0x400) && (this->m_fFlags & 0x10000)) {
+    if ((this->m_runtimeFlags & M2_FLAGS::M2_HAS_ACTIVE_PARTICLES) && (this->m_runtimeFlags & M2_FLAGS::M2_PARTICLES_ENABLED)) {
         CM2Model** head = &this->m_scene->m_particleList;
         this->m_particlePrev = head;
         this->m_particleNext = *head;
@@ -2658,7 +2658,7 @@ void CM2Model::AnimateST() {
         bool hidden;
 
         if (child->m_attachmentIndex == 0xFFFF) {
-            hidden = !(child->m_fFlags & 0x40000);
+            hidden = !(child->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_TO_ROOT);
         } else {
             hidden = this->m_attachments[child->m_attachmentIndex].m_currentValue == 0;
         }
@@ -2728,10 +2728,10 @@ int32_t CM2Model::SetIndices() {
 
         CM2Shared* shared = this->m_shared;
         M2SkinProfile* skin = shared->m_skinData;
-        uint32_t copyIndices = shared->m_cache->m_flags & 8;
+        uint32_t copyIndices = shared->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_GPU_SHADERS;
         int32_t singleBone;
 
-        if (shared->m_data->m_bones.m_count != 1 || (singleBone = 1, !(this->m_shared->m_cache->m_flags & 0x40))) {
+        if (shared->m_data->m_bones.m_count != 1 || (singleBone = 1, !(this->m_shared->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES))) {
             singleBone = 0;
         }
 
@@ -2775,7 +2775,7 @@ int32_t CM2Model::SetIndices() {
 // VERIFY: d0a96bb9 manual
 // OFFSET: 0x00829160
 int32_t CM2Model::SetVertices(int32_t optimized, M2SkinSection* section, int32_t texCoord) {
-    CGxBuf* buf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, 32, section->m_vertexCount);
+    CGxBuf* buf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, sizeof(CGxVertexPNT0), section->m_vertexCount);
     uint8_t* vertices = reinterpret_cast<uint8_t*>(g_theGxDevicePtr->BufLock(buf));
 
     if (!vertices) {
@@ -2792,7 +2792,7 @@ int32_t CM2Model::SetVertices(int32_t optimized, M2SkinSection* section, int32_t
             if (this->m_skinSections[sectionIndex]) {
                 M2SkinSection* batchSection = &skin->m_skinSections[sectionIndex];
                 CM2Model::s_transformVertices[batchSection->m_boneInfluences](this, batchSection, vertices, texCoord);
-                vertices += 32 * batchSection->m_vertexCount;
+                vertices += static_cast<int32_t>(sizeof(CGxVertexPNT0)) * batchSection->m_vertexCount;
             }
         }
     } else {
@@ -2950,7 +2950,7 @@ int32_t CM2Model::GetRegionBounds(M2SkinSection* section, CAaBox& box, C44Matrix
 // VERIFY: 15cdfc90 manual
 // OFFSET: 0x00829AA0
 void CM2Model::RenderModelBatchesForProjectedTexture() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -2965,7 +2965,7 @@ void CM2Model::RenderModelBatchesForProjectedTexture() {
     for (uint32_t i = 0; i < count; i++) {
         M2Batch* batch = &skin->m_batches[i];
 
-        if (!batch->m_materialLayer && !(batch->m_flags & 0x20)) {
+        if (!batch->m_materialLayer && !(batch->m_flags & M2Batch::FLAGS::NO_PROJECTED_TEXTURE_RECEIVE)) {
             M2SkinSection* section = &this->m_shared->m_skinSections[batch->m_skinSectionIndex];
 
             CGxBatch gxBatch;
@@ -3183,9 +3183,9 @@ void CM2Model::TransformVertices_cpp(CM2Model* model, M2SkinSection* section, ui
     const C44Matrix* bones = model->m_boneMatrices;
     M2Vertex* vertex = &model->m_shared->m_data->m_vertices[section->m_vertexStart];
     M2Vertex* end = vertex + section->m_vertexCount;
-    float* out = reinterpret_cast<float*>(vertices);
+    CGxVertexPNT0* out = reinterpret_cast<CGxVertexPNT0*>(vertices);
 
-    for (; vertex < end; vertex++, out += 8) {
+    for (; vertex < end; vertex++, out++) {
         if (*reinterpret_cast<uint32_t*>(&vertex->m_weights) != weights || *reinterpret_cast<uint32_t*>(&vertex->m_indices) != indices) {
             weights = *reinterpret_cast<uint32_t*>(&vertex->m_weights);
             indices = *reinterpret_cast<uint32_t*>(&vertex->m_indices);
@@ -3224,14 +3224,14 @@ void CM2Model::TransformVertices_cpp(CM2Model* model, M2SkinSection* section, ui
         }
 
         C3Vector position = vertex->m_position * matrix;
-        out[0] = position.x;
-        out[1] = position.y;
-        out[2] = position.z;
-        out[3] = vertex->m_normal.y * matrix.b0 + matrix.c0 * vertex->m_normal.z + matrix.a0 * vertex->m_normal.x;
-        out[4] = vertex->m_normal.y * matrix.b1 + matrix.c1 * vertex->m_normal.z + matrix.a1 * vertex->m_normal.x;
-        out[5] = vertex->m_normal.y * matrix.b2 + matrix.c2 * vertex->m_normal.z + matrix.a2 * vertex->m_normal.x;
-        out[6] = vertex->m_texcoord[texCoord].x;
-        out[7] = vertex->m_texcoord[texCoord].y;
+        out->p.x = position.x;
+        out->p.y = position.y;
+        out->p.z = position.z;
+        out->n.x = vertex->m_normal.y * matrix.b0 + matrix.c0 * vertex->m_normal.z + matrix.a0 * vertex->m_normal.x;
+        out->n.y = vertex->m_normal.y * matrix.b1 + matrix.c1 * vertex->m_normal.z + matrix.a1 * vertex->m_normal.x;
+        out->n.z = vertex->m_normal.y * matrix.b2 + matrix.c2 * vertex->m_normal.z + matrix.a2 * vertex->m_normal.x;
+        out->tc[0].x = vertex->m_texcoord[texCoord].x;
+        out->tc[0].y = vertex->m_texcoord[texCoord].y;
     }
 }
 
@@ -3241,18 +3241,18 @@ void CM2Model::TransformVerticesOneBone_cpp(CM2Model* model, M2SkinSection* sect
     const C44Matrix* bones = model->m_boneMatrices;
     M2Vertex* vertex = &model->m_shared->m_data->m_vertices[section->m_vertexStart];
     M2Vertex* end = vertex + section->m_vertexCount;
-    float* out = reinterpret_cast<float*>(vertices);
+    CGxVertexPNT0* out = reinterpret_cast<CGxVertexPNT0*>(vertices);
 
-    for (; vertex < end; vertex++, out += 8) {
+    for (; vertex < end; vertex++, out++) {
         const C44Matrix& bone = bones[vertex->m_indices.b[0]];
-        out[0] = bone.c0 * vertex->m_position.z + vertex->m_position.y * bone.b0 + vertex->m_position.x * bone.a0 + bone.d0;
-        out[1] = vertex->m_position.x * bone.a1 + vertex->m_position.y * bone.b1 + bone.c1 * vertex->m_position.z + bone.d1;
-        out[2] = vertex->m_position.x * bone.a2 + vertex->m_position.y * bone.b2 + bone.c2 * vertex->m_position.z + bone.d2;
-        out[3] = vertex->m_normal.x * bone.a0 + bone.c0 * vertex->m_normal.z + bone.b0 * vertex->m_normal.y;
-        out[4] = bone.c1 * vertex->m_normal.z + bone.b1 * vertex->m_normal.y + bone.a1 * vertex->m_normal.x;
-        out[5] = bone.c2 * vertex->m_normal.z + bone.b2 * vertex->m_normal.y + bone.a2 * vertex->m_normal.x;
-        out[6] = vertex->m_texcoord[texCoord].x;
-        out[7] = vertex->m_texcoord[texCoord].y;
+        out->p.x = bone.c0 * vertex->m_position.z + vertex->m_position.y * bone.b0 + vertex->m_position.x * bone.a0 + bone.d0;
+        out->p.y = vertex->m_position.x * bone.a1 + vertex->m_position.y * bone.b1 + bone.c1 * vertex->m_position.z + bone.d1;
+        out->p.z = vertex->m_position.x * bone.a2 + vertex->m_position.y * bone.b2 + bone.c2 * vertex->m_position.z + bone.d2;
+        out->n.x = vertex->m_normal.x * bone.a0 + bone.c0 * vertex->m_normal.z + bone.b0 * vertex->m_normal.y;
+        out->n.y = bone.c1 * vertex->m_normal.z + bone.b1 * vertex->m_normal.y + bone.a1 * vertex->m_normal.x;
+        out->n.z = bone.c2 * vertex->m_normal.z + bone.b2 * vertex->m_normal.y + bone.a2 * vertex->m_normal.x;
+        out->tc[0].x = vertex->m_texcoord[texCoord].x;
+        out->tc[0].y = vertex->m_texcoord[texCoord].y;
     }
 }
 
@@ -3269,7 +3269,7 @@ void CM2Model::TransformVertices_sse(CM2Model* model, M2SkinSection* section, ui
     const C44Matrix* bones = model->m_boneMatrices;
     M2Vertex* vertex = &model->m_shared->m_data->m_vertices[section->m_vertexStart];
     M2Vertex* end = vertex + section->m_vertexCount;
-    float* out = reinterpret_cast<float*>(vertices);
+    CGxVertexPNT0* out = reinterpret_cast<CGxVertexPNT0*>(vertices);
     __m128 row0;
     __m128 row1;
     __m128 row2;
@@ -3299,12 +3299,12 @@ void CM2Model::TransformVertices_sse(CM2Model* model, M2SkinSection* section, ui
 
         __m128 normal = _mm_add_ps(_mm_add_ps(_mm_mul_ps(_mm_set1_ps(vertex->m_normal.x), row0), _mm_mul_ps(_mm_set1_ps(vertex->m_normal.y), row1)), _mm_mul_ps(_mm_set1_ps(vertex->m_normal.z), row2));
         __m128 position = _mm_add_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(_mm_set1_ps(vertex->m_position.x), row0), _mm_mul_ps(_mm_set1_ps(vertex->m_position.y), row1)), _mm_mul_ps(_mm_set1_ps(vertex->m_position.z), row2)), row3);
-        _mm_store_ps(&out[0], position);
-        _mm_storeu_ps(&out[3], normal);
-        out[6] = vertex->m_texcoord[texCoord].x;
-        out[7] = vertex->m_texcoord[texCoord].y;
+        _mm_store_ps(&out->p.x, position);
+        _mm_storeu_ps(&out->n.x, normal);
+        out->tc[0].x = vertex->m_texcoord[texCoord].x;
+        out->tc[0].y = vertex->m_texcoord[texCoord].y;
         vertex++;
-        out += 8;
+        out++;
     }
 }
 
@@ -3319,19 +3319,19 @@ void CM2Model::TransformVerticesOneBone_sse(CM2Model* model, M2SkinSection* sect
     const C44Matrix* bones = model->m_boneMatrices;
     M2Vertex* vertex = &model->m_shared->m_data->m_vertices[section->m_vertexStart];
     M2Vertex* end = vertex + section->m_vertexCount;
-    float* out = reinterpret_cast<float*>(vertices);
+    CGxVertexPNT0* out = reinterpret_cast<CGxVertexPNT0*>(vertices);
 
-    for (; vertex < end; vertex++, out += 8) {
+    for (; vertex < end; vertex++, out++) {
         const float* bone = reinterpret_cast<const float*>(&bones[vertex->m_indices.b[0]]);
         __m128 row0 = _mm_load_ps(&bone[0]);
         __m128 row1 = _mm_load_ps(&bone[4]);
         __m128 row2 = _mm_load_ps(&bone[8]);
         __m128 position = _mm_add_ps(_mm_add_ps(_mm_mul_ps(row2, _mm_set1_ps(vertex->m_position.z)), _mm_add_ps(_mm_mul_ps(row1, _mm_set1_ps(vertex->m_position.y)), _mm_mul_ps(row0, _mm_set1_ps(vertex->m_position.x)))), _mm_load_ps(&bone[12]));
         __m128 normal = _mm_add_ps(_mm_add_ps(_mm_mul_ps(row0, _mm_set1_ps(vertex->m_normal.x)), _mm_mul_ps(row1, _mm_set1_ps(vertex->m_normal.y))), _mm_mul_ps(_mm_set1_ps(vertex->m_normal.z), row2));
-        _mm_store_ps(&out[0], position);
-        _mm_storeu_ps(&out[3], normal);
-        out[6] = vertex->m_texcoord[texCoord].x;
-        out[7] = vertex->m_texcoord[texCoord].y;
+        _mm_store_ps(&out->p.x, position);
+        _mm_storeu_ps(&out->n.x, normal);
+        out->tc[0].x = vertex->m_texcoord[texCoord].x;
+        out->tc[0].y = vertex->m_texcoord[texCoord].y;
     }
 }
 
@@ -3797,9 +3797,9 @@ M2ModelBone::M2ModelBone() {
     this->m_invBlendDuration = 0.0f;
     this->m_blendFactor = 0.0f;
     this->m_proceduralTransform = nullptr;
-    this->m_flags = 0;
+    this->m_flags = M2CompBone::FLAGS::NONE;
     this->m_blendWeightMax = 1.0f;
-    this->m_sequenceId = 0xFFFFFFFF;
+    this->m_sequenceId = INVALID_ANIMATION;
     this->m_variationIndex = 0;
     this->m_blendEndTime = 0;
     this->m_animListPrev = nullptr;
@@ -3817,8 +3817,8 @@ M2BatchRange::M2BatchRange() {
 CM2Model::CM2Model() {
     this->m_scaleSq = 0.0f;
     this->m_refCount = 1;
-    this->m_fFlags = (this->m_fFlags & 0xFF800000) | 0x340;
-    this->m_flags = 0;
+    this->m_runtimeFlags = (this->m_runtimeFlags & M2_FLAGS::M2_CONSTRUCTOR_KEEP_MASK) | M2_FLAGS::M2_CONSTRUCTOR_SET_MASK;
+    this->m_creationFlags = 0;
     this->m_scenePrev = nullptr;
     this->m_sceneNext = nullptr;
     this->m_callbackPrev = nullptr;
@@ -3857,7 +3857,7 @@ CM2Model::CM2Model() {
     this->m_animListHead = 0xFFFF;
     this->m_attachmentIndex = 0xFFFF;
     this->m_frameStamp = 0xFFFFFFFF;
-    this->m_attachmentId = 0xFFFFFFFF;
+    this->m_attachmentId = MODEL_ATTACHMENT_ID::ATTACH_NONE;
     this->m_worldTransform.a0 = 1.0f;
     this->m_worldTransform.b1 = 1.0f;
     this->m_worldTransform.c2 = 1.0f;
@@ -3940,7 +3940,7 @@ CM2Model::CM2Model() {
     this->m_particlePrev = nullptr;
     this->m_particleNext = nullptr;
     this->m_optGeo = nullptr;
-    this->m_hitTestMode = 0;
+    this->m_hitTestMode = HIT_TEST_RENDER;
     this->m_hitTestPrev = nullptr;
     this->m_hitTestNext = nullptr;
     this->m_hitTestOwner = nullptr;
@@ -4027,7 +4027,7 @@ void CM2Model::FreeInternalResources() {
 CAaSphere CM2Model::GetCurrentBoundingSphere() {
     CAaSphere result;
 
-    if (!(this->m_fFlags & 1) || !(this->m_fFlags & 0x8000)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) || !(this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         result.c = C3Vector(0.0f, 0.0f, 0.0f);
         result.r = 0.0f;
         return result;
@@ -4073,7 +4073,7 @@ CAaSphere CM2Model::GetCurrentBoundingSphere() {
     for (uint32_t i = 0; i < particleCount; i = i + 1) {
         CParticleEmitter2* emitter = this->m_particleEmitters[i];
 
-        if (emitter->m_flags & 0x200) {
+        if (emitter->m_flags & CParticleEmitter2::RUNTIME_FLAGS::LOCAL_SPACE) {
             box |= emitter->WorldBounds();
         }
 
@@ -4115,7 +4115,7 @@ CAaSphere CM2Model::GetCurrentBoundingSphere() {
 // VERIFY: 34ca59a5 manual
 // OFFSET: 0x0082C7C0
 void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2SkinProfile* skin = this->m_shared->m_skinData;
         int32_t changed = 0;
 
@@ -4154,7 +4154,7 @@ void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible
 // VERIFY: 36243f77 manual
 // OFFSET: 0x0082C8A0
 void CM2Model::SetGeosetVisibilityRange(uint32_t first, uint32_t last, int32_t visible) {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2SkinProfile* skin = this->m_shared->m_skinData;
         int32_t changed = 0;
 
@@ -4191,7 +4191,7 @@ void CM2Model::SetGeosetVisibilityRange(uint32_t first, uint32_t last, int32_t v
 // VERIFY: 88605bc8 manual
 // OFFSET: 0x0082C970
 void CM2Model::OptimizeVisibleGeometry() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -4206,7 +4206,7 @@ void CM2Model::OptimizeVisibleGeometry() {
     }
 
     this->UnoptimizeVisibleGeometry();
-    this->m_fFlags &= ~0x10u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_UNKNOWN_10;
 
     CM2Shared* shared = this->m_shared;
     uint32_t cacheFlags = shared->m_cache->m_flags;
@@ -4216,7 +4216,7 @@ void CM2Model::OptimizeVisibleGeometry() {
     uint32_t batchCount = 0;
     uint32_t sectionCount = 0;
     uint32_t visibleCount = 0;
-    int32_t keepVertices = (cacheFlags & 8) || (shared->m_data->m_bones.m_count == 1 && (cacheFlags & 0x40));
+    int32_t keepVertices = (cacheFlags & CM2Cache::CACHE_FLAGS::CACHE_GPU_SHADERS) || (shared->m_data->m_bones.m_count == 1 && (cacheFlags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES));
 
     for (uint32_t i = 0; i < skin->m_batches.m_count; i++) {
         M2Batch* batch = &skin->m_batches[i];
@@ -4371,7 +4371,7 @@ void CM2Model::OptimizeVisibleGeometry() {
 // VERIFY: aa052318 manual
 // OFFSET: 0x0082CED0
 void CM2Model::GetSequenceInfo(uint32_t id, uint32_t variation, M2SequenceInfo& info) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -4385,7 +4385,7 @@ void CM2Model::GetSequenceInfo(uint32_t id, uint32_t variation, M2SequenceInfo& 
 
     if (index == 0xFFFF) {
         info.m_moveSpeed = 0.0f;
-        info.m_flags = 0;
+        info.m_flags = M2Sequence::FLAGS::NONE;
         info.m_duration = 0;
         info.m_bounds.b = C3Vector(0.0f, 0.0f, 0.0f);
         info.m_bounds.t = C3Vector(0.0f, 0.0f, 0.0f);
@@ -4400,7 +4400,7 @@ void CM2Model::GetSequenceInfo(uint32_t id, uint32_t variation, M2SequenceInfo& 
     float moveSpeed = sequence->m_moveSpeed;
     info.m_moveSpeed = moveSpeed;
 
-    if (this->m_fFlags & 0x8000) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID) {
         if (this->m_attachParent) {
             const C44Matrix& m = this->m_matrixF4;
             const C44Matrix& v = this->m_scene->m_viewInv;
@@ -4424,7 +4424,7 @@ void CM2Model::GetSequenceInfo(uint32_t id, uint32_t variation, M2SequenceInfo& 
 // VERIFY: 349f9473 manual
 // OFFSET: 0x0082D1A0
 uint32_t CM2Model::GetNumBatches() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -4472,9 +4472,9 @@ void CM2Model::AnimateParticlesMT() {
             M2AnimateTrack<uint8_t, uint8_t>(this, &this->m_bones[particleData->m_boneIndex], particleData->m_visibilityTrack, particle->m_visibilityTrack, visible);
         }
 
-        particle->m_emitting = particle->m_visibilityTrack.m_currentValue && (emitter->m_flags & 2);
+        particle->m_emitting = particle->m_visibilityTrack.m_currentValue && (emitter->m_flags & CParticleEmitter2::RUNTIME_FLAGS::USER_ENABLED);
         particle->m_active = particle->m_emitting || emitter->HasLiveParticles();
-        this->m_fFlags |= static_cast<uint32_t>(particle->m_active) << 10;
+        this->m_runtimeFlags |= static_cast<uint32_t>(particle->m_active) << M2_BITS::M2_BIT_HAS_ACTIVE_PARTICLES;
 
         if (!particle->m_visibilityTrack.m_currentValue && this->m_uint90) {
             continue;
@@ -4623,7 +4623,7 @@ int32_t CM2Model::SetVerticesMultiSample(int32_t optimized, M2SkinSection* secti
 // VERIFY: 7330ed7c manual
 // OFFSET: 0x0082DA40
 void CM2Model::RenderModelBatchesShadowMap(const CModelBatchList& untextured, const CModelBatchList& textured) {
-    GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(0));
+    GxRsSet(GxRs_BlendingMode, GxBlend_Opaque);
     CShaderEffect::SetAlphaRef(0.0f);
     CShaderEffect::SetDefaultShaders(0);
     CM2Model::RenderModelBatchListShadowMap(1, untextured);
@@ -4634,7 +4634,7 @@ void CM2Model::RenderModelBatchesShadowMap(const CModelBatchList& untextured, co
 
 // VERIFY: d9ea968f manual
 // OFFSET: 0x0082DD80
-void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float scale, const C3Vector& up, uint32_t flags) {
+void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float scale, const C3Vector& up, uint32_t modelFlags) {
     C44Matrix& transform = this->m_worldTransform;
     transform.d3 = 1.0f;
     transform.c2 = 1.0f;
@@ -4659,16 +4659,16 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
 
     C44Matrix original = transform;
 
-    if (flags == 0xFFFFFFFF) {
-        flags = this->m_shared->m_data->m_flags;
+    if (modelFlags == CM2Model::USE_MODEL_ALIGNMENT) {
+        modelFlags = this->m_shared->m_data->m_flags;
     }
 
     C3Vector& rowA = *reinterpret_cast<C3Vector*>(&transform.a0);
     C3Vector& rowB = *reinterpret_cast<C3Vector*>(&transform.b0);
     C3Vector& rowC = *reinterpret_cast<C3Vector*>(&transform.c0);
 
-    switch (flags & 3) {
-        case 1: {
+    switch (modelFlags & M2Data::FLAGS::UP_ALIGNMENT_MASK) {
+        case M2Data::FLAGS::ALIGN_UP_KEEP_Y_HORIZONTAL: {
             float x = rowA.x;
             rowB.x = -rowA.y;
             rowB.y = x;
@@ -4688,17 +4688,17 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
             break;
         }
 
-        case 3: {
+        case M2Data::FLAGS::UP_ALIGNMENT_MASK: {
             ComputeWorldTransformBasis(&transform, up);
             break;
         }
     }
 
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2BoneSequenceInfo state;
-        this->GetBoneSequenceInfo(0xFFFFFFFF, state);
+        this->GetBoneSequenceInfo(M2_KEY_BONE_NONE, state);
 
-        if (state.m_sequenceId != 0xFFFFFFFF) {
+        if (state.m_sequenceId != INVALID_ANIMATION) {
             M2SequenceInfo info;
             info.m_bounds.b = C3Vector(0.0f, 0.0f, 0.0f);
             info.m_bounds.t = C3Vector(0.0f, 0.0f, 0.0f);
@@ -4707,10 +4707,10 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
             this->GetSequenceInfo(state.m_sequenceId, state.m_variationIndex, info);
 
             float blend = 0.0f;
-            uint32_t mode = info.m_flags & 0xE;
-            int32_t apply = 0;
+            uint32_t alignmentFlags = info.m_flags & M2Sequence::FLAGS::UP_VECTOR_MASK;
+            BOOL apply = FALSE;
 
-            if (mode == 2 || mode == 4) {
+            if (alignmentFlags == M2Sequence::FLAGS::BLEND_TO_UP || alignmentFlags == M2Sequence::FLAGS::BLEND_FROM_UP) {
                 float speed = state.m_speed;
 
                 if (speed == 0.0f) {
@@ -4728,14 +4728,14 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
                     blend = t;
                 }
 
-                if (info.m_flags & 4) {
+                if (info.m_flags & M2Sequence::FLAGS::BLEND_FROM_UP) {
                     blend = 1.0f - blend;
                 }
 
                 apply = blend > 0.0f;
-            } else if (mode == 8) {
+            } else if (alignmentFlags == M2Sequence::FLAGS::ALIGN_TO_UP) {
                 blend = 1.0f;
-                apply = 1;
+                apply = TRUE;
             }
 
             if (apply) {
@@ -4746,7 +4746,7 @@ void CM2Model::SetWorldTransform(const C3Vector& position, float rotation, float
     }
 
     transform.Scale(scale);
-    this->m_fFlags |= 0x8000;
+    this->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
 }
 
 // VERIFY: 577fb428 manual
@@ -4756,7 +4756,7 @@ int32_t CM2Model::HasDeferredSequence(uint16_t boneIndex, bool primary) {
 
     for (CM2SequenceLoad* load = loads.Head(); !loads.IsEnd(load); load = loads.RawNext(load)) {
         for (CM2SequencePlayBack* playback = load->m_playbacks.Head(); !load->m_playbacks.IsEnd(playback); playback = load->m_playbacks.RawNext(playback)) {
-            if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & 2) != 0) == primary) {
+            if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & CM2SequencePlayBack::FLAGS::PRIMARY) != 0) == primary) {
                 return 1;
             }
         }
@@ -4767,11 +4767,11 @@ int32_t CM2Model::HasDeferredSequence(uint16_t boneIndex, bool primary) {
 
 // VERIFY: 3115a6f8 manual
 // OFFSET: 0x0082E140
-void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, const C3Vector& emissive, float alpha, float alpha2) {
-    uint32_t flags = this->m_fFlags;
+void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, const C3Vector& emissive, float parentEffectiveAlpha, float parentAlpha) {
+    uint32_t flags = this->m_runtimeFlags;
 
-    if (!(flags & 1) || this->m_frameStamp == this->m_scene->m_frameStamp) {
-        wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, alpha, alpha2);
+    if (!(flags & M2_FLAGS::M2_INITIALIZED) || this->m_frameStamp == this->m_scene->m_frameStamp) {
+        wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, parentEffectiveAlpha, parentAlpha);
         return;
     }
 
@@ -4779,14 +4779,14 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
     CM2Model* parent = this->m_attachParent;
 
     if (parent) {
-        uint32_t drawn = (parent->m_fFlags & 8) && (flags & 0x80);
-        this->m_fFlags = (this->m_fFlags & ~8u) | (drawn << 3);
-        uint32_t particles = (parent->m_fFlags & 0x10000) && (this->m_fFlags & 0x20000);
-        this->m_fFlags = (this->m_fFlags & ~0x10000u) | (particles << 16);
+        uint32_t drawn = (parent->m_runtimeFlags & M2_FLAGS::M2_DRAW_ENABLED) && (flags & M2_FLAGS::M2_ATTACHED_DRAW_ENABLED);
+        this->m_runtimeFlags = (this->m_runtimeFlags & ~M2_FLAGS::M2_DRAW_ENABLED) | (drawn << M2_BITS::M2_BIT_DRAW_ENABLED);
+        uint32_t particles = (parent->m_runtimeFlags & M2_FLAGS::M2_PARTICLES_ENABLED) && (this->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_PARTICLES_ENABLED);
+        this->m_runtimeFlags = (this->m_runtimeFlags & ~M2_FLAGS::M2_PARTICLES_ENABLED) | (particles << M2_BITS::M2_BIT_PARTICLES_ENABLED);
         this->m_frameOfReference = parent->m_frameOfReference;
     }
 
-    if (data->m_flags & 4) {
+    if (data->m_flags & M2Data::FLAGS::LOCAL_TINT_ONLY) {
         this->m_effectiveAlpha = this->m_fadeAlpha;
         this->m_diffuseColor.x = this->m_diffuseTintR;
         this->m_diffuseColor.y = this->m_diffuseTintG;
@@ -4803,17 +4803,17 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
         this->m_emissiveColor.y = this->m_emissiveTintG;
         this->m_emissiveColor.z = this->m_emissiveTintB;
 
-        uint32_t current = this->m_fFlags;
+        uint32_t current = this->m_runtimeFlags;
 
-        if (current & 0x100000) {
+        if (current & M2_FLAGS::M2_IGNORE_PARENT_EFFECTIVE_ALPHA) {
             this->m_effectiveAlpha = this->m_fadeAlpha;
         } else {
-            this->m_effectiveAlpha = alpha * this->m_fadeAlpha;
+            this->m_effectiveAlpha = parentEffectiveAlpha * this->m_fadeAlpha;
         }
 
-        this->m_alpha = this->m_baseAlpha * alpha2 * this->m_fadeAlpha;
+        this->m_alpha = this->m_baseAlpha * parentAlpha * this->m_fadeAlpha;
 
-        if (!(current & 0x80000)) {
+        if (!(current & M2_FLAGS::M2_IGNORE_PARENT_EMISSIVE)) {
             this->m_emissiveColor.x = this->m_emissiveColor.x + emissive.x;
             this->m_emissiveColor.y = emissive.y + this->m_emissiveColor.y;
             this->m_emissiveColor.z = emissive.z + this->m_emissiveColor.z;
@@ -4835,7 +4835,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
 
     CM2Model* attachParent = this->m_attachParent;
 
-    if (!attachParent || (attachParent->m_flags & 1)) {
+    if (!attachParent || (attachParent->m_creationFlags & INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE)) {
         this->m_scaleSq = this->m_matrixF4.d2 * this->m_matrixF4.d2 + this->m_matrixF4.d1 * this->m_matrixF4.d1 + this->m_matrixF4.d0 * this->m_matrixF4.d0;
     } else {
         this->m_scaleSq = attachParent->m_scaleSq;
@@ -4862,7 +4862,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
         M2Sequence* sequence = &data->m_sequences[sequenceIndex];
         uint32_t time;
 
-        if ((sequence->m_flags & 1) && static_cast<int32_t>(bone->m_sequence.m_endTime - now) <= 0) {
+        if ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) && static_cast<int32_t>(bone->m_sequence.m_endTime - now) <= 0) {
             int32_t elapsed = bone->m_sequence.m_endTime - bone->m_sequence.m_startTime;
             int32_t current = static_cast<int32_t>(elapsed * bone->m_sequence.m_speed) + bone->m_sequence.m_startOffset;
 
@@ -4874,7 +4874,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
                 time = current;
             }
         } else {
-            if ((sequence->m_flags & 1) && static_cast<int32_t>(bone->m_sequence.m_startTime - now) > 0) {
+            if ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) && static_cast<int32_t>(bone->m_sequence.m_startTime - now) > 0) {
                 now = bone->m_sequence.m_startTime;
             }
 
@@ -4894,7 +4894,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
 
     *this->m_boneMatrices = this->m_matrixF4;
 
-    wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, alpha, alpha2);
+    wxl::seam::M2::AnimateMTSimple::After(this, view, &diffuse, &emissive, parentEffectiveAlpha, parentAlpha);
 
     for (uint32_t i = 0; i < data->m_textureWeights.m_count; i++) {
         M2TextureWeight* weight = &data->m_textureWeights[i];
@@ -4910,7 +4910,7 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
         this->AnimateTextureTransformsMT();
     }
 
-    this->m_fFlags &= ~0x400u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_HAS_ACTIVE_PARTICLES;
 
     if (this->m_attachments || this->m_attachList) {
         this->AnimateAttachmentsMT();
@@ -4940,7 +4940,7 @@ void CM2Model::AnimateAttachmentsMT() {
         C44Matrix matrix;
 
         if (child->m_attachmentIndex == 0xFFFF) {
-            if (!(child->m_fFlags & 0x40000)) {
+            if (!(child->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_TO_ROOT)) {
                 continue;
             }
 
@@ -4955,7 +4955,7 @@ void CM2Model::AnimateAttachmentsMT() {
             matrix.Translate(attachment->m_position);
         }
 
-        if (child->m_fFlags & 0x1000) {
+        if (child->m_runtimeFlags & M2_FLAGS::M2_STATIC_SINGLE_BONE_OPTIMIZED) {
             child->AnimateMTSimple(&matrix, this->m_diffuseColor, this->m_emissiveColor, this->m_effectiveAlpha, this->m_alpha);
         } else {
             child->AnimateMT(&matrix, this->m_diffuseColor, this->m_emissiveColor, this->m_effectiveAlpha, this->m_alpha);
@@ -4965,7 +4965,7 @@ void CM2Model::AnimateAttachmentsMT() {
 
 // VERIFY: a16ddee7 auto
 // OFFSET: 0x0082E720
-int32_t __stdcall CM2Model::SequenceCallback(void* callback, CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted, uint32_t time, uint32_t sequenceIndex, uint32_t startTime, uint64_t param) {
+int32_t __stdcall CM2Model::SequenceCallback(M2SequenceCallback callback, CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted, uint32_t time, uint32_t sequenceIndex, uint32_t startTime, uint64_t param) {
     if (CM2Model::s_sequenceCallbacks.Count() >= 0x10000) {
         return 0;
     }
@@ -4976,7 +4976,7 @@ int32_t __stdcall CM2Model::SequenceCallback(void* callback, CM2Model* model, ui
         return 0;
     }
 
-    entry->m_callback = callback;
+    entry->m_callback = reinterpret_cast<void*>(callback);
     entry->m_model = model;
     entry->m_boneId = boneId;
     entry->m_id = sequenceId;
@@ -4984,7 +4984,7 @@ int32_t __stdcall CM2Model::SequenceCallback(void* callback, CM2Model* model, ui
     entry->m_time = time;
     entry->m_args[0] = sequenceIndex;
     entry->m_args[1] = startTime;
-    entry->m_type = 0;
+    entry->m_type = M2ModelCallback::SEQUENCE;
     entry->m_param = param;
     return 1;
 }
@@ -4995,7 +4995,7 @@ uint32_t CM2Model::ProcessSequenceCallback(uint32_t boneIndex, uint32_t frame, u
     M2Data* data = this->m_shared->m_data;
     M2ModelBone* bone = &this->m_bones[boneIndex];
 
-    if (data->m_bones[boneIndex].m_boneId != 0xFFFFFFFF || !boneIndex) {
+    if (data->m_bones[boneIndex].m_boneId != M2_KEY_BONE_NONE || !boneIndex) {
         if (frame - time != lastFrame) {
             CM2Model::s_sequenceCallbacks.SetCount(0);
             lastFrame = frame - time;
@@ -5012,7 +5012,7 @@ uint32_t CM2Model::ProcessSequenceCallback(uint32_t boneIndex, uint32_t frame, u
 // VERIFY: 745168f8 manual
 // OFFSET: 0x0082EC30
 void CM2Model::GetCollisionFacets(const CAaBox& box, const C44Matrix& transform, TSGrowableArray<CFacet>& facets) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -5125,11 +5125,11 @@ void CM2Model::GetCollisionFacets(const CAaBox& box, const C44Matrix& transform,
 
 // VERIFY: d48ec2da manual
 // OFFSET: 0x0082F0F0
-void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C3Vector& emissive, float alpha, float alpha2) {
-    uint32_t flags = this->m_fFlags;
+void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C3Vector& emissive, float parentEffectiveAlpha, float parentAlpha) {
+    uint32_t flags = this->m_runtimeFlags;
 
-    if (!(flags & 1) || this->m_frameStamp == this->m_scene->m_frameStamp) {
-        wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, alpha, alpha2);
+    if (!(flags & M2_FLAGS::M2_INITIALIZED) || this->m_frameStamp == this->m_scene->m_frameStamp) {
+        wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, parentEffectiveAlpha, parentAlpha);
         return;
     }
 
@@ -5137,14 +5137,14 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
     CM2Model* parent = this->m_attachParent;
 
     if (parent) {
-        uint32_t drawn = (parent->m_fFlags & 8) && (flags & 0x80);
-        this->m_fFlags = (this->m_fFlags & ~8u) | (drawn << 3);
-        uint32_t particles = (parent->m_fFlags & 0x10000) && (this->m_fFlags & 0x20000);
-        this->m_fFlags = (this->m_fFlags & ~0x10000u) | (particles << 16);
+        uint32_t drawn = (parent->m_runtimeFlags & M2_FLAGS::M2_DRAW_ENABLED) && (flags & M2_FLAGS::M2_ATTACHED_DRAW_ENABLED);
+        this->m_runtimeFlags = (this->m_runtimeFlags & ~M2_FLAGS::M2_DRAW_ENABLED) | (drawn << M2_BITS::M2_BIT_DRAW_ENABLED);
+        uint32_t particles = (parent->m_runtimeFlags & M2_FLAGS::M2_PARTICLES_ENABLED) && (this->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_PARTICLES_ENABLED);
+        this->m_runtimeFlags = (this->m_runtimeFlags & ~M2_FLAGS::M2_PARTICLES_ENABLED) | (particles << M2_BITS::M2_BIT_PARTICLES_ENABLED);
         this->m_frameOfReference = parent->m_frameOfReference;
     }
 
-    if (data->m_flags & 4) {
+    if (data->m_flags & M2Data::FLAGS::LOCAL_TINT_ONLY) {
         this->m_effectiveAlpha = this->m_fadeAlpha;
         this->m_diffuseColor.x = this->m_diffuseTintR;
         this->m_diffuseColor.y = this->m_diffuseTintG;
@@ -5161,17 +5161,17 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         this->m_emissiveColor.y = this->m_emissiveTintG;
         this->m_emissiveColor.z = this->m_emissiveTintB;
 
-        uint32_t current = this->m_fFlags;
+        uint32_t current = this->m_runtimeFlags;
 
-        if (current & 0x100000) {
+        if (current & M2_FLAGS::M2_IGNORE_PARENT_EFFECTIVE_ALPHA) {
             this->m_effectiveAlpha = this->m_fadeAlpha;
         } else {
-            this->m_effectiveAlpha = alpha * this->m_fadeAlpha;
+            this->m_effectiveAlpha = parentEffectiveAlpha * this->m_fadeAlpha;
         }
 
-        this->m_alpha = this->m_baseAlpha * alpha2 * this->m_fadeAlpha;
+        this->m_alpha = this->m_baseAlpha * parentAlpha * this->m_fadeAlpha;
 
-        if (!(current & 0x80000)) {
+        if (!(current & M2_FLAGS::M2_IGNORE_PARENT_EMISSIVE)) {
             this->m_emissiveColor.x = emissive.x + this->m_emissiveColor.x;
             this->m_emissiveColor.y = emissive.y + this->m_emissiveColor.y;
             this->m_emissiveColor.z = emissive.z + this->m_emissiveColor.z;
@@ -5193,7 +5193,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
 
     CM2Model* attachParent = this->m_attachParent;
 
-    if (!attachParent || (attachParent->m_flags & 1)) {
+    if (!attachParent || (attachParent->m_creationFlags & INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE)) {
         this->m_scaleSq = this->m_matrixF4.d2 * this->m_matrixF4.d2 + this->m_matrixF4.d1 * this->m_matrixF4.d1 + this->m_matrixF4.d0 * this->m_matrixF4.d0;
     } else {
         this->m_scaleSq = attachParent->m_scaleSq;
@@ -5224,7 +5224,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             M2Sequence* sequence = &data->m_sequences[bone->m_sequence.m_sequenceIndex];
             uint32_t time;
 
-            if ((sequence->m_flags & 1) && static_cast<int32_t>(bone->m_sequence.m_endTime - now) <= 0) {
+            if ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) && static_cast<int32_t>(bone->m_sequence.m_endTime - now) <= 0) {
                 int32_t elapsed = bone->m_sequence.m_endTime - bone->m_sequence.m_startTime;
                 int32_t current = static_cast<int32_t>(elapsed * bone->m_sequence.m_speed) + bone->m_sequence.m_startOffset;
 
@@ -5236,7 +5236,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     time = current;
                 }
             } else {
-                if ((sequence->m_flags & 1) && static_cast<int32_t>(bone->m_sequence.m_startTime - now) > 0) {
+                if ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) && static_cast<int32_t>(bone->m_sequence.m_startTime - now) > 0) {
                     now = bone->m_sequence.m_startTime;
                 }
 
@@ -5295,7 +5295,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             uint32_t now = this->m_scene->m_time;
             uint32_t time;
 
-            if ((sequence->m_flags & 0x80) && static_cast<int32_t>(bone->m_secondarySequence.m_endTime - now) <= 0) {
+            if ((sequence->m_flags & M2Sequence::FLAGS::SECONDARY_NON_LOOPING) && static_cast<int32_t>(bone->m_secondarySequence.m_endTime - now) <= 0) {
                 int32_t elapsed = bone->m_secondarySequence.m_endTime - bone->m_secondarySequence.m_startTime;
                 int32_t current = static_cast<int32_t>(elapsed * bone->m_secondarySequence.m_speed) + bone->m_secondarySequence.m_startOffset;
 
@@ -5307,7 +5307,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     time = current;
                 }
             } else {
-                if ((sequence->m_flags & 0x80) && static_cast<int32_t>(bone->m_secondarySequence.m_startTime - now) > 0) {
+                if ((sequence->m_flags & M2Sequence::FLAGS::SECONDARY_NON_LOOPING) && static_cast<int32_t>(bone->m_secondarySequence.m_startTime - now) > 0) {
                     now = bone->m_secondarySequence.m_startTime;
                 }
 
@@ -5365,7 +5365,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         } else {
             parentMatrix = &this->m_boneMatrices[parentIndex];
 
-            if (boneFlags & 7) {
+            if (boneFlags & M2CompBone::FLAGS::PARENT_OVERRIDE_MASK) {
                 parentTransform = this->m_boneMatrices[parentIndex];
                 parentMatrix = &parentTransform;
                 C3Vector pivot = boneData->m_pivot * parentTransform;
@@ -5374,8 +5374,8 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 C3Vector& rowC = *reinterpret_cast<C3Vector*>(&parentTransform.c0);
                 const C44Matrix& world = this->m_matrixF4;
 
-                switch (boneFlags & 6) {
-                    case 2: {
+                switch (boneFlags & M2CompBone::FLAGS::PARENT_ROTATION_SCALE_MASK) {
+                    case M2CompBone::FLAGS::IGNORE_PARENT_SCALE: {
                         rowA.NormalizeSafe();
                         rowB.NormalizeSafe();
                         rowC.NormalizeSafe();
@@ -5394,7 +5394,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                         break;
                     }
 
-                    case 4: {
+                    case M2CompBone::FLAGS::IGNORE_PARENT_ROTATION: {
                         float lengthA = world.a2 * world.a2 + world.a1 * world.a1 + world.a0 * world.a0;
                         float scaleA = lengthA <= 0.0000099999997f ? 1.0f : sqrtf((parentTransform.a0 * parentTransform.a0 + parentTransform.a2 * parentTransform.a2 + parentTransform.a1 * parentTransform.a1) / lengthA);
                         parentTransform.a0 = world.a0 * scaleA;
@@ -5413,7 +5413,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                         break;
                     }
 
-                    case 6: {
+                    case M2CompBone::FLAGS::PARENT_ROTATION_SCALE_MASK: {
                         parentTransform.a0 = world.a0;
                         parentTransform.a1 = world.a1;
                         parentTransform.a2 = world.a2;
@@ -5427,7 +5427,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     }
                 }
 
-                if (boneFlags & 1) {
+                if (boneFlags & M2CompBone::FLAGS::IGNORE_PARENT_TRANSLATION) {
                     parentTransform.d0 = world.d0;
                     parentTransform.d1 = world.d1;
                     parentTransform.d2 = world.d2;
@@ -5442,7 +5442,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             }
         }
 
-        int32_t animated = boneFlags & 0x280;
+        int32_t animated = boneFlags & M2CompBone::FLAGS::LOCAL_TRANSFORM_MASK;
         C44Matrix& boneMatrix = this->m_boneMatrices[i];
 
         if (animated) {
@@ -5489,7 +5489,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 local.Scale(bone->m_scale.m_currentValue);
             }
 
-            if ((boneFlags & 0x80) && bone->m_proceduralTransform) {
+            if ((boneFlags & M2CompBone::FLAGS::PROCEDURAL_TRANSFORM) && bone->m_proceduralTransform) {
                 local *= *bone->m_proceduralTransform;
             }
 
@@ -5517,7 +5517,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             boneMatrix = *parentMatrix;
         }
 
-        uint32_t billboard = boneFlags & 0x78;
+        uint32_t billboard = boneFlags & M2CompBone::FLAGS::BILLBOARD_MASK;
 
         if (billboard) {
             C3Vector& rowA = *reinterpret_cast<C3Vector*>(&boneMatrix.a0);
@@ -5530,7 +5530,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             C3Vector pivot = p * boneMatrix;
 
             switch (billboard) {
-                case 8: {
+                case M2CompBone::FLAGS::BILLBOARD: {
                     if (animated) {
                         rowA.x = local.a1;
                         rowA.y = local.a2;
@@ -5559,7 +5559,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     break;
                 }
 
-                case 16: {
+                case M2CompBone::FLAGS::BILLBOARD_LOCK_X: {
                     rowA.NormalizeSafe();
                     float x = rowA.x;
                     rowB.x = rowA.y;
@@ -5574,7 +5574,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     break;
                 }
 
-                case 32: {
+                case M2CompBone::FLAGS::BILLBOARD_LOCK_Y: {
                     rowB.NormalizeSafe();
                     float x = rowB.x;
                     rowA.x = -rowB.y;
@@ -5589,7 +5589,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                     break;
                 }
 
-                case 64: {
+                case M2CompBone::FLAGS::BILLBOARD_LOCK_Z: {
                     rowC.NormalizeSafe();
                     float x = rowC.x;
                     rowB.x = rowC.y;
@@ -5618,7 +5618,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         }
     }
 
-    wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, alpha, alpha2);
+    wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, parentEffectiveAlpha, parentAlpha);
 
     for (uint32_t i = 0; i < data->m_colors.m_count; i++) {
         M2Color* colorData = &data->m_colors[i];
@@ -5775,7 +5775,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         }
     }
 
-    this->m_fFlags &= ~0x400u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_HAS_ACTIVE_PARTICLES;
 
     if (data->m_particles.m_count) {
         this->AnimateParticlesMT();
@@ -5791,7 +5791,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
 // VERIFY: a2d095a0 manual
 // OFFSET: 0x008309C0
 void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
@@ -5800,15 +5800,15 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
     CParticleEmitter2* emitter = this->m_particleEmitters[index];
     M2ModelParticle* particle = &this->m_particles[index];
 
-    if (!(particleData->m_flags & 0x8000)) {
+    if (!(particleData->m_flags & M2Particle::FLAGS::BURST)) {
         if (particle->m_emitting) {
-            emitter->m_flags |= 1;
+            emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::DATA_EMITTING;
         } else {
-            emitter->m_flags &= ~1u;
+            emitter->m_flags &= ~CParticleEmitter2::RUNTIME_FLAGS::DATA_EMITTING;
         }
     } else if (particle->m_visibilityTrack.m_currentValue && particle->m_emissionRateTrack.m_currentValue > 0.0f) {
         if (!particle->m_burstFired) {
-            emitter->m_flags |= 0x40;
+            emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::BURST_PENDING;
         }
 
         particle->m_burstFired = 1;
@@ -5899,7 +5899,7 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
     static C44Matrix s_emitterRotation(0.0f, 1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
     transform = s_emitterRotation * transform;
-    emitter->Update(deltaTime, transform, *reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0), static_cast<const C44Matrix*>(this->m_frameOfReference));
+    emitter->Update(deltaTime, transform, *reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0), this->m_frameOfReference);
 
     uint32_t modelCount = emitter->GetNumParticleModels();
 
@@ -5930,7 +5930,7 @@ void CM2Model::Animate() {
 
     if (this->m_attachParent) {
         this->m_attachParent->Animate();
-    } else if (this->m_fFlags & 0x1000) {
+    } else if (this->m_runtimeFlags & M2_FLAGS::M2_STATIC_SINGLE_BONE_OPTIMIZED) {
         C3Vector emissive(0.0f, 0.0f, 0.0f);
         C3Vector diffuse(1.0f, 1.0f, 1.0f);
         this->AnimateMTSimple(&scene->m_view, diffuse, emissive, 1.0f, 1.0f);
@@ -5948,11 +5948,11 @@ void CM2Model::Animate() {
 
     CM2Model* parent = this->m_attachParent;
 
-    if (parent && (this->m_fFlags & 1)) {
+    if (parent && (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         C44Matrix matrix;
         const C44Matrix* transform = &parent->m_matrixF4;
 
-        if ((parent->m_fFlags & 1) && parent->m_frameStamp == scene->m_frameStamp && this->m_attachmentIndex != 0xFFFF) {
+        if ((parent->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) && parent->m_frameStamp == scene->m_frameStamp && this->m_attachmentIndex != 0xFFFF) {
             M2Attachment* attachment = &parent->m_shared->m_data->m_attachments[this->m_attachmentIndex];
             matrix = parent->m_boneMatrices[attachment->m_bone];
             C3Vector position = attachment->m_position;
@@ -5962,7 +5962,7 @@ void CM2Model::Animate() {
 
         parent = this->m_attachParent;
 
-        if (this->m_fFlags & 0x1000) {
+        if (this->m_runtimeFlags & M2_FLAGS::M2_STATIC_SINGLE_BONE_OPTIMIZED) {
             this->AnimateMTSimple(transform, parent->m_diffuseColor, parent->m_emissiveColor, parent->m_effectiveAlpha, parent->m_alpha);
         } else {
             this->AnimateMT(transform, parent->m_diffuseColor, parent->m_emissiveColor, parent->m_effectiveAlpha, parent->m_alpha);
@@ -5985,7 +5985,7 @@ void CM2Model::Animate() {
 // VERIFY: e229dbcf auto
 // OFFSET: 0x00830F90
 void CM2Model::ForceAnimate() {
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         this->m_frameStamp = this->m_scene->m_frameStamp - 1;
         this->Animate();
     }
@@ -6001,7 +6001,7 @@ uint32_t CM2Model::ProcessEventCallbacks(uint32_t boneIndex, uint32_t sequenceIn
     M2Data* data = this->m_shared->m_data;
     M2ModelBone* bone = &this->m_bones[boneIndex];
 
-    if (data->m_sequences[sequenceIndex].m_flags & 1) {
+    if (data->m_sequences[sequenceIndex].m_flags & M2Sequence::FLAGS::NON_LOOPING) {
         period = 0;
     }
 
@@ -6059,10 +6059,10 @@ uint32_t CM2Model::ProcessEventCallbacks(uint32_t boneIndex, uint32_t sequenceIn
 
                         if (entry) {
                             entry->m_boneId = data->m_bones[event->m_bone].m_boneId;
-                            entry->m_callback = this->m_eventCallback;
+                            entry->m_callback = reinterpret_cast<void*>(this->m_eventCallback);
                             entry->m_value = event->m_data;
                             entry->m_id = event->m_eventId;
-                            entry->m_type = 1;
+                            entry->m_type = M2ModelCallback::EVENT;
                             entry->m_model = this;
                             *reinterpret_cast<C3Vector*>(entry->m_args) = position;
                             entry->m_time = callbackTime - time;
@@ -6082,7 +6082,7 @@ uint32_t CM2Model::ProcessEventCallbacks(uint32_t boneIndex, uint32_t sequenceIn
 // VERIFY: 4c99f6ab manual
 // OFFSET: 0x00831330
 C3Vector CM2Model::GetAttachmentPosition(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -6102,7 +6102,7 @@ C3Vector CM2Model::GetAttachmentPosition(uint32_t id) {
 // VERIFY: 726b46b5 manual
 // OFFSET: 0x00831410
 C44Matrix CM2Model::GetAttachmentWorldTransform(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -6133,7 +6133,7 @@ C44Matrix CM2Model::GetAttachmentWorldTransform(uint32_t id) {
 // VERIFY: fbe80c3c auto
 // OFFSET: 0x00831550
 float CM2Model::GetAttachmentWorldScale(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -6178,7 +6178,7 @@ void CM2Model::AttachToParent(CM2Model* parent, uint32_t id, const C3Vector* pos
 
     uint32_t index;
 
-    if (parent->m_fFlags & 1) {
+    if (parent->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2Data* data = parent->m_shared->m_data;
         index = id < data->m_attachmentIndicesById.m_count ? data->m_attachmentIndicesById[id] : 0xFFFF;
 
@@ -6192,7 +6192,7 @@ void CM2Model::AttachToParent(CM2Model* parent, uint32_t id, const C3Vector* pos
     this->m_attachmentIndex = index;
     this->m_attachmentId = id;
     this->m_attachParent = parent;
-    this->m_fFlags = ((this->m_fFlags & ~0x40000u) | ((attachToRoot != 0) << 18)) | 0x20080;
+    this->m_runtimeFlags = ((this->m_runtimeFlags & ~M2_FLAGS::M2_ATTACHED_TO_ROOT) | ((attachToRoot != 0) << M2_BITS::M2_BIT_ATTACHED_TO_ROOT)) | M2_FLAGS::M2_ATTACHED_DRAW_AND_PARTICLES_MASK;
 
     this->m_attachPrev = &parent->m_attachList;
     this->m_attachNext = parent->m_attachList;
@@ -6203,31 +6203,31 @@ void CM2Model::AttachToParent(CM2Model* parent, uint32_t id, const C3Vector* pos
 
     parent->m_attachList = this;
 
-    if (!(this->m_fFlags & 1) || !(this->m_fFlags & 0x100)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) || !(this->m_runtimeFlags & M2_FLAGS::M2_ATTACHMENTS_LOADED)) {
         for (CM2Model* model = parent; model; model = model->m_attachParent) {
-            model->m_fFlags &= ~0x100u;
+            model->m_runtimeFlags &= ~M2_FLAGS::M2_ATTACHMENTS_LOADED;
         }
     }
 
-    if (!(this->m_fFlags & 2)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_DRAWABLE)) {
         for (CM2Model* model = parent; model; model = model->m_attachParent) {
-            model->m_fFlags &= ~0x200u;
+            model->m_runtimeFlags &= ~M2_FLAGS::M2_ATTACHMENTS_DRAWABLE;
         }
     }
 
-    if (position && (this->m_attachParent->m_fFlags & 1) && this->m_attachmentIndex != 0xFFFF) {
+    if (position && (this->m_attachParent->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) && this->m_attachmentIndex != 0xFFFF) {
         C44Matrix transform = parent->GetAttachmentWorldTransform(id);
         float scale = sqrtf(transform.a1 * transform.a1 + transform.a2 * transform.a2 + transform.a0 * transform.a0);
         transform = transform.AffineInverse(scale);
 
-        if (!(this->m_fFlags & 0x8000)) {
+        if (!(this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
             this->m_worldTransform.Identity();
         }
 
         C3Vector local = *position * transform;
         this->m_worldTransform.d0 = local.x;
         this->m_worldTransform.d1 = local.y;
-        this->m_fFlags |= 0x8000;
+        this->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
         this->m_worldTransform.d2 = local.z;
     }
 
@@ -6237,7 +6237,7 @@ void CM2Model::AttachToParent(CM2Model* parent, uint32_t id, const C3Vector* pos
 // VERIFY: c5304a4f auto
 // OFFSET: 0x008317E0
 C3Vector CM2Model::GetEventPosition(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -6255,7 +6255,7 @@ C3Vector CM2Model::GetEventPosition(uint32_t id) {
 // VERIFY: 462f2ec0 manual
 // OFFSET: 0x008318A0
 C44Matrix CM2Model::GetEventWorldTransform(uint32_t id) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -6319,7 +6319,7 @@ void CM2Model::AnimateSM() {
 void CM2Model::SetupLighting() {
     CM2Model* parent = this->m_attachParent;
 
-    if (!parent || (parent->m_flags & 1)) {
+    if (!parent || (parent->m_creationFlags & INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE)) {
         this->Animate();
 
         C3Vector center = *reinterpret_cast<const C3Vector*>(&this->m_matrixF4.d0) * this->m_scene->m_viewInv;
@@ -6348,7 +6348,7 @@ void CM2Model::SetupLighting() {
 void CM2Model::SetBoneSequenceDeferred(uint16_t sequenceIndex, M2Data* data, uint16_t boneIndex, uint32_t time, float speed, M2SequenceFallback fallback, int32_t blend, int32_t primary, int32_t pickRandom) {
     CM2SequencePlayBack* playback;
 
-    if (data->m_sequences[sequenceIndex].m_flags & 0x10) {
+    if (data->m_sequences[sequenceIndex].m_flags & M2Sequence::FLAGS::LOAD_PENDING) {
         uint16_t index = sequenceIndex;
 
         while (true) {
@@ -6365,7 +6365,7 @@ void CM2Model::SetBoneSequenceDeferred(uint16_t sequenceIndex, M2Data* data, uin
                     }
                 }
 
-                playback = load->m_playbacks.NewNode(2, 0, 0);
+                playback = load->m_playbacks.NewNode(TSLIST_LINK_BEFORE, 0, 0);
                 playback->m_model = this;
                 goto found;
             }
@@ -6383,7 +6383,7 @@ void CM2Model::SetBoneSequenceDeferred(uint16_t sequenceIndex, M2Data* data, uin
             return;
         }
 
-        playback = load->m_playbacks.NewNode(2, 0, 0);
+        playback = load->m_playbacks.NewNode(TSLIST_LINK_BEFORE, 0, 0);
         playback->m_model = this;
     }
 
@@ -6392,18 +6392,18 @@ found:
     playback->m_boneIndex = boneIndex;
     playback->m_time = time;
     playback->m_fallback = fallback;
-    playback->m_flags = 0;
+    playback->m_flags = CM2SequencePlayBack::FLAGS::NONE;
 
     if (blend) {
-        playback->m_flags = 1;
+        playback->m_flags = CM2SequencePlayBack::FLAGS::BLEND;
     }
 
     if (primary) {
-        playback->m_flags |= 2;
+        playback->m_flags |= CM2SequencePlayBack::FLAGS::PRIMARY;
     }
 
     if (pickRandom) {
-        playback->m_flags |= 4;
+        playback->m_flags |= CM2SequencePlayBack::FLAGS::PICK_RANDOM_VARIATION;
     }
 }
 
@@ -6412,7 +6412,7 @@ found:
 void CM2Model::CancelAllDeferredSequences() {
     TSList<CM2SequenceLoad>& loads = this->m_shared->m_sequenceLoads;
 
-    if (!(this->m_shared->m_flags & 0x10)) {
+    if (!(this->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_SEQUENCE_CALLBACK)) {
         for (CM2SequenceLoad* load = loads.Head(); !loads.IsEnd(load); load = loads.RawNext(load)) {
             CM2SequencePlayBack* playback = load->m_playbacks.Head();
 
@@ -6428,7 +6428,7 @@ void CM2Model::CancelAllDeferredSequences() {
         for (CM2SequenceLoad* load = loads.Head(); !loads.IsEnd(load); load = loads.RawNext(load)) {
             for (CM2SequencePlayBack* playback = load->m_playbacks.Head(); !load->m_playbacks.IsEnd(playback); playback = load->m_playbacks.RawNext(playback)) {
                 if (playback->m_model == this) {
-                    playback->m_flags |= 8;
+                    playback->m_flags |= CM2SequencePlayBack::FLAGS::CANCELED;
                 }
             }
         }
@@ -6440,12 +6440,12 @@ void CM2Model::CancelAllDeferredSequences() {
 void CM2Model::CancelDeferredSequences(uint16_t boneIndex, bool primary) {
     TSList<CM2SequenceLoad>& loads = this->m_shared->m_sequenceLoads;
 
-    if (!(this->m_shared->m_flags & 0x10)) {
+    if (!(this->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_SEQUENCE_CALLBACK)) {
         for (CM2SequenceLoad* load = loads.Head(); !loads.IsEnd(load); load = loads.RawNext(load)) {
             CM2SequencePlayBack* playback = load->m_playbacks.Head();
 
             while (!load->m_playbacks.IsEnd(playback)) {
-                if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & 2) != 0) == primary) {
+                if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & CM2SequencePlayBack::FLAGS::PRIMARY) != 0) == primary) {
                     playback = load->m_playbacks.DeleteNode(playback);
                 } else {
                     playback = load->m_playbacks.RawNext(playback);
@@ -6455,8 +6455,8 @@ void CM2Model::CancelDeferredSequences(uint16_t boneIndex, bool primary) {
     } else {
         for (CM2SequenceLoad* load = loads.Head(); !loads.IsEnd(load); load = loads.RawNext(load)) {
             for (CM2SequencePlayBack* playback = load->m_playbacks.Head(); !load->m_playbacks.IsEnd(playback); playback = load->m_playbacks.RawNext(playback)) {
-                if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & 2) != 0) == primary) {
-                    playback->m_flags |= 8;
+                if (playback->m_model == this && playback->m_boneIndex == boneIndex && ((playback->m_flags & CM2SequencePlayBack::FLAGS::PRIMARY) != 0) == primary) {
+                    playback->m_flags |= CM2SequencePlayBack::FLAGS::CANCELED;
                 }
             }
         }
@@ -6470,7 +6470,7 @@ void CM2Model::CallSequenceCallback(M2ModelCallback* entry) {
     uint32_t boneId = entry->m_boneId;
     uint16_t boneIndex;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         boneIndex = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         boneIndex = data->m_boneIndicesById[boneId];
@@ -6488,7 +6488,7 @@ void CM2Model::CallSequenceCallback(M2ModelCallback* entry) {
 
     M2Sequence* sequence = &data->m_sequences[sequenceIndex];
 
-    if (sequence->m_flags & 1) {
+    if (sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) {
         bone->m_sequence.m_finished = 1;
     }
 
@@ -6502,7 +6502,7 @@ void CM2Model::CallSequenceCallback(M2ModelCallback* entry) {
         }
     }
 
-    if ((sequence->m_flags & 1) || !bone->m_sequence.m_pickRandomVariation || (!sequence->m_variationIndex && sequence->m_variationNext == 0xFFFF)) {
+    if ((sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) || !bone->m_sequence.m_pickRandomVariation || (!sequence->m_variationIndex && sequence->m_variationNext == 0xFFFF)) {
         return;
     }
 
@@ -6521,7 +6521,7 @@ void CM2Model::CallSequenceCallback(M2ModelCallback* entry) {
         time = static_cast<uint32_t>(entry->m_time * bone->m_sequence.m_invSpeed);
     }
 
-    if (data->m_sequences[index].m_flags & 0x20) {
+    if (data->m_sequences[index].m_flags & M2Sequence::FLAGS::LOADED) {
         float currentSpeed = bone->m_sequence.m_speed;
         bone->m_sequenceId = entry->m_id;
         bone->m_variationIndex = variation;
@@ -6539,9 +6539,9 @@ void CM2Model::CallCallbacks() {
     for (uint32_t i = 0; i < count; i++) {
         M2ModelCallback* entry = &CM2Model::s_sequenceCallbacks.m_data[i];
 
-        if (entry->m_type == 0) {
+        if (entry->m_type == M2ModelCallback::SEQUENCE) {
             this->CallSequenceCallback(entry);
-        } else if (entry->m_type == 1) {
+        } else if (entry->m_type == M2ModelCallback::EVENT) {
             M2EventCallback callback = reinterpret_cast<M2EventCallback>(entry->m_callback);
             callback(entry->m_model, entry->m_boneId, entry->m_id, entry->m_value, reinterpret_cast<const C3Vector*>(entry->m_args), entry->m_time, entry->m_param);
         }
@@ -6553,7 +6553,7 @@ void CM2Model::CallCallbacks() {
 // VERIFY: 7263f300 manual
 // OFFSET: 0x00832260
 int32_t CM2Model::ProcessCallbacks() {
-    if (this->m_lastAnimTime || !(this->m_fFlags & 0x400000)) {
+    if (this->m_lastAnimTime || !(this->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_400000)) {
         return 1;
     }
 
@@ -6592,7 +6592,7 @@ int32_t CM2Model::ProcessCallbacks() {
                     uint32_t loopEnd;
                     int32_t finished;
 
-                    if (sequence->m_flags & 1) {
+                    if (sequence->m_flags & M2Sequence::FLAGS::NON_LOOPING) {
                         loopEnd = bone->m_sequence.m_endTime;
                         loopStart = 0;
                         finished = static_cast<int32_t>(loopEnd - current) <= 0;
@@ -6639,7 +6639,7 @@ int32_t CM2Model::ProcessCallbacks() {
 // VERIFY: 8ce97631 manual
 // OFFSET: 0x00832450
 void CM2Model::ProcessCallbacksRecursive() {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         return;
     }
 
@@ -6650,7 +6650,7 @@ void CM2Model::ProcessCallbacksRecursive() {
             bool hidden;
 
             if (child->m_attachmentIndex == 0xFFFF) {
-                hidden = !(child->m_fFlags & 0x40000);
+                hidden = !(child->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_TO_ROOT);
             } else {
                 hidden = this->m_attachments[child->m_attachmentIndex].m_currentValue == 0;
             }
@@ -6742,12 +6742,12 @@ CM2Model::~CM2Model() {
             child->m_attachNext->m_attachPrev = child->m_attachPrev;
         }
 
-        child->m_fFlags &= ~0x40000u;
+        child->m_runtimeFlags &= ~M2_FLAGS::M2_ATTACHED_TO_ROOT;
         bool release = child->m_refCount-- == 1;
         child->m_attachPrev = nullptr;
         child->m_attachNext = nullptr;
         child->m_attachParent = nullptr;
-        child->m_attachmentId = 0xFFFFFFFF;
+        child->m_attachmentId = MODEL_ATTACHMENT_ID::ATTACH_NONE;
         child->m_frameOfReference = nullptr;
 
         if (release) {
@@ -6784,7 +6784,7 @@ CM2Model::~CM2Model() {
 // VERIFY: 3202a5f5 manual
 // OFFSET: 0x00832840
 void CM2Model::UnsetBoneSequence(uint32_t boneId, int32_t blend, int32_t primary) {
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -6801,14 +6801,14 @@ void CM2Model::UnsetBoneSequence(uint32_t boneId, int32_t blend, int32_t primary
         return;
     }
 
-    if (this->m_fFlags & 0x800) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_800) {
         blend = 0;
     }
 
     M2Data* data = this->m_shared->m_data;
     uint16_t boneIndex;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         boneIndex = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         boneIndex = data->m_boneIndicesById[boneId];
@@ -6863,7 +6863,7 @@ void CM2Model::UnsetBoneSequence(uint32_t boneId, int32_t blend, int32_t primary
         bone->m_sequence.m_speed = 0.0f;
         bone->m_sequence.m_sequenceIndex = 0xFFFF;
         bone->m_sequence.m_invSpeed = 0.0f;
-        bone->m_sequenceId = 0xFFFFFFFF;
+        bone->m_sequenceId = INVALID_ANIMATION;
         bone->m_variationIndex = 0;
         bone->m_sequence.m_startTime = 0;
         bone->m_sequence.m_endTime = 0;
@@ -6881,12 +6881,12 @@ void CM2Model::UnsetBoneSequence(uint32_t boneId, int32_t blend, int32_t primary
 // VERIFY: 6d0c8da6 manual
 // OFFSET: 0x00832AB0
 void CM2Model::SetBoneSequence(uint32_t boneId, uint32_t sequenceId, uint32_t variation, uint32_t time, float speed, int32_t blend, int32_t primary) {
-    if (sequenceId == 0xFFFFFFFF) {
+    if (sequenceId == INVALID_ANIMATION) {
         this->UnsetBoneSequence(boneId, blend, primary);
         return;
     }
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
         if (call) {
@@ -6907,14 +6907,14 @@ void CM2Model::SetBoneSequence(uint32_t boneId, uint32_t sequenceId, uint32_t va
         return;
     }
 
-    if (this->m_fFlags & 0x800) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_800) {
         blend = 0;
     }
 
     M2Data* data = this->m_shared->m_data;
     uint16_t boneIndex;
 
-    if (boneId == 0xFFFFFFFF) {
+    if (boneId == M2_KEY_BONE_NONE) {
         boneIndex = 0;
     } else if (boneId < data->m_boneIndicesById.m_count) {
         boneIndex = data->m_boneIndicesById[boneId];
@@ -6928,8 +6928,8 @@ void CM2Model::SetBoneSequence(uint32_t boneId, uint32_t sequenceId, uint32_t va
 
     M2SequenceFallback fallback;
     this->SequenceFallbackById(&fallback, sequenceId);
-    int32_t pickRandom = variation == 0xFFFFFFFF;
-    uint16_t index = this->FindSequenceIndex(data, fallback.m_id, variation != 0xFFFFFFFF ? variation : 0);
+    int32_t pickRandom = variation == M2_RANDOM_VARIATION;
+    uint16_t index = this->FindSequenceIndex(data, fallback.m_id, variation != M2_RANDOM_VARIATION ? variation : 0);
 
     if (index == 0xFFFF) {
         pickRandom = 1;
@@ -6966,7 +6966,7 @@ void CM2Model::SetBoneSequence(uint32_t boneId, uint32_t sequenceId, uint32_t va
         this->PickRandomSequenceVariation(&variation, &index);
     }
 
-    if (!(data->m_sequences[index].m_flags & 0x20)) {
+    if (!(data->m_sequences[index].m_flags & M2Sequence::FLAGS::LOADED)) {
         this->SetBoneSequenceDeferred(index, data, boneIndex, time, speed, fallback, blend, primary, pickRandom);
         return;
     }
@@ -7098,7 +7098,7 @@ void CModelBatchList::Optimize() {
 int32_t CM2Model::InitializeLoaded() {
     CM2Shared* shared = this->m_shared;
 
-    if (!(shared->m_flags & 1) || !(shared->m_flags & 2)) {
+    if (!(shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED) || !(shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_SKIN_LOADED)) {
         return 1;
     }
 
@@ -7108,15 +7108,15 @@ int32_t CM2Model::InitializeLoaded() {
 
     for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
         switch (data->m_particles[i].m_emitterType) {
-            case 1:
+            case M2Particle::EMITTER_TYPE::PET_PLANE:
                 emitterBytes += sizeof(CPlaneParticleEmitter);
                 break;
 
-            case 2:
+            case M2Particle::EMITTER_TYPE::PET_SPHERE:
                 emitterBytes += sizeof(CSphereParticleEmitter);
                 break;
 
-            case 3:
+            case M2Particle::EMITTER_TYPE::PET_SPLINE:
                 emitterBytes += sizeof(CSplineParticleEmitter);
                 break;
         }
@@ -7326,11 +7326,11 @@ int32_t CM2Model::InitializeLoaded() {
 
                 M2Material* material = &this->m_shared->m_data->m_materials[ribbonData->m_materialIndices[j]];
                 CRibbonMat* ribbonMaterial = &s_ribbonMaterials.m_data[j];
-                ribbonMaterial->m_lit = !(material->m_flags & 1);
-                ribbonMaterial->m_fogged = !(material->m_flags & 2);
-                ribbonMaterial->m_depthTest = !(material->m_flags & 8);
-                ribbonMaterial->m_depthWrite = !(material->m_flags & 0x10);
-                ribbonMaterial->m_cull = !(material->m_flags & 4);
+                ribbonMaterial->m_lit = !(material->m_flags & M2Material::FLAGS::UNLIT);
+                ribbonMaterial->m_fogged = !(material->m_flags & M2Material::FLAGS::UNFOGGED);
+                ribbonMaterial->m_depthTest = !(material->m_flags & M2Material::FLAGS::NO_DEPTH_TEST);
+                ribbonMaterial->m_depthWrite = !(material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE);
+                ribbonMaterial->m_cull = !(material->m_flags & M2Material::FLAGS::TWO_SIDED);
                 ribbonMaterial->m_blendMode = s_ribbonBlendModes[material->m_blendMode];
             }
 
@@ -7371,19 +7371,19 @@ int32_t CM2Model::InitializeLoaded() {
             M2Particle* particleData = &data->m_particles[i];
             M2ModelParticle* particle = &this->m_particles[i];
 
-            if (particleData->m_emitterType == 1) {
+            if (particleData->m_emitterType == M2Particle::EMITTER_TYPE::PET_PLANE) {
                 this->m_particleEmitters[i] = new (emitterMemory) CPlaneParticleEmitter();
                 emitterMemory += sizeof(CPlaneParticleEmitter);
-            } else if (particleData->m_emitterType == 2) {
+            } else if (particleData->m_emitterType == M2Particle::EMITTER_TYPE::PET_SPHERE) {
                 this->m_particleEmitters[i] = new (emitterMemory) CSphereParticleEmitter();
                 emitterMemory += sizeof(CSphereParticleEmitter);
-            } else if (particleData->m_emitterType == 3) {
+            } else if (particleData->m_emitterType == M2Particle::EMITTER_TYPE::PET_SPLINE) {
                 this->m_particleEmitters[i] = new (emitterMemory) CSplineParticleEmitter();
                 emitterMemory += sizeof(CSplineParticleEmitter);
             }
 
             CParticleEmitter2* emitter = this->m_particleEmitters[i];
-            emitter->m_flags &= ~1u;
+            emitter->m_flags &= ~CParticleEmitter2::RUNTIME_FLAGS::DATA_EMITTING;
 
             if (particleData->m_emissionRateTrack.m_sequenceKeys[0].m_count) {
                 emitter->SetEmissionRate(particleData->m_emissionRateTrack.m_sequenceKeys[0][0]);
@@ -7429,100 +7429,100 @@ int32_t CM2Model::InitializeLoaded() {
                 emitter->SetZsource(particleData->m_zsourceTrack.m_sequenceKeys[0][0]);
             }
 
-            uint32_t flags = particleData->m_flags;
+            M2Particle::FLAGS particleFlags = particleData->m_flags;
 
-            if (flags & 0x10) {
-                emitter->m_flags |= 0x200;
+            if (particleFlags & M2Particle::FLAGS::LOCAL_SPACE) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::LOCAL_SPACE;
             } else {
-                emitter->m_flags &= ~0x200u;
+                emitter->m_flags &= ~CParticleEmitter2::RUNTIME_FLAGS::LOCAL_SPACE;
             }
 
-            if (flags & 0x40) {
-                emitter->m_flags |= 0x800;
+            if (particleFlags & M2Particle::FLAGS::INHERIT_VELOCITY) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::INHERIT_VELOCITY;
             }
 
-            if (flags & 0x20) {
-                emitter->m_flags |= 0x400;
+            if (particleFlags & M2Particle::FLAGS::TRANSFORM_SCALE) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::TRANSFORM_SCALE;
             }
 
-            if (flags & 0x800) {
-                emitter->m_flags |= 0x2000;
+            if (particleFlags & M2Particle::FLAGS::EMIT_ALONG_MOTION) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::EMIT_ALONG_MOTION;
             }
 
-            if (flags & 0x1000) {
-                emitter->m_flags |= 0x4000;
+            if (particleFlags & M2Particle::FLAGS::USE_BILLBOARD_AXIS) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::USE_BILLBOARD_AXIS;
             }
 
-            if (particleData->m_emitterType == 2) {
-                if (flags & 0x80) {
-                    emitter->m_flags |= 0x1000;
+            if (particleData->m_emitterType == M2Particle::EMITTER_TYPE::PET_SPHERE) {
+                if (particleFlags & M2Particle::FLAGS::KILL_OUTWARD_PARTICLES) {
+                    emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::KILL_OUTWARD_PARTICLES;
                 }
 
-                if (flags & 0x100) {
-                    emitter->m_flags |= 0x8000;
+                if (particleFlags & M2Particle::FLAGS::SPHERE_Z_VELOCITY) {
+                    emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::SPHERE_Z_VELOCITY;
                 }
             }
 
-            if (flags & 0x200) {
-                emitter->m_flags |= 0x10000;
+            if (particleFlags & M2Particle::FLAGS::RANDOM_SPIN_DIRECTION) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::RANDOM_SPIN_DIRECTION;
             }
 
-            if (flags & 0x2000) {
-                emitter->m_flags |= 0x40000;
+            if (particleFlags & M2Particle::FLAGS::PROJECT) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::PROJECT;
             }
 
-            if (flags & 0x4000) {
-                emitter->m_flags |= 0x80000;
+            if (particleFlags & M2Particle::FLAGS::FOLLOW) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::FOLLOW;
             }
 
-            if (flags & 0x8000) {
-                emitter->m_flags &= ~1u;
+            if (particleFlags & M2Particle::FLAGS::BURST) {
+                emitter->m_flags &= ~CParticleEmitter2::RUNTIME_FLAGS::DATA_EMITTING;
             }
 
-            if (flags & 0x80000) {
-                emitter->m_flags |= 0x800000;
+            if (particleFlags & M2Particle::FLAGS::SCALE_VARIATION) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::SCALE_VARIATION;
             }
 
-            emitter->SetParticleStyle(flags & 0x20000, flags & 0x40000, particleData->m_tailLength, flags & 0x400);
+            emitter->SetParticleStyle(particleFlags & M2Particle::FLAGS::HEAD, particleFlags & M2Particle::FLAGS::TAIL, particleData->m_tailLength, particleFlags & M2Particle::FLAGS::CLAMP_TAIL);
 
             CParticleMat material;
-            material.m_flags = 7;
+            material.m_flags = CParticleMat::FLAGS::DEFAULT;
             material.m_blendMode = GxBlend_Opaque;
 
             switch (particleData->m_blendMode) {
                 case M2PARTICLEBLEND_OPAQUE:
                     material.m_blendMode = GxBlend_Opaque;
-                    material.m_flags |= 4;
+                    material.m_flags |= CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_ALPHA_KEY:
                     material.m_blendMode = GxBlend_AlphaKey;
-                    material.m_flags |= 4;
+                    material.m_flags |= CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_ALPHA:
                     material.m_blendMode = GxBlend_Alpha;
-                    material.m_flags &= ~4u;
+                    material.m_flags &= ~CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_NO_ALPHA_ADD:
                     material.m_blendMode = GxBlend_NoAlphaAdd;
-                    material.m_flags &= ~4u;
+                    material.m_flags &= ~CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_ADD:
                     material.m_blendMode = GxBlend_Add;
-                    material.m_flags &= ~4u;
+                    material.m_flags &= ~CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_MOD:
                     material.m_blendMode = GxBlend_Mod;
-                    material.m_flags &= ~4u;
+                    material.m_flags &= ~CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 case M2PARTICLEBLEND_MOD2X:
                     material.m_blendMode = GxBlend_Mod2x;
-                    material.m_flags &= ~4u;
+                    material.m_flags &= ~CParticleMat::FLAGS::DEPTH_WRITE;
                     break;
 
                 // WarcraftXL: modern models' blend add (premultiplied). Stock left it opaque with alpha
@@ -7533,21 +7533,21 @@ int32_t CM2Model::InitializeLoaded() {
                     break;
             }
 
-            material.m_flags = (material.m_flags & ~1u) | ((flags & 1) ? 0 : 1);
-            material.m_flags = (material.m_flags & ~2u) | ((flags & 8) ? 0 : 2);
+            material.m_flags = (material.m_flags & ~CParticleMat::FLAGS::LIT) | ((particleFlags & M2Particle::FLAGS::UNLIT) ? CParticleMat::FLAGS::NONE : CParticleMat::FLAGS::LIT);
+            material.m_flags = (material.m_flags & ~CParticleMat::FLAGS::FOGGED) | ((particleFlags & M2Particle::FLAGS::UNFOGGED) ? CParticleMat::FLAGS::NONE : CParticleMat::FLAGS::FOGGED);
 
-            if (flags & 2) {
-                emitter->m_flags |= 0x20;
+            if (particleFlags & M2Particle::FLAGS::SORT_PARTICLES) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::SORT_PARTICLES;
             }
 
-            if (flags & 4) {
-                emitter->m_flags |= 0x200000;
+            if (particleFlags & M2Particle::FLAGS::VELOCITY_ALIGNED_HEAD) {
+                emitter->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::VELOCITY_ALIGNED_HEAD;
             }
 
             emitter->SetTextureDimensions(particleData->m_rows, particleData->m_cols);
 
-            if (flags & 0x10000) {
-                emitter->SetChooseRandomTexture(1);
+            if (particleFlags & M2Particle::FLAGS::RANDOM_TEXTURE) {
+                emitter->SetChooseRandomTexture(TRUE);
             }
 
             emitter->SetMaterial(material, this->m_shared->m_textures[particleData->m_textureIndex]);
@@ -7561,7 +7561,7 @@ int32_t CM2Model::InitializeLoaded() {
 
             CM2Model* source = this->m_model30;
 
-            if (source && (source->m_particleEmitters[i]->m_flags & 0x10)) {
+            if (source && (source->m_particleEmitters[i]->m_flags & CParticleEmitter2::RUNTIME_FLAGS::REPLACEMENT_COLORS)) {
                 CImVector color0;
                 CImVector color1;
                 CImVector color2;
@@ -7591,7 +7591,7 @@ int32_t CM2Model::InitializeLoaded() {
             emitter->SetFollowParams(particleData->m_followSpeed1, particleData->m_followScale1, particleData->m_followSpeed2, particleData->m_followScale2);
             emitter->m_priorityPlane = particleData->m_priorityPlane;
 
-            if (particleData->m_emitterType == 3) {
+            if (particleData->m_emitterType == M2Particle::EMITTER_TYPE::PET_SPLINE) {
                 static_cast<CSplineParticleEmitter*>(emitter)->SetSpline(particleData->m_spline.Data(), particleData->m_spline.m_count);
             }
 
@@ -7610,12 +7610,12 @@ int32_t CM2Model::InitializeLoaded() {
 
     uint32_t optimize = 0;
 
-    if (this->m_shared->m_maxInstances > 1 && (!this->m_model30 || (this->m_model30->m_fFlags & 0x10))) {
+    if (this->m_shared->m_maxInstances > 1 && (!this->m_model30 || (this->m_model30->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_10))) {
         optimize = 1;
     }
 
     CM2Model* source = this->m_model30;
-    this->m_fFlags = (this->m_fFlags & ~0x10u) | (optimize << 4);
+    this->m_runtimeFlags = (this->m_runtimeFlags & ~M2_FLAGS::M2_UNKNOWN_10) | (optimize << M2_BITS::M2_BIT_UNKNOWN_10);
 
     if (source) {
         if (source->m_refCount-- == 1) {
@@ -7633,7 +7633,7 @@ int32_t CM2Model::InitializeLoaded() {
         M2Data* current = this->m_shared->m_data;
         uint16_t index = id < current->m_attachmentIndicesById.m_count ? current->m_attachmentIndicesById[id] : 0xFFFF;
 
-        if (index != 0xFFFF || (child->m_fFlags & 0x40000)) {
+        if (index != 0xFFFF || (child->m_runtimeFlags & M2_FLAGS::M2_ATTACHED_TO_ROOT)) {
             child->m_attachmentIndex = index;
             link = &(*link)->m_attachNext;
         } else {
@@ -7645,27 +7645,27 @@ int32_t CM2Model::InitializeLoaded() {
     M2Data* currentData = currentShared->m_data;
 
     if (currentData->m_bones.m_count == 1 && currentData->m_sequences.m_count == 1) {
-        uint32_t boneFlags = currentData->m_bones[0].m_flags;
+        M2CompBone::FLAGS boneFlags = currentData->m_bones[0].m_flags;
 
-        if (!(boneFlags & 0x280) && !(boneFlags & 0x78) && !currentData->m_lights.m_count && !currentData->m_cameras.m_count && !currentData->m_ribbons.m_count && !currentData->m_particles.m_count && !currentData->m_colors.m_count) {
-            this->m_fFlags |= 0x1000;
+        if (!(boneFlags & M2CompBone::FLAGS::LOCAL_TRANSFORM_MASK) && !(boneFlags & M2CompBone::FLAGS::BILLBOARD_MASK) && !currentData->m_lights.m_count && !currentData->m_cameras.m_count && !currentData->m_ribbons.m_count && !currentData->m_particles.m_count && !currentData->m_colors.m_count) {
+            this->m_runtimeFlags |= M2_FLAGS::M2_STATIC_SINGLE_BONE_OPTIMIZED;
         }
     }
 
-    this->m_fFlags = (this->m_fFlags & 0xFFFFF7FC) | 0x801;
+    this->m_runtimeFlags = (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZE_KEEP_MASK) | M2_FLAGS::M2_INITIALIZE_SET_MASK;
 
     M2SequenceFallback fallback;
-    uint16_t standId = this->SequenceFallbackById(&fallback, 0)->m_id;
+    uint16_t standId = this->SequenceFallbackById(&fallback, ANIM_STAND)->m_id;
 
-    if (!(this->m_fFlags & 1)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
         this->WaitForLoad(nullptr);
     }
 
-    uint32_t sequenceId = this->HasSequence(this->m_shared->m_data, standId) ? 0 : data->m_sequences[0].m_id;
-    this->SetBoneSequence(0xFFFFFFFF, sequenceId, 0xFFFFFFFF, 0, 1.0f, 0, 1);
+    uint32_t sequenceId = this->HasSequence(this->m_shared->m_data, standId) ? ANIM_STAND : data->m_sequences[0].m_id;
+    this->SetBoneSequence(M2_KEY_BONE_NONE, sequenceId, M2_RANDOM_VARIATION, 0, 1.0f, 0, 1);
 
     if (this->m_sequenceCallback || data->m_sequences.m_count > 1 || (this->m_eventCallback && data->m_events.m_count)) {
-        this->m_fFlags |= 0x400000;
+        this->m_runtimeFlags |= M2_FLAGS::M2_UNKNOWN_400000;
     }
 
     uint32_t time = this->m_scene->m_time;
@@ -7747,7 +7747,7 @@ int32_t CM2Model::InitializeLoaded() {
 
     this->m_scene->m_time = time;
     this->UpdateLoaded();
-    this->m_fFlags &= ~0x800u;
+    this->m_runtimeFlags &= ~M2_FLAGS::M2_UNKNOWN_800;
     return 1;
 }
 
@@ -7765,7 +7765,7 @@ void CM2Model::AttachToScene(CM2Scene* scene) {
         this->m_sceneNext->m_scenePrev = &this->m_sceneNext;
     }
 
-    if (this->m_fFlags & 1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         M2Data* data = this->m_shared->m_data;
 
         for (uint32_t i = 0; i < data->m_lights.m_count; i++) {
@@ -7773,8 +7773,8 @@ void CM2Model::AttachToScene(CM2Scene* scene) {
         }
 
         M2SequenceFallback fallback;
-        uint32_t sequenceId = this->HasSequence(data, this->SequenceFallbackById(&fallback, 0)->m_id) ? 0 : data->m_sequences[0].m_id;
-        this->SetBoneSequence(0xFFFFFFFF, sequenceId, 0xFFFFFFFF, 0, 1.0f, 0, 1);
+        uint32_t sequenceId = this->HasSequence(data, this->SequenceFallbackById(&fallback, ANIM_STAND)->m_id) ? ANIM_STAND : data->m_sequences[0].m_id;
+        this->SetBoneSequence(M2_KEY_BONE_NONE, sequenceId, M2_RANDOM_VARIATION, 0, 1.0f, 0, 1);
     } else {
         for (CM2ModelCall* call = this->m_modelCallList; call; call = call->m_next) {
             call->m_time += this->m_scene->m_time;
@@ -7795,14 +7795,14 @@ void CM2Model::AttachToSceneRecursive(CM2Scene* scene) {
 // VERIFY: 3596777a manual
 // OFFSET: 0x00834660
 void CM2Model::GatherModelBatchesShadowMap(CModelBatchList& untextured, CModelBatchList& textured) {
-    if (!(this->m_fFlags & 1)) {
-        if (!(this->m_flags & 0x20)) {
+    if (!(this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
+        if (!(this->m_creationFlags & INSTANCE_FLAGS::INSTANCE_INITIALIZE_ON_DEMAND)) {
             return;
         }
 
         uint32_t sharedFlags = this->m_shared->m_flags;
 
-        if (!(sharedFlags & 1) || !(sharedFlags & 2)) {
+        if (!(sharedFlags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED) || !(sharedFlags & CM2Shared::SHARED_FLAGS::FLAG_SKIN_LOADED)) {
             return;
         }
 
@@ -7828,14 +7828,14 @@ void CM2Model::GatherModelBatchesShadowMap(CModelBatchList& untextured, CModelBa
             }
         }
 
-        if (batch->m_shader == 0x8000 || (batch->m_flags & 4) || batch->m_materialLayer) {
+        if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED || (batch->m_flags & M2Batch::FLAGS::PROJECTED_TEXTURE) || batch->m_materialLayer) {
             continue;
         }
 
         M2Data* data = this->m_shared->m_data;
         M2Material* material = &data->m_materials[batch->m_materialIndex];
 
-        if ((material->m_flags & 0x40) || (!(material->m_flags & 0x80) && material->m_blendMode > M2BLEND_ALPHA_KEY)) {
+        if ((material->m_flags & M2Material::FLAGS::NO_SHADOW_CAST) || (!(material->m_flags & M2Material::FLAGS::ALLOW_BLENDED_SHADOW_CAST) && material->m_blendMode > M2BLEND_ALPHA_KEY)) {
             continue;
         }
 
@@ -7872,7 +7872,7 @@ int32_t CM2Model::Initialize(CM2Scene* scene, CM2Shared* shared, CM2Model* sourc
         source->m_refCount++;
     }
 
-    this->m_flags = flags;
+    this->m_creationFlags = flags;
     this->m_modelCallTail = &this->m_modelCallList;
     this->m_loopOrigin = this->m_scene->m_time;
 
@@ -7883,7 +7883,7 @@ int32_t CM2Model::Initialize(CM2Scene* scene, CM2Shared* shared, CM2Model* sourc
             if (copy) {
                 // A child attached to the root (0x40000) stays attached to the root: a copy of a
                 // parent without that point would drop it otherwise.
-                copy->AttachToParent(this, child->m_attachmentId, nullptr, (child->m_fFlags & 0x40000) ? 1 : 0);
+                copy->AttachToParent(this, child->m_attachmentId, nullptr, (child->m_runtimeFlags & 0x40000) ? 1 : 0);
 
                 if (copy->m_refCount-- == 1) {
                     g_modelPool->Delete(copy);
@@ -7898,7 +7898,7 @@ int32_t CM2Model::Initialize(CM2Scene* scene, CM2Shared* shared, CM2Model* sourc
 // VERIFY: 767a1eb1 auto
 // OFFSET: 0x004D8630
 void CM2Model::SetWorldTransform(const C44Matrix& matrix) {
-    this->m_fFlags |= 0x8000;
+    this->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
     this->m_worldTransform = matrix;
 }
 
@@ -7909,17 +7909,17 @@ void CM2Lighting::Reset() {
     this->m_sunDiffuse = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunSpecular = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunDir = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector18 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector24 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector30 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector3C = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector48 = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_redDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_greenDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_blueDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_luminanceDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_diffuseColorSum = C3Vector(0.0f, 0.0f, 0.0f);
 }
 
 // VERIFY: 56d2a807 auto
 // OFFSET: 0x004F5E20
 CAaBox CM2Model::GetBoundingBox() {
-    if (!(this->m_shared->m_flags & 1)) {
+    if (!(this->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -7929,7 +7929,7 @@ CAaBox CM2Model::GetBoundingBox() {
 // VERIFY: 542067ba manual
 // OFFSET: 0x004F5E80
 CAaSphere CM2Model::GetBoundingSphere() {
-    if (!(this->m_shared->m_flags & 1)) {
+    if (!(this->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED)) {
         this->WaitForLoad(nullptr);
     }
 
@@ -7956,11 +7956,11 @@ CM2Lighting::CM2Lighting(const CAaSphere& sphere) {
     this->m_sphere4.r = 0.0f;
     this->m_sphere4.c.y = 0.0f;
     this->m_sphere4.c.z = 0.0f;
-    this->m_vector18 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector24 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector30 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector3C = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector48 = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_redDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_greenDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_blueDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_luminanceDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_diffuseColorSum = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunAmbient = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunDiffuse = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunSpecular = C3Vector(0.0f, 0.0f, 0.0f);
@@ -7980,11 +7980,11 @@ CM2Lighting::CM2Lighting(const C3Vector& position) {
     this->m_sphere4.r = 0.0f;
     this->m_sphere4.c.y = 0.0f;
     this->m_sphere4.c.z = 0.0f;
-    this->m_vector18 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector24 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector30 = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector3C = C3Vector(0.0f, 0.0f, 0.0f);
-    this->m_vector48 = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_redDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_greenDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_blueDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_luminanceDirectionSum = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_diffuseColorSum = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunAmbient = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunDiffuse = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_sunSpecular = C3Vector(0.0f, 0.0f, 0.0f);
@@ -8017,7 +8017,7 @@ void M2SequenceInfo::Clear() {
 // VERIFY: 7202abde auto
 // OFFSET: 0x007BABA0
 uint32_t CM2Model::GetBillboardBoneCount() const {
-    if (this->m_fFlags & 0x1) {
+    if (this->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED) {
         return this->m_shared->m_billboardBoneCount;
     }
 

@@ -117,11 +117,11 @@ void CGDressUpModelFrame::UpdateModel() {
     CM2Model* model = this->m_component->m_data.m_model;
 
     if (model->m_attachParent) {
-        model->m_fFlags = (model->m_fFlags & ~0x80u) | (ready << 7);
-        model->m_fFlags = (model->m_fFlags & ~0x20000u) | (ready << 17);
+        model->m_runtimeFlags = (model->m_runtimeFlags & ~M2_FLAGS::M2_ATTACHED_DRAW_ENABLED) | (ready << M2_BITS::M2_BIT_ATTACHED_DRAW_ENABLED);
+        model->m_runtimeFlags = (model->m_runtimeFlags & ~M2_FLAGS::M2_ATTACHED_PARTICLES_ENABLED) | (ready << M2_BITS::M2_BIT_ATTACHED_PARTICLES_ENABLED);
     } else {
-        model->m_fFlags = (model->m_fFlags & ~0x8u) | (ready << 3);
-        model->m_fFlags = (model->m_fFlags & ~0x10000u) | (ready << 16);
+        model->m_runtimeFlags = (model->m_runtimeFlags & ~M2_FLAGS::M2_DRAW_ENABLED) | (ready << M2_BITS::M2_BIT_DRAW_ENABLED);
+        model->m_runtimeFlags = (model->m_runtimeFlags & ~M2_FLAGS::M2_PARTICLES_ENABLED) | (ready << M2_BITS::M2_BIT_PARTICLES_ENABLED);
     }
 }
 
@@ -148,31 +148,31 @@ void CGDressUpModelFrame::Undress() {
     }
 
     if (this->m_mainHand.m_classID) {
-        CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(15), static_cast<SHEATHE_TYPE>(this->m_mainHand.m_sheatheType), this->m_mainHand.m_inventoryType == 14);
+        CCharacterComponent::RemoveHandItem(this->m_model, INVSLOT_MAINHAND, static_cast<SHEATHE_TYPE>(this->m_mainHand.m_sheatheType), this->m_mainHand.m_inventoryType == INVTYPE_SHIELD);
         this->m_mainHand.m_classID = 0;
-        this->m_mainHand.m_inventoryType = 0;
+        this->m_mainHand.m_inventoryType = INVTYPE_NON_EQUIP;
     }
 
     if (this->m_offHand.m_classID) {
-        CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(16), static_cast<SHEATHE_TYPE>(this->m_offHand.m_sheatheType), this->m_offHand.m_inventoryType == 14);
+        CCharacterComponent::RemoveHandItem(this->m_model, INVSLOT_OFFHAND, static_cast<SHEATHE_TYPE>(this->m_offHand.m_sheatheType), this->m_offHand.m_inventoryType == INVTYPE_SHIELD);
         this->m_offHand.m_classID = 0;
-        this->m_offHand.m_inventoryType = 0;
+        this->m_offHand.m_inventoryType = INVTYPE_NON_EQUIP;
     }
 }
 
 // VERIFY: d67e4d73 auto
 // OFFSET: 0x00597C50
 static bool HandItemsCompatible(uint32_t mainHandType, uint32_t offHandType, bool dualWield) {
-    if (mainHandType != 13 && mainHandType != 21) {
-        return mainHandType == 17 && offHandType != 15 && CGItem_C::CanGoInSlot(s_mainHandItemId, 16, 0);
+    if (mainHandType != INVTYPE_WEAPON && mainHandType != INVTYPE_WEAPONMAINHAND) {
+        return mainHandType == INVTYPE_2HWEAPON && offHandType != INVTYPE_RANGED && CGItem_C::CanGoInSlot(s_mainHandItemId, 16, 0);
     }
 
-    if (offHandType == 14 || offHandType == 23) {
+    if (offHandType == INVTYPE_SHIELD || offHandType == INVTYPE_HOLDABLE) {
         return true;
     }
 
-    if (offHandType != 13 && offHandType != 22) {
-        return (offHandType == 21 || offHandType == 17) && CGItem_C::CanGoInSlot(s_offHandItemId, 16, 0);
+    if (offHandType != INVTYPE_WEAPON && offHandType != INVTYPE_WEAPONOFFHAND) {
+        return (offHandType == INVTYPE_WEAPONMAINHAND || offHandType == INVTYPE_2HWEAPON) && CGItem_C::CanGoInSlot(s_offHandItemId, 16, 0);
     }
 
     return dualWield;
@@ -259,8 +259,8 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
         visual = 0;
     }
 
-    if (!stats->m_inventoryType) {
-        for (uint32_t i = 0; i < 5; i++) {
+    if ((stats->m_inventoryType == INVTYPE_NON_EQUIP)) {
+        for (uint32_t i = 0; i < NUM_ITEM_SPELLS; i++) {
             if (!stats->m_spellId[i]) {
                 continue;
             }
@@ -280,8 +280,8 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
             int32_t learnedId = spell.m_effectTriggerSpell[0];
 
             if (!learnedId) {
-                for (uint32_t j = 0; j < 5; j++) {
-                    if (stats->m_spellTrigger[j] == 6) {
+                for (uint32_t j = 0; j < NUM_ITEM_SPELLS; j++) {
+                    if (stats->m_spellTrigger[j] == ITEM_SPELL_TRIGGER::ITEM_SPELL_TRIGGER_LEARN_SPELL) {
                         learnedId = stats->m_spellId[j];
                         break;
                     }
@@ -298,63 +298,63 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
     ITEM_SLOT slot;
 
     switch (stats->m_inventoryType) {
-        case 1:
-            slot = static_cast<ITEM_SLOT>(0);
+        case INVTYPE_HEAD:
+            slot = ITEMSLOT_HEAD;
             break;
 
-        case 2:
-        case 11:
-        case 12:
-        case 28:
+        case INVTYPE_NECK:
+        case INVTYPE_FINGER:
+        case INVTYPE_TRINKET:
+        case INVTYPE_RELIC:
             return;
 
-        case 3:
-            slot = static_cast<ITEM_SLOT>(1);
+        case INVTYPE_SHOULDERS:
+            slot = ITEMSLOT_SHOULDER;
             break;
 
-        case 4:
-            slot = static_cast<ITEM_SLOT>(2);
+        case INVTYPE_BODY:
+            slot = ITEMSLOT_SHIRT;
             break;
 
-        case 5:
-        case 20:
-            slot = static_cast<ITEM_SLOT>(3);
+        case INVTYPE_CHEST:
+        case INVTYPE_ROBE:
+            slot = ITEMSLOT_CHEST;
             break;
 
-        case 6:
-            slot = static_cast<ITEM_SLOT>(4);
+        case INVTYPE_WAIST:
+            slot = ITEMSLOT_BELT;
             break;
 
-        case 7:
-            slot = static_cast<ITEM_SLOT>(5);
+        case INVTYPE_LEGS:
+            slot = ITEMSLOT_PANTS;
             break;
 
-        case 8:
-            slot = static_cast<ITEM_SLOT>(6);
+        case INVTYPE_FEET:
+            slot = ITEMSLOT_BOOTS;
             break;
 
-        case 9:
-            slot = static_cast<ITEM_SLOT>(7);
+        case INVTYPE_WRISTS:
+            slot = ITEMSLOT_BRACERS;
             break;
 
-        case 10:
-            slot = static_cast<ITEM_SLOT>(8);
+        case INVTYPE_HANDS:
+            slot = ITEMSLOT_GLOVES;
             break;
 
-        case 16:
-            slot = static_cast<ITEM_SLOT>(10);
+        case INVTYPE_CLOAK:
+            slot = ITEMSLOT_CAPE;
             break;
 
-        case 19: {
+        case INVTYPE_TABARD: {
             if (!this->m_component) {
                 return;
             }
 
-            this->m_component->RemoveItem(static_cast<ITEM_SLOT>(9));
-            this->m_component->AddItem(static_cast<ITEM_SLOT>(9), stats->m_displayId, visual);
+            this->m_component->RemoveItem(ITEMSLOT_TABARD);
+            this->m_component->AddItem(ITEMSLOT_TABARD, stats->m_displayId, visual);
             ItemDisplayInfoRec display;
 
-            if (g_itemDisplayInfoDB.GetRecord(stats->m_displayId, &display) && (display.m_flags & 0x1)) {
+            if (g_itemDisplayInfoDB.GetRecord(stats->m_displayId, &display) && (display.m_flags & ItemDisplayInfoRec::DISPLAY_FLAGS::GUILD_TABARD)) {
                 CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(this->m_unitGuid, TYPE_PLAYER, __FILE__, __LINE__));
 
                 if (player) {
@@ -373,15 +373,15 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
             return;
         }
 
-        case 13:
-        case 14:
-        case 15:
-        case 17:
-        case 21:
-        case 22:
-        case 23:
-        case 25:
-        case 26: {
+        case INVTYPE_WEAPON:
+        case INVTYPE_SHIELD:
+        case INVTYPE_RANGED:
+        case INVTYPE_2HWEAPON:
+        case INVTYPE_WEAPONMAINHAND:
+        case INVTYPE_WEAPONOFFHAND:
+        case INVTYPE_HOLDABLE:
+        case INVTYPE_THROWN:
+        case INVTYPE_RANGEDRIGHT: {
             CGPlayer_C* player = nullptr;
 
             if (this->m_unitGuid == ClntObjMgrGetActivePlayer()) {
@@ -392,10 +392,10 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
 
             if (hand == -1) {
                 switch (stats->m_inventoryType) {
-                    case 13: {
+                    case INVTYPE_WEAPON: {
                         uint8_t mainType;
 
-                        if (!this->m_mainHand.m_classID || ((mainType = this->m_mainHand.m_inventoryType) != 13 && mainType != 21 && mainType != 17) || !player || !CGPlayer_C::CanDualWield()) {
+                        if (!this->m_mainHand.m_classID || ((mainType = this->m_mainHand.m_inventoryType) != INVTYPE_WEAPON && mainType != INVTYPE_WEAPONMAINHAND && mainType != INVTYPE_2HWEAPON) || !player || !CGPlayer_C::CanDualWield()) {
                             hand = 15;
                             goto mainHand;
                         }
@@ -405,8 +405,8 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
                         break;
                     }
 
-                    case 17:
-                    case 21: {
+                    case INVTYPE_2HWEAPON:
+                    case INVTYPE_WEAPONMAINHAND: {
                         if (!CGItem_C::CanGoInSlot(itemId, 16, 0)) {
                             hand = 15;
                             s_nextHand = 15;
@@ -418,17 +418,17 @@ void CGDressUpModelFrame::TryOnWithVisual(int32_t itemId, int32_t visual, int32_
                         break;
                     }
 
-                    case 25:
-                    case 26: {
+                    case INVTYPE_THROWN:
+                    case INVTYPE_RANGEDRIGHT: {
                         hand = 15;
                         s_nextHand = 15;
                         goto mainHand;
                     }
 
-                    case 14:
-                    case 15:
-                    case 22:
-                    case 23: {
+                    case INVTYPE_SHIELD:
+                    case INVTYPE_RANGED:
+                    case INVTYPE_WEAPONOFFHAND:
+                    case INVTYPE_HOLDABLE: {
                         hand = 16;
                         s_nextHand = 15;
                         goto offHand;
@@ -444,7 +444,7 @@ mainHand:
                 s_mainHandItemId = itemId;
 
                 if (this->m_offHand.m_classID && !HandItemsCompatible(stats->m_inventoryType, this->m_offHand.m_inventoryType, player && CGPlayer_C::CanDualWield())) {
-                    CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(16), static_cast<SHEATHE_TYPE>(this->m_offHand.m_sheatheType), this->m_offHand.m_inventoryType == 14);
+                    CCharacterComponent::RemoveHandItem(this->m_model, INVSLOT_OFFHAND, static_cast<SHEATHE_TYPE>(this->m_offHand.m_sheatheType), this->m_offHand.m_inventoryType == INVTYPE_SHIELD);
                     s_offHandItemId = 0;
                 }
 
@@ -454,7 +454,7 @@ offHand:
                 s_offHandItemId = itemId;
 
                 if (this->m_mainHand.m_classID && !HandItemsCompatible(this->m_mainHand.m_inventoryType, stats->m_inventoryType, player && CGPlayer_C::CanDualWield())) {
-                    CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(15), static_cast<SHEATHE_TYPE>(this->m_mainHand.m_sheatheType), this->m_mainHand.m_inventoryType == 14);
+                    CCharacterComponent::RemoveHandItem(this->m_model, INVSLOT_MAINHAND, static_cast<SHEATHE_TYPE>(this->m_mainHand.m_sheatheType), this->m_mainHand.m_inventoryType == INVTYPE_SHIELD);
                     s_mainHandItemId = 0;
                 }
 
@@ -462,7 +462,7 @@ offHand:
             }
 
             if (handItem->m_classID) {
-                CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(hand), static_cast<SHEATHE_TYPE>(handItem->m_sheatheType), handItem->m_inventoryType == 14);
+                CCharacterComponent::RemoveHandItem(this->m_model, static_cast<INVENTORY_SLOTS>(hand), static_cast<SHEATHE_TYPE>(handItem->m_sheatheType), handItem->m_inventoryType == INVTYPE_SHIELD);
             }
 
             handItem->m_classID = static_cast<uint8_t>(stats->m_class);
@@ -472,7 +472,7 @@ offHand:
             ItemDisplayInfoRec display;
 
             if (g_itemDisplayInfoDB.GetRecord(stats->m_displayId, &display)) {
-                CCharacterComponent::AddHandItem(this->m_model, &display, static_cast<INVENTORY_SLOTS>(hand), static_cast<SHEATHE_TYPE>(stats->m_sheatheType), false, stats->m_inventoryType == 14, stats->m_inventoryType == 26, visual);
+                CCharacterComponent::AddHandItem(this->m_model, &display, static_cast<INVENTORY_SLOTS>(hand), static_cast<SHEATHE_TYPE>(stats->m_sheatheType), false, stats->m_inventoryType == INVTYPE_SHIELD, stats->m_inventoryType == INVTYPE_RANGEDRIGHT, visual);
             }
 
             return;
@@ -518,16 +518,16 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
         this->m_component = CCharacterComponent::AllocComponent();
         model->m_refCount++;
         ComponentData data;
-        data.m_preferences.m_raceID = player->m_unit->m_unitFieldBytes0[0];
-        data.m_preferences.m_sexID = player->m_player->m_playerBytes3[0];
-        data.m_preferences.m_classId = player->m_unit->m_unitFieldBytes0[1];
-        data.m_preferences.m_skinID = player->m_player->m_playerBytes[0];
-        data.m_preferences.m_faceId = player->m_player->m_playerBytes[1];
-        data.m_preferences.m_hairStyleId = player->m_player->m_playerBytes[2];
-        data.m_preferences.m_hairColorId = player->m_player->m_playerBytes[3];
-        data.m_preferences.m_facialHairId = player->m_player->m_playerBytes2[0];
+        data.m_preferences.m_raceID = player->m_unit->m_raceID;
+        data.m_preferences.m_sexID = player->m_player->sex;
+        data.m_preferences.m_classId = player->m_unit->m_classID;
+        data.m_preferences.m_skinID = player->m_player->skinID;
+        data.m_preferences.m_faceId = player->m_player->faceID;
+        data.m_preferences.m_hairStyleId = player->m_player->hairStyleID;
+        data.m_preferences.m_hairColorId = player->m_player->hairColorID;
+        data.m_preferences.m_facialHairId = player->m_player->facialHairStyleID;
         data.m_model = model;
-        data.m_flags ^= (data.m_flags ^ (static_cast<uint32_t>(player->m_obj->m_guid == ClntObjMgrGetActivePlayer()) << 1)) & 0x2;
+        data.m_flags ^= (data.m_flags ^ (static_cast<uint32_t>(player->m_obj->m_guid == ClntObjMgrGetActivePlayer()) << ComponentData::DATA_BITS::HIGH_RESOLUTION_BIT_INDEX)) & ComponentData::DATA_FLAGS::HIGH_RESOLUTION;
         CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);
         this->m_component->Init(&data, nullptr);
         s_mainHandItemId = 0;
@@ -535,11 +535,11 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
         s_nextHand = 15;
 
         if (player->GetBag()) {
-            for (uint32_t slot = 0; slot <= 18; slot++) {
+            for (uint32_t slot = 0; slot <= EQUIPPED_LAST; slot++) {
                 const VisibleItem_C* item;
                 int32_t hand;
 
-                if (slot == 15) {
+                if (slot == INVSLOT_MAINHAND) {
                     item = player->GetVisibleItem(15);
 
                     if (!item) {
@@ -547,7 +547,7 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
                     }
 
                     hand = 15;
-                } else if (slot == 16) {
+                } else if (slot == INVSLOT_OFFHAND) {
                     item = player->GetVisibleItem(16);
 
                     if (!item) {
@@ -556,7 +556,7 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
 
                     hand = 16;
                 } else {
-                    if (slot == 0 ? (player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_HIDE_HELM) != 0 : slot == 14 ? (player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_HIDE_CLOAK) != 0 : slot == 17) {
+                    if (slot == INVSLOT_HEAD ? (player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_HIDE_HELM) != 0 : slot == INVSLOT_BACK ? (player->m_player->m_playerFlags & PLAYER_FLAGS::PLAYER_FLAG_HIDE_CLOAK) != 0 : slot == INVSLOT_RANGED) {
                         continue;
                     }
 
@@ -622,7 +622,7 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
     data.m_preferences.m_faceId = extra->m_faceID;
     data.m_preferences.m_hairColorId = extra->m_hairColorID;
     data.m_preferences.m_raceID = extra->m_displayRaceID;
-    data.m_flags |= 0x1;
+    data.m_flags |= ComponentData::DATA_FLAGS::NPC_SKIN;
     data.m_preferences.m_skinID = extra->m_skinID;
     data.m_preferences.m_classId = CLASS_WARRIOR;
     data.m_preferences.m_hairStyleId = extra->m_hairStyleID;
@@ -632,7 +632,7 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
     data.m_model->m_refCount++;
     this->m_component->Init(&data, nullptr);
 
-    for (uint32_t i = 0; i < 11; i++) {
+    for (uint32_t i = 0; i < NUM_CREATURE_DISPLAY_EXTRA_ITEMS; i++) {
         if (extra->m_npcitemDisplay[i]) {
             this->m_component->AddItem(static_cast<ITEM_SLOT>(i), extra->m_npcitemDisplay[i], 0);
         }

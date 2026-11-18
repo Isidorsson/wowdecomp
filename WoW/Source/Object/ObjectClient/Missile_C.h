@@ -7,8 +7,13 @@
 #include "Engine/Source/Storm/Source/SLock.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
+#include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
+
+// Minimum follow-ground parameters used when constructing native missiles.
+constexpr float MISSILE_MIN_HEIGHT = 0.25f;
+constexpr float MISSILE_MIN_GROUND_DROP_SPEED = 0.01f;
 
 class C44Matrix;
 class CGObject_C;
@@ -21,7 +26,7 @@ struct SimpleScriptIO;
 struct MissileCollisionData {
     /* 0000 */ WOWGUID m_casterGuid;
     /* 0008 */ uint8_t m_castID;
-    /* 0009 */ uint8_t unused_0009[3];
+    /* 0009 */ uint8_t unknown_0009[3];
     /* 000C */ C3Vector m_position;
 };
 
@@ -140,7 +145,7 @@ class CMissile {
     /* 0018 */ CM2Model* m_model;
     /* 001C */ uint32_t m_spellID;
     /* 0020 */ uint8_t m_castID;
-    /* 0021 */ uint8_t unused_0021[3];
+    /* 0021 */ uint8_t unknown_0021[3];
     /* 0024 */ float m_speed;
     /* 0028 */ float m_baseSpeed;
     /* 002C */ C3Vector m_position;
@@ -153,13 +158,13 @@ class CMissile {
     /* 0070 */ C3Vector m_attachOffset;
     /* 007C */ int32_t m_soundKitID;
     /* 0080 */ SE2SoundKitObject m_missileSound;
-    /* 0094 */ uint32_t m_hitResult;
-    /* 0098 */ uint32_t m_missReason;
+    /* 0094 */ MISS_REASON m_hitResult;
+    /* 0098 */ MISS_REASON m_missReason;
     /* 009C */ uint32_t m_destroyTime;
     /* 00A0 */ TSGrowableArray<uint64_t> m_targets;
     /* 00B0 */ TSGrowableArray<SpellCastTargetPoint> m_targetPoints;
-    /* 00C0 */ TSGrowableArray<uint32_t> m_targetHitResults;
-    /* 00D0 */ TSGrowableArray<uint32_t> m_targetMissReasons;
+    /* 00C0 */ TSGrowableArray<MISS_REASON> m_targetHitResults;
+    /* 00D0 */ TSGrowableArray<MISS_REASON> m_targetMissReasons;
     /* 00E0 */ uint32_t m_victimAnimTime;
     /* 00E4 */ uint32_t m_castTime;
     /* 00E8 */ uint32_t m_duration;
@@ -191,7 +196,7 @@ class CMissile {
     /* 0160 */ CMissile** m_prevLink;
     /* 0164 */ CMissile* m_next;
     /* 0168 */ uint32_t m_memHandle;
-    /* 016C */ uint32_t unused_016C;
+    /* 016C */ uint32_t unknown_016C;
     /* 0170 */ WOWGUID m_targetingUnit;
     /* 0178 */ uint32_t m_targetingEffectTime;
     /* 017C */ int32_t m_motionScriptFunction;
@@ -201,17 +206,17 @@ class CMissile {
     /* 0194 */ C3Vector m_smoothDirection;
     /* 01A0 */ C3Vector m_lastTransportPos;
     /* 01AC */ ChaserState m_transportOffset;
-    /* 01C4 */ uint32_t unused_01C4;
+    /* 01C4 */ uint32_t unknown_01C4;
 
     void AdjustTrajectoryDuration(uint32_t duration);
     void ApplyMotionScriptFunctionRotationAndScale(const SimpleScriptIO& io, C44Matrix& matrix);
     int32_t ApplyMotionScriptFunctionTranslation(const SimpleScriptIO& io, C44Matrix& matrix);
     int32_t CallMotionScriptFunction(SimpleScriptIO& io);
     void DetermineMissType();
-    uint32_t GetHitResult() const;
-    uint32_t GetMissReason() const;
+    MISS_REASON GetHitResult() const;
+    MISS_REASON GetMissReason() const;
     int32_t IsHit() const;
-    void SetHitResult(uint32_t result);
+    void SetHitResult(MISS_REASON result);
     void SetRemoteCollisionPos(const C3Vector& position);
     C3Vector TransformPositionByTransport();
     void UpdateProgress(float distance);

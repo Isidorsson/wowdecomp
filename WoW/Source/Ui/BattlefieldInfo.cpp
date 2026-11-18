@@ -35,22 +35,22 @@
 WorldPvPQueueStatus CGBattlefieldInfo::m_worldPvPQueues[1];
 
 // STATIC: 0x00BEA2C0
-BattlefieldScoreSortCriteria CGBattlefieldInfo::m_scoreSortCriteria[17];
+BattlefieldScoreSortCriteria CGBattlefieldInfo::m_scoreSortCriteria[CGBattlefieldInfo::SCORE_SORT_COLUMN::NUM_COLUMNS];
 
 // STATIC: 0x00BEA720
 TSGrowableArray<int32_t> CGBattlefieldInfo::m_battlegroundTypes;
 
 // STATIC: 0x00BE9EE0
-int32_t CGBattlefieldInfo::m_arenaOpponentSeen[5];
+int32_t CGBattlefieldInfo::m_arenaOpponentSeen[MAX_ARENA_ENEMIES];
 
 // STATIC: 0x00BE9EF8
-WOWGUID CGBattlefieldInfo::m_arenaOpponentPets[5][2];
+WOWGUID CGBattlefieldInfo::m_arenaOpponentPets[MAX_ARENA_ENEMIES][2];
 
 // STATIC: 0x00BE9F48
-WOWGUID CGBattlefieldInfo::m_arenaOpponents[5];
+WOWGUID CGBattlefieldInfo::m_arenaOpponents[MAX_ARENA_ENEMIES];
 
 // STATIC: 0x00BE8F90
-CGPartyMemberState CGBattlefieldInfo::m_arenaOpponentStats[5];
+CGPartyMemberState CGBattlefieldInfo::m_arenaOpponentStats[MAX_ARENA_ENEMIES];
 
 // STATIC: 0x00BEA580
 uint32_t CGBattlefieldInfo::m_numScores;
@@ -282,7 +282,7 @@ void CGBattlefieldInfo::LeaveWorld() {
     }
 
     CGBattlefieldInfo::m_instances.Clear();
-    CGBattlefieldInfo::m_instanceType = 0;
+    CGBattlefieldInfo::m_instanceType = MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED;
 }
 
 // VERIFY: cf91ab36 manual
@@ -322,17 +322,17 @@ void CGBattlefieldInfo::EnterWorld() {
         CGBattlefieldInfo::m_teamNames[i][0] = 0;
     }
 
-    CGBattlefieldInfo::m_status[0].m_status = 0;
-    CGBattlefieldInfo::m_status[1].m_status = 0;
+    CGBattlefieldInfo::m_status[0].m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
+    CGBattlefieldInfo::m_status[1].m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
 
     if (!CGGameUI::m_currentlyReloadingUI) {
         memset(CGBattlefieldInfo::m_arenaOpponentPets, 0, sizeof(CGBattlefieldInfo::m_arenaOpponentPets));
 
-        for (uint32_t i = 0; i < 5; i++) {
+        for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
             CGBattlefieldInfo::m_arenaOpponents[i] = WOWGUID();
         }
 
-        for (int32_t i = 1; i <= 5; i++) {
+        for (int32_t i = 1; i <= MAX_ARENA_ENEMIES; i++) {
             char unit[32];
             SStrPrintf(unit, sizeof(unit), "arena%d", i);
             FrameScript_SignalEvent(SCRIPT_EVENT_ARENA_OPPONENT_UPDATE, "%s%s", unit, "cleared");
@@ -372,7 +372,7 @@ int32_t CGBattlefieldInfo::GetPlayerPosition(uint32_t index, C3Vector* position)
 void CGBattlefieldInfo::OnArenaUnitDestroyed(const WOWGUID& guid) {
     char token[32];
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         WOWGUID opponent = CGBattlefieldInfo::m_arenaOpponents[i];
 
         if (opponent == guid) {
@@ -396,7 +396,7 @@ void CGBattlefieldInfo::OnArenaUnitDestroyed(const WOWGUID& guid) {
         }
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponentPets[i][0] == guid) {
             CGBattlefieldInfo::m_arenaOpponentPets[i][0] = WOWGUID();
             CGBattlefieldInfo::m_arenaOpponentPets[i][1] = WOWGUID();
@@ -425,7 +425,7 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
     if (!status->m_queueData) {
         status->m_minLevel = 0;
         status->m_maxLevel = 0;
-        status->m_status = 0;
+        status->m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
         status->m_instanceID = 0;
         status->m_portExpiration = 0;
         status->m_estimatedWaitTime = 0;
@@ -437,7 +437,7 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
             CGBattlefieldInfo::m_instanceStartTime = 0;
             CGBattlefieldInfo::m_numWorldStateStats = 0;
             CGBattlefieldInfo::m_activeMapID = 0;
-            CGBattlefieldInfo::m_instanceType = 0;
+            CGBattlefieldInfo::m_instanceType = MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_NOT_INSTANCED;
             CGBattlefieldInfo::m_activeIndex = -1;
             CGLCD::ShowBattlefieldScreen();
         }
@@ -464,10 +464,10 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
     msg->Get(state);
     status->m_status = state;
 
-    if (state == 2) {
+    if (state == CGBattlefieldInfo::QUEUE_STATUS::QUEUE_CONFIRM) {
         msg->Get(status->m_mapID);
         msg->Get(status->m_joinedQueueData);
-        CGTutorial::TriggerTutorial(48);
+        CGTutorial::TriggerTutorial(TUTORIAL::TUTORIAL_BATTLEGROUND_PORT);
         uint32_t expiration;
         msg->Get(expiration);
         status->m_portExpiration = expiration ? expiration + OsGetAsyncTimeMs() : 0;
@@ -476,7 +476,7 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
         status->m_portExpiration = 0;
     }
 
-    if (status->m_status == 3) {
+    if (status->m_status == CGBattlefieldInfo::QUEUE_STATUS::QUEUE_ACTIVE) {
         msg->Get(CGBattlefieldInfo::m_activeMapID);
         msg->Get(status->m_joinedQueueData);
         MapRec* map = g_mapDB.GetRecord(CGBattlefieldInfo::m_activeMapID);
@@ -498,7 +498,7 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
         for (int32_t i = 0; i < g_worldStateUIDB.m_numRecords; i++) {
             WorldStateUIRec* rec = g_worldStateUIDB.GetRecordByIndex(i);
 
-            if ((rec->m_mapID == static_cast<int32_t>(CGBattlefieldInfo::m_activeMapID) || rec->m_mapID == -1) && rec->m_type == 2) {
+            if ((rec->m_mapID == static_cast<int32_t>(CGBattlefieldInfo::m_activeMapID) || rec->m_mapID == -1) && rec->m_type == WORLD_STATE_UI_TYPE_BATTLEFIELD_STAT) {
                 if (!CGBattlefieldInfo::m_numWorldStateStats) {
                     first = i;
                 }
@@ -526,8 +526,8 @@ int32_t Packet_SMSG_BATTLEFIELD_STATUS(void* param, NETMESSAGE msgId, uint32_t t
         }
     }
 
-    if (status->m_status == 1) {
-        CGTutorial::TriggerTutorial(47);
+    if (status->m_status == CGBattlefieldInfo::QUEUE_STATUS::QUEUE_QUEUED) {
+        CGTutorial::TriggerTutorial(TUTORIAL::TUTORIAL_BATTLEGROUND_QUEUE);
         msg->Get(status->m_estimatedWaitTime);
         uint32_t waited;
         msg->Get(waited);
@@ -548,23 +548,23 @@ int32_t Packet_SMSG_GROUP_JOINED_BATTLEGROUND(void* param, NETMESSAGE msgId, uin
     msg->Get(reinterpret_cast<uint32_t&>(result));
 
     switch (result) {
-        case -15: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::IN_NON_RANDOM_BG: {
             CGGameUI::DisplayError(ERR_IN_NON_RANDOM_BG);
             break;
         }
 
-        case -14: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::IN_RANDOM_BG: {
             CGGameUI::DisplayError(ERR_IN_RANDOM_BG);
             break;
         }
 
-        case -13: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::LFG: {
             CGGameUI::DisplayError(ERR_LFG_CANT_USE_BATTLEGROUND);
             break;
         }
 
-        case -12:
-        case -11: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::UNKNOWN_MINUS_12:
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::UNKNOWN_MINUS_11: {
             WOWGUID guid;
             msg->Get(guid.m_guid);
             WOWGUID none = WOWGUID();
@@ -579,52 +579,52 @@ int32_t Packet_SMSG_GROUP_JOINED_BATTLEGROUND(void* param, NETMESSAGE msgId, uin
             break;
         }
 
-        case -10: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::RANGE_INDEX: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_JOIN_RANGE_INDEX);
             break;
         }
 
-        case -9: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::XP_GAIN: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_JOIN_XP_GAIN);
             break;
         }
 
-        case -8: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::NOT_IN_BATTLEGROUND: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_NOT_IN_BATTLEGROUND);
             break;
         }
 
-        case -7: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::TEAM_LEFT_QUEUE: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_TEAM_LEFT_QUEUE);
             break;
         }
 
-        case -6: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::QUEUED_FOR_RATED: {
             CGGameUI::DisplayError(ERR_BATTLEDGROUND_QUEUED_FOR_RATED);
             break;
         }
 
-        case -5: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::CANNOT_QUEUE_FOR_RATED: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_CANNOT_QUEUE_FOR_RATED);
             break;
         }
 
-        case -4: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::TOO_MANY_QUEUES: {
             CGGameUI::DisplayError(ERR_BATTLEGROUND_TOO_MANY_QUEUES);
             break;
         }
 
-        case -3: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::ARENA_TEAM_PARTY_SIZE: {
             CGGameUI::DisplayError(ERR_ARENA_TEAM_PARTY_SIZE);
             break;
         }
 
-        case -2: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::DESERTERS: {
             CGGameUI::DisplayError(ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS);
             break;
         }
 
-        case -1: {
+        case CGBattlefieldInfo::GROUP_JOIN_RESULT::UNKNOWN_MINUS_1: {
             break;
         }
 
@@ -732,11 +732,11 @@ int32_t QSortBattlefields(const void* a, const void* b) {
     int32_t idA = *static_cast<const int32_t*>(a);
     int32_t idB = *static_cast<const int32_t*>(b);
 
-    if (idA == 32) {
+    if (idA == BATTLEMASTER_LIST_RANDOM_BATTLEGROUND) {
         return -1;
     }
 
-    if (idB == 32) {
+    if (idB == BATTLEMASTER_LIST_RANDOM_BATTLEGROUND) {
         return 1;
     }
 
@@ -791,14 +791,14 @@ void CGBattlefieldInfo::InitializeGame() {
     CGBattlefieldInfo::m_allowJoin = 1;
 
     for (uint32_t i = 0; i < 2; i++) {
-        CGBattlefieldInfo::m_status[i].m_status = 0;
+        CGBattlefieldInfo::m_status[i].m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
         CGBattlefieldInfo::m_status[i].m_queueData = 0;
         CGBattlefieldInfo::m_status[i].m_bgTypeID = 0;
         CGBattlefieldInfo::m_status[i].m_mapID = 0;
     }
 
     for (uint32_t i = 0; i < 1; i++) {
-        CGBattlefieldInfo::m_worldPvPQueues[i].m_status = 0;
+        CGBattlefieldInfo::m_worldPvPQueues[i].m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
         CGBattlefieldInfo::m_worldPvPQueues[i].m_areaID = 0;
         CGBattlefieldInfo::m_worldPvPQueues[i].m_queueID = 0;
     }
@@ -807,7 +807,7 @@ void CGBattlefieldInfo::InitializeGame() {
         CGBattlefieldInfo::m_scores[i] = static_cast<BattlefieldScore*>(SMemAlloc(sizeof(BattlefieldScore), __FILE__, __LINE__, 0));
     }
 
-    for (uint32_t i = 0; i < 17; i++) {
+    for (uint32_t i = 0; i < CGBattlefieldInfo::SCORE_SORT_COLUMN::NUM_COLUMNS; i++) {
         CGBattlefieldInfo::m_scoreSortCriteria[i].m_column = i;
         CGBattlefieldInfo::m_scoreSortCriteria[i].m_descending = 0;
     }
@@ -815,7 +815,7 @@ void CGBattlefieldInfo::InitializeGame() {
     for (int32_t i = 0; i < g_battlemasterListDB.m_numRecords; i++) {
         BattlemasterListRec* rec = i < 0 || i >= g_battlemasterListDB.m_numRecords ? nullptr : &g_battlemasterListDB.m_records[i];
 
-        if (rec && rec->m_instanceType == 3) {
+        if (rec && rec->m_instanceType == MAP_INSTANCE_TYPE_PVP_BATTLEFIELD) {
             CGBattlefieldInfo::m_battlegroundTypes.New(rec->m_id);
         }
     }
@@ -832,7 +832,7 @@ void CGBattlefieldInfo::JoinBattlefield(uint32_t index, int32_t asGroup, int32_t
     }
 
     BattlemasterListRec* rec = g_battlemasterListDB.GetRecord(CGBattlefieldInfo::m_bgTypeID);
-    int32_t arena = rec && rec->m_instanceType == 4;
+    int32_t arena = rec && rec->m_instanceType == MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD;
 
     if (asGroup && rec && (rec->m_maxGroupSize < static_cast<int32_t>(CGPartyInfo::GetNumPartyMembers()) || rec->m_maxGroupSize < static_cast<int32_t>(CGRaidInfo::m_numMembers))) {
         CGGameUI::DisplayError(ERR_GROUP_JOIN_BATTLEGROUND_TOO_MANY);
@@ -841,7 +841,7 @@ void CGBattlefieldInfo::JoinBattlefield(uint32_t index, int32_t asGroup, int32_t
 
     MapRec* map;
 
-    if (!arena && (map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID)) && map->m_instanceType == 3) {
+    if (!arena && (map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID)) && map->m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_PVP_BATTLEFIELD) {
         CGGameUI::DisplayError(ERR_BATTLEGROUND_NOT_IN_BATTLEGROUND);
         return;
     }
@@ -875,7 +875,7 @@ void CGBattlefieldInfo::JoinBattlefield(uint32_t index, int32_t asGroup, int32_t
 // VERIFY: 40539af6 manual
 // OFFSET: 0x0054CE30
 void CGBattlefieldInfo::RequestScoreData() {
-    if (CGBattlefieldInfo::m_nextLogUpdate && (CGBattlefieldInfo::m_mapDone || CGBattlefieldInfo::m_instanceType == 4)) {
+    if (CGBattlefieldInfo::m_nextLogUpdate && (CGBattlefieldInfo::m_mapDone || CGBattlefieldInfo::m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD)) {
         return;
     }
 
@@ -899,13 +899,13 @@ void CGBattlefieldInfo::SetScoreSortColumn(int32_t column) {
 
     uint32_t index;
 
-    for (index = 0; index < 17; index++) {
+    for (index = 0; index < CGBattlefieldInfo::SCORE_SORT_COLUMN::NUM_COLUMNS; index++) {
         if (CGBattlefieldInfo::m_scoreSortCriteria[index].m_column == column) {
             break;
         }
     }
 
-    if (index < 17) {
+    if (index < CGBattlefieldInfo::SCORE_SORT_COLUMN::NUM_COLUMNS) {
         int32_t descending = CGBattlefieldInfo::m_scoreSortCriteria[index].m_descending;
 
         if (!index) {
@@ -972,7 +972,7 @@ CGPartyMemberState* CGBattlefieldInfo::GetRemoteStats(const WOWGUID& guid) {
         return nullptr;
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] == guid) {
             return &CGBattlefieldInfo::m_arenaOpponentStats[i];
         }
@@ -988,7 +988,7 @@ CGPartyPetState* CGBattlefieldInfo::GetRemotePetStats(const WOWGUID& guid) {
         return nullptr;
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] && CGBattlefieldInfo::m_arenaOpponentStats[i].m_pet.m_guid == guid) {
             return &CGBattlefieldInfo::m_arenaOpponentStats[i].m_pet;
         }
@@ -1072,7 +1072,7 @@ int32_t Packet_SMSG_ARENA_OPPONENT_UPDATE(void* param, NETMESSAGE msgId, uint32_
     WOWGUID guid;
     msg->Get(guid.m_guid);
 
-    if (CGBattlefieldInfo::m_instanceType == 4) {
+    if (CGBattlefieldInfo::m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD) {
         CGBattlefieldInfo::OnArenaUnitDestroyed(guid);
     }
 
@@ -1088,7 +1088,7 @@ int32_t Packet_SMSG_BATTLEFIELD_MGR_ENTRY_INVITE(void* param, NETMESSAGE msgId, 
     msg->Get(areaID);
     uint32_t expireTime = 0;
     msg->Get(expireTime);
-    SetWorldPvPQueue(queueID, 2, areaID, expireTime);
+    SetWorldPvPQueue(queueID, CGBattlefieldInfo::QUEUE_STATUS::QUEUE_CONFIRM, areaID, expireTime);
     FrameScript_SignalEvent(SCRIPT_EVENT_BATTLEFIELD_MGR_ENTRY_INVITE, "%d", queueID);
     return 1;
 }
@@ -1160,7 +1160,7 @@ bool CGBattlefieldInfo::GetBracketForLevel(uint32_t level, const BattlemasterLis
 
     *bracket = 0;
 
-    if (rec->m_id == 32) {
+    if (rec->m_id == BATTLEMASTER_LIST_RANDOM_BATTLEGROUND) {
         *bracket = 0;
         return level == 80;
     }
@@ -1192,7 +1192,7 @@ bool CGBattlefieldInfo::GetBracketForLevel(uint32_t level, const BattlemasterLis
 // VERIFY: 1d516d84 manual
 // OFFSET: 0x006CF670
 int32_t CGBattlefieldInfo::GetArenaOpponentIndex(const WOWGUID& guid, int32_t* index) {
-    for (int32_t i = 0; i < 5; i++) {
+    for (int32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] == guid) {
             *index = i;
             return 1;
@@ -1205,7 +1205,7 @@ int32_t CGBattlefieldInfo::GetArenaOpponentIndex(const WOWGUID& guid, int32_t* i
 // VERIFY: 24eb6783 manual
 // OFFSET: 0x00549810
 CGPartyMemberState* CGBattlefieldInfo::GetRemoteStatsFromPet(const WOWGUID& petGuid) {
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] && CGBattlefieldInfo::m_arenaOpponentStats[i].m_pet.m_guid == petGuid) {
             return &CGBattlefieldInfo::m_arenaOpponentStats[i];
         }
@@ -1227,14 +1227,14 @@ int32_t Packet_SMSG_BATTLEFIELD_MGR_ENTERED(void* param, NETMESSAGE msgId, uint3
     msg->Get(clearedAFK);
 
     if (clearedAFK) {
-        CGChat::AddChatMessage(FrameScript_GetText("CLEARED_AFK", -1, GENDER_NOT_APPLICABLE), 0, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
+        CGChat::AddChatMessage(FrameScript_GetText("CLEARED_AFK", -1, GENDER_NOT_APPLICABLE), CHAT_MSG_SYSTEM, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
     }
 
     WorldPvPQueueStatus* queue = FindWorldPvPQueue(queueID);
 
     if (queue) {
         queue->m_queueID = queueID;
-        queue->m_status = 0;
+        queue->m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
     }
 
     FrameScript_SignalEvent(SCRIPT_EVENT_BATTLEFIELD_MGR_ENTERED, "%d%b%b", queueID, invited != 0, onOffense != 0);
@@ -1254,27 +1254,27 @@ int32_t Packet_SMSG_BATTLEFIELD_MGR_EJECTED(void* param, NETMESSAGE msgId, uint3
     msg->Get(relocated);
 
     switch (reason) {
-        case 1:
-        case 2:
-        case 4:
-        case 5:
-        case 7:
-        case 8:
-        case 9:
-        case 10:
-        case 11: {
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_1:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_2:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_4:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_5:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_7:
+        case CGBattlefieldInfo::EJECTION_REASON::PLAYER_EXIT:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_9:
+        case CGBattlefieldInfo::EJECTION_REASON::LOW_LEVEL:
+        case CGBattlefieldInfo::EJECTION_REASON::UNKNOWN_11: {
             WorldPvPQueueStatus* queue = FindWorldPvPQueue(queueID);
 
             if (queue) {
                 queue->m_queueID = queueID;
-                queue->m_status = 0;
+                queue->m_status = CGBattlefieldInfo::QUEUE_STATUS::QUEUE_NONE;
             }
 
             break;
         }
     }
 
-    FrameScript_SignalEvent(SCRIPT_EVENT_BATTLEFIELD_MGR_EJECTED, "%d%b%b%b%b", queueID, reason == 8, relocated != 0, battleStatus == 2, reason == 10);
+    FrameScript_SignalEvent(SCRIPT_EVENT_BATTLEFIELD_MGR_EJECTED, "%d%b%b%b%b", queueID, reason == CGBattlefieldInfo::EJECTION_REASON::PLAYER_EXIT, relocated != 0, battleStatus == 2, reason == CGBattlefieldInfo::EJECTION_REASON::LOW_LEVEL);
     return 1;
 }
 
@@ -1344,7 +1344,7 @@ void CGBattlefieldInfo::RemoveVehicle(const WOWGUID& guid) {
 // OFFSET: 0x0054A700
 bool IsCurrentMapArena() {
     MapRec* map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID);
-    return map && map->m_instanceType == 3;
+    return map && map->m_instanceType == MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_PVP_BATTLEFIELD;
 }
 
 // VERIFY: 9d869e6b manual
@@ -1366,50 +1366,50 @@ int32_t QSortScoreData(const void* a, const void* b) {
         ChrRacesRec* leftRace = g_chrRacesDB.GetRecord(leftName->m_race);
         FactionTemplateRec* leftTemplate = g_factionTemplateDB.GetRecord(leftRace->m_factionID);
 
-        if (leftTemplate->m_factionGroup & 0x4) {
+        if (leftTemplate->m_factionGroup & FACTION_GROUP_MASK_HORDE) {
             leftFaction = 0;
         } else {
-            leftFaction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(leftName->m_race)->m_factionID)->m_factionGroup & 0x2) ? 1 : -1;
+            leftFaction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(leftName->m_race)->m_factionID)->m_factionGroup & FACTION_GROUP_MASK_ALLIANCE) ? 1 : -1;
         }
 
         int32_t rightFaction;
         ChrRacesRec* rightRace = g_chrRacesDB.GetRecord(rightName->m_race);
         FactionTemplateRec* rightTemplate = g_factionTemplateDB.GetRecord(rightRace->m_factionID);
 
-        if (rightTemplate->m_factionGroup & 0x4) {
+        if (rightTemplate->m_factionGroup & FACTION_GROUP_MASK_HORDE) {
             rightFaction = 0;
         } else {
-            rightFaction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(rightName->m_race)->m_factionID)->m_factionGroup & 0x2) ? 1 : -1;
+            rightFaction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(rightName->m_race)->m_factionID)->m_factionGroup & FACTION_GROUP_MASK_ALLIANCE) ? 1 : -1;
         }
 
         if (leftFaction != rightFaction) {
-            return 2 * (leftFaction != CGBattlefieldInfo::m_logFilterFaction) - 1;
+            return leftFaction != CGBattlefieldInfo::m_logFilterFaction ? 1 : -1;
         }
     }
 
-    for (uint32_t i = 0; i < 17; i++) {
+    for (uint32_t i = 0; i < CGBattlefieldInfo::SCORE_SORT_COLUMN::NUM_COLUMNS; i++) {
         BattlefieldScoreSortCriteria* criteria = &CGBattlefieldInfo::m_scoreSortCriteria[i];
         int32_t result;
         uint32_t leftValue;
         uint32_t rightValue;
 
         switch (criteria->m_column) {
-            case 0:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_KILLING_BLOWS:
                 leftValue = left->m_killingBlows;
                 rightValue = right->m_killingBlows;
                 break;
 
-            case 1:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_DEATHS:
                 leftValue = left->m_deaths;
                 rightValue = right->m_deaths;
                 break;
 
-            case 2:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_BONUS_HONOR:
                 leftValue = left->m_bonusHonor;
                 rightValue = right->m_bonusHonor;
                 break;
 
-            case 3:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_NAME:
                 result = SStrCmp(leftName->m_name, rightName->m_name, STORM_MAX_STR);
 
                 if (!result) {
@@ -1418,48 +1418,48 @@ int32_t QSortScoreData(const void* a, const void* b) {
 
                 return criteria->m_descending ? -result : result;
 
-            case 4:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_CLASS:
                 result = rightName->m_class < leftName->m_class ? -1 : 1;
                 return criteria->m_descending ? -result : result;
 
-            case 5:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_HONORABLE_KILLS:
                 leftValue = left->m_honorableKills;
                 rightValue = right->m_honorableKills;
                 break;
 
-            case 6:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_DAMAGE_DONE:
                 leftValue = left->m_damageDone;
                 rightValue = right->m_damageDone;
                 break;
 
-            case 7:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_HEALING_DONE:
                 leftValue = left->m_healingDone;
                 rightValue = right->m_healingDone;
                 break;
 
-            case 8:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_TEAM:
                 if (left->m_faction == right->m_faction) {
                     continue;
                 }
 
-                result = 2 * (left->m_faction >= right->m_faction) - 1;
+                result = left->m_faction >= right->m_faction ? 1 : -1;
                 return criteria->m_descending ? -result : result;
 
-            case 9:
-            case 10:
-            case 11:
-            case 12:
-            case 13:
-            case 14:
-            case 15:
-            case 16: {
-                uint32_t stat = criteria->m_column - 9;
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT1:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT2:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT3:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT4:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT5:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT6:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT7:
+            case CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT8: {
+                uint32_t stat = criteria->m_column - CGBattlefieldInfo::SCORE_SORT_COLUMN::COLUMN_STAT1;
 
                 if (stat >= CGBattlefieldInfo::m_numWorldStateStats) {
                     continue;
                 }
 
-                result = 2 * (left->m_stats[stat] <= right->m_stats[stat]) - 1;
+                result = left->m_stats[stat] <= right->m_stats[stat] ? 1 : -1;
                 return criteria->m_descending ? -result : result;
             }
 
@@ -1491,14 +1491,14 @@ void BattlefieldNameCacheCallback() {
         WOWGUID none = WOWGUID();
         NameCache* name = g_nameDBCache.GetRecord(CGBattlefieldInfo::m_scores[i]->m_guid.m_guid, none, nullptr, nullptr, false);
 
-        if (CGBattlefieldInfo::m_instanceType != 4) {
+        if (CGBattlefieldInfo::m_instanceType != MAP_INSTANCE_TYPE::MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD) {
             int32_t faction = 0;
 
             if (name) {
                 FactionTemplateRec* factionTemplate = g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(name->m_race)->m_factionID);
 
-                if (!(factionTemplate->m_factionGroup & 0x4)) {
-                    faction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(name->m_race)->m_factionID)->m_factionGroup & 0x2) ? 1 : -1;
+                if (!(factionTemplate->m_factionGroup & FACTION_GROUP_MASK_HORDE)) {
+                    faction = (g_factionTemplateDB.GetRecord(g_chrRacesDB.GetRecord(name->m_race)->m_factionID)->m_factionGroup & FACTION_GROUP_MASK_ALLIANCE) ? 1 : -1;
                 }
             }
 
@@ -1531,7 +1531,7 @@ void CGBattlefieldInfo::AddVehicle(const WOWGUID& guid) {
 void CGBattlefieldInfo::OnArenaUnitOutOfRange(const WOWGUID& guid) {
     char token[32];
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         const WOWGUID& opponent = CGBattlefieldInfo::m_arenaOpponents[i];
 
         if (opponent == guid) {
@@ -1556,7 +1556,7 @@ void CGBattlefieldInfo::OnArenaUnitOutOfRange(const WOWGUID& guid) {
         }
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponentPets[i][0] == guid) {
             SStrPrintf(token, sizeof(token), "arenapet%d", i + 1);
             FrameScript_SignalEvent(SCRIPT_EVENT_ARENA_OPPONENT_UPDATE, "%s%s", token, "unseen");
@@ -1605,7 +1605,7 @@ const char* CGBattlefieldInfo::GetFlagToken(uint32_t index) {
         }
     }
 
-    if (CGBattlefieldInfo::m_activeMapID == 566) {
+    if (CGBattlefieldInfo::m_activeMapID == MAP_NETHERSTORM_BG) {
         return s_flagTokens[faction == 0];
     }
 
@@ -1868,7 +1868,7 @@ int32_t Packet_SMSG_BATTLEFIELD_LIST(void* param, NETMESSAGE msgId, uint32_t tim
 
     CGBattlefieldInfo::m_allowJoin = 1;
 
-    if (CGBattlefieldInfo::m_bgTypeID == 32 && battlemaster) {
+    if (CGBattlefieldInfo::m_bgTypeID == BATTLEMASTER_LIST_RANDOM_BATTLEGROUND && battlemaster) {
         CGGameUI::SetInteractTarget(battlemaster);
         CGBattlefieldInfo::m_battlemaster = battlemaster;
         FrameScript_SignalEvent(SCRIPT_EVENT_NPC_PVPQUEUE_ANYWHERE, nullptr);
@@ -1899,7 +1899,7 @@ void CGBattlefieldInfo::AddArenaOpponentToSlot(const WOWGUID& guid, int32_t slot
         memset(&CGBattlefieldInfo::m_arenaOpponentStats[slot], 0, sizeof(CGPartyMemberState));
 
         if (unit) {
-            unit->RegisterScript(0x4000);
+            unit->RegisterScript(CGUnit_C::SCRIPT_REGISTRATION_ARENA);
         }
     }
 
@@ -1918,7 +1918,7 @@ void CGBattlefieldInfo::AddArenaOpponentPetToSlot(const WOWGUID& petGuid, const 
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(petGuid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (registerNew && CGBattlefieldInfo::m_arenaOpponentPets[slot][0] != petGuid && unit) {
-        unit->RegisterScript(0x4000);
+        unit->RegisterScript(CGUnit_C::SCRIPT_REGISTRATION_ARENA);
     }
 
     CGBattlefieldInfo::m_arenaOpponentPets[slot][0] = petGuid;
@@ -1936,12 +1936,12 @@ void CGBattlefieldInfo::AddArenaOpponentPetToSlot(const WOWGUID& petGuid, const 
 // VERIFY: a9f9f494 manual
 // OFFSET: 0x0054D100
 void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponentPets[i][1] == guid) {
             CGUnit_C* pet = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGBattlefieldInfo::m_arenaOpponentPets[i][0], TYPE_UNIT, __FILE__, __LINE__));
 
             if (pet) {
-                pet->UnregisterScript(0x4000);
+                pet->UnregisterScript(CGUnit_C::SCRIPT_REGISTRATION_ARENA);
             }
 
             CGBattlefieldInfo::AddArenaOpponentToSlot(guid, i);
@@ -1949,7 +1949,7 @@ void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
         }
     }
 
-    for (int32_t i = 0; i < 5; i++) {
+    for (int32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (!CGBattlefieldInfo::m_arenaOpponentPets[i][0] && (CGBattlefieldInfo::m_arenaOpponents[i] == guid || !CGBattlefieldInfo::m_arenaOpponents[i])) {
             CGBattlefieldInfo::AddArenaOpponentToSlot(guid, i);
             return;
@@ -1960,7 +1960,7 @@ void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
 // VERIFY: 93acc678 manual
 // OFFSET: 0x0054D1C0
 void CGBattlefieldInfo::AddArenaOpponentPet(const WOWGUID& petGuid, const WOWGUID& ownerGuid) {
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] == ownerGuid) {
             CGBattlefieldInfo::AddArenaOpponentPetToSlot(petGuid, ownerGuid, i, 0);
             return;
@@ -1972,7 +1972,7 @@ void CGBattlefieldInfo::AddArenaOpponentPet(const WOWGUID& petGuid, const WOWGUI
         }
     }
 
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < MAX_ARENA_ENEMIES; i++) {
         if (!CGBattlefieldInfo::m_arenaOpponents[i] && !CGBattlefieldInfo::m_arenaOpponentPets[i][0]) {
             CGBattlefieldInfo::AddArenaOpponentPetToSlot(petGuid, ownerGuid, i, 1);
             return;

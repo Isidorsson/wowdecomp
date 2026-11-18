@@ -93,12 +93,12 @@ void LootRoll(int32_t id, int32_t rollType, bool confirmed) {
             ItemStats_C* stats = g_itemDBCache.GetRecord(roll->m_itemId, none, nullptr, nullptr, false);
 
             if (stats) {
-                if (rollType == 3) {
-                    if (stats->m_quality >= 3) {
-                        FrameScript_SignalEvent(SCRIPT_EVENT_CONFIRM_DISENCHANT_ROLL, "%d%d", roll->m_id, 3);
+                if (rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT) {
+                    if (stats->m_quality >= ITEM_QUALITY::ITEM_QUALITY_RARE) {
+                        FrameScript_SignalEvent(SCRIPT_EVENT_CONFIRM_DISENCHANT_ROLL, "%d%d", roll->m_id, LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT);
                         return;
                     }
-                } else if (stats->m_bonding == 1) {
+                } else if (stats->m_bonding == ITEM_BINDING::ITEM_BINDING_ON_PICKUP) {
                     FrameScript_SignalEvent(SCRIPT_EVENT_CONFIRM_LOOT_ROLL, "%d%d", roll->m_id, rollType);
                     return;
                 }
@@ -113,7 +113,7 @@ void LootRoll(int32_t id, int32_t rollType, bool confirmed) {
             msg.Put(static_cast<uint8_t>(rollType));
             msg.Finalize();
             ClientServices::Send2(&msg);
-            roll->unused_0030 = 1;
+            roll->unknown_0030 = 1;
             FrameScript_SignalEvent(SCRIPT_EVENT_CANCEL_LOOT_ROLL, "%d", roll->m_id);
             s_numShownLootRolls--;
             roll->m_finished = 1;
@@ -210,7 +210,7 @@ int32_t LootRollMasterList(CDataStore* msg) {
 // VERIFY: 62fad677 manual
 // OFFSET: 0x006FA7A0
 static void LootRollCalculateReasons(PendingLootRoll* roll, const ItemStats_C* stats) {
-    roll->unused_0051 = 0;
+    roll->unknown_0051 = 0;
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     bool invalid = !player->m_bag.ItemCountValid(roll->m_itemId, stats, roll->m_count, false);
     uint8_t mask = roll->m_voteMask;
@@ -234,6 +234,7 @@ static void LootRollCalculateReasons(PendingLootRoll* roll, const ItemStats_C* s
 
 // VERIFY: 8b12827a manual
 // OFFSET: 0x006FA840
+// SMSG_LOOT_ROLL encodes a need roll as 0; a pass is marked by a negative roll number instead.
 static void RolledStatsAndName(const NameCache* name, PendingLootRoll* roll, const ItemStats_C* stats) {
     if (!g_showLootSpamCVar->m_intValue && (roll->m_rollerGuid != ClntObjMgrGetActivePlayer() || !roll->m_autoPass)) {
         delete roll;
@@ -243,42 +244,42 @@ static void RolledStatsAndName(const NameCache* name, PendingLootRoll* roll, con
     char text[3000];
 
     if (roll->m_rollerGuid == ClntObjMgrGetActivePlayer()) {
-        if (roll->m_rollType == 2 && roll->m_rollNumber < 0) {
+        if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED && roll->m_rollNumber < 0) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_GREED_SELF", -1, GENDER_NOT_APPLICABLE), CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 3 && roll->m_rollNumber < 0) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT && roll->m_rollNumber < 0) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_DISENCHANT_SELF", -1, GENDER_NOT_APPLICABLE), CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType != 3 && roll->m_rollNumber < 0) {
+        } else if (roll->m_rollType != LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT && roll->m_rollNumber < 0) {
             const char* format = roll->m_autoPass ? FrameScript_GetText("LOOT_ROLL_PASSED_SELF_AUTO", -1, GENDER_NOT_APPLICABLE) : FrameScript_GetText("LOOT_ROLL_PASSED_SELF", -1, GENDER_NOT_APPLICABLE);
             SStrPrintf(text, sizeof(text), format, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
         } else if (!roll->m_rollType) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_NEED_SELF", -1, GENDER_NOT_APPLICABLE), CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 2) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_GREED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
-        } else if (roll->m_rollType == 3) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_DE", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
         } else {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_NEED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
         }
     } else {
-        if (roll->m_rollType == 2 && roll->m_rollNumber < 0) {
+        if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED && roll->m_rollNumber < 0) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_GREED", -1, GENDER_NOT_APPLICABLE), name->m_name, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 3 && roll->m_rollNumber < 0) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT && roll->m_rollNumber < 0) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_DISENCHANT", -1, GENDER_NOT_APPLICABLE), name->m_name, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType != 3 && roll->m_rollNumber < 0) {
+        } else if (roll->m_rollType != LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT && roll->m_rollNumber < 0) {
             const char* format = roll->m_autoPass ? FrameScript_GetText("LOOT_ROLL_PASSED_AUTO", -1, static_cast<FRAMESCRIPT_GENDER>((name->m_sex != 0) + 2)) : FrameScript_GetText("LOOT_ROLL_PASSED", -1, GENDER_NOT_APPLICABLE);
             SStrPrintf(text, sizeof(text), format, name->m_name, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
         } else if (!roll->m_rollType) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_NEED", -1, GENDER_NOT_APPLICABLE), name->m_name, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 2) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_GREED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
-        } else if (roll->m_rollType == 3) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_DE", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
         } else {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ROLLED_NEED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix), name->m_name);
         }
     }
 
-    CGChat::AddChatMessage(text, 27, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
+    CGChat::AddChatMessage(text, CHAT_MSG_LOOT, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
     delete roll;
 }
 
@@ -397,10 +398,10 @@ int32_t LootRollStart(CDataStore* msg) {
         return 1;
     }
 
-    PendingLootRoll* roll = s_pendingLootRolls.NewNode(2, 0, 0);
+    PendingLootRoll* roll = s_pendingLootRolls.NewNode(TSLIST_LINK_BEFORE, 0, 0);
     roll->m_lootGuid = lootGuid;
     roll->m_id = s_nextLootRollId++;
-    roll->unused_0030 = 0;
+    roll->unknown_0030 = 0;
     roll->m_showPending = 0;
     roll->m_finished = 0;
     msg->Get(roll->m_slot);
@@ -434,7 +435,7 @@ int32_t LootRollStart(CDataStore* msg) {
 static void AllPassedStats(PendingLootRoll* roll, const ItemStats_C* stats) {
     char text[3000];
     SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_ALL_PASSED", -1, GENDER_NOT_APPLICABLE), CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-    CGChat::AddChatMessage(text, 27, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
+    CGChat::AddChatMessage(text, CHAT_MSG_LOOT, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
 
     if (!roll->m_finished) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CANCEL_LOOT_ROLL, "%d", roll->m_id);
@@ -505,24 +506,24 @@ static void WonStatsAndName(const NameCache* name, PendingLootRoll* roll, const 
     if (roll->m_rollerGuid == ClntObjMgrGetActivePlayer()) {
         if (g_showLootSpamCVar->m_intValue) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_YOU_WON", -1, GENDER_NOT_APPLICABLE), CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 1) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_NEED) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_YOU_WON_NO_SPAM_NEED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 2) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_YOU_WON_NO_SPAM_GREED", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-        } else if (roll->m_rollType == 3) {
+        } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT) {
             SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_YOU_WON_NO_SPAM_DE", -1, GENDER_NOT_APPLICABLE), roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
         }
     } else if (g_showLootSpamCVar->m_intValue) {
         SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_WON", -1, GENDER_NOT_APPLICABLE), name->m_name, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-    } else if (roll->m_rollType == 1) {
+    } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_NEED) {
         SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_WON_NO_SPAM_NEED", -1, GENDER_NOT_APPLICABLE), name->m_name, roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-    } else if (roll->m_rollType == 2) {
+    } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_GREED) {
         SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_WON_NO_SPAM_GREED", -1, GENDER_NOT_APPLICABLE), name->m_name, roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
-    } else if (roll->m_rollType == 3) {
+    } else if (roll->m_rollType == LOOT_ROLL_TYPE::LOOT_ROLL_DISENCHANT) {
         SStrPrintf(text, sizeof(text), FrameScript_GetText("LOOT_ROLL_WON_NO_SPAM_DE", -1, GENDER_NOT_APPLICABLE), name->m_name, roll->m_rollNumber, CGTooltip::GetItemHyperlinkString(roll->m_itemId, stats->m_quality, 0, roll->m_randomPropertyId, roll->m_randomSuffix));
     }
 
-    CGChat::AddChatMessage(text, 27, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
+    CGChat::AddChatMessage(text, CHAT_MSG_LOOT, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
 
     if (!roll->m_finished) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CANCEL_LOOT_ROLL, "%d", roll->m_id);

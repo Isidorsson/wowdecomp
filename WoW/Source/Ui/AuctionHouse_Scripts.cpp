@@ -28,36 +28,36 @@
 
 // STATIC: 0x00A14F70
 static const AuctionItemClass s_auctionClasses[CGAuctionHouse::NUM_CLASS_FILTERS] = {
-    { 2, 1 },
-    { 4, 1 },
-    { 1, 1 },
-    { 0, 1 },
-    { 16, 1 },
-    { 7, 1 },
-    { 6, 1 },
-    { 11, 1 },
-    { 9, 1 },
-    { 3, 1 },
-    { 15, 1 },
-    { 12, 0 },
+    { ITEM_CLASS::ITEM_CLASS_WEAPON, 1 },
+    { ITEM_CLASS::ITEM_CLASS_ARMOR, 1 },
+    { ITEM_CLASS::ITEM_CLASS_CONTAINER, 1 },
+    { ITEM_CLASS::ITEM_CLASS_CONSUMABLE, 1 },
+    { ITEM_CLASS::ITEM_CLASS_GLYPH, 1 },
+    { ITEM_CLASS::ITEM_CLASS_TRADE_GOODS, 1 },
+    { ITEM_CLASS::ITEM_CLASS_PROJECTILE, 1 },
+    { ITEM_CLASS::ITEM_CLASS_QUIVER, 1 },
+    { ITEM_CLASS::ITEM_CLASS_RECIPE, 1 },
+    { ITEM_CLASS::ITEM_CLASS_GEM, 1 },
+    { ITEM_CLASS::ITEM_CLASS_MISCELLANEOUS, 1 },
+    { ITEM_CLASS::ITEM_CLASS_QUEST, 0 },
 };
 
 // STATIC: 0x00A14FD0
 static const AuctionInvType s_auctionInvTypes[CGAuctionHouse::NUM_INVENTORY_FILTERS] = {
-    { 1, "INVTYPE_HEAD", 1, 0 },
-    { 2, "INVTYPE_NECK", 1, 1 },
-    { 3, "INVTYPE_SHOULDER", 0, 0 },
-    { 4, "INVTYPE_BODY", 1, 1 },
-    { 5, "INVTYPE_CHEST", 0, 0 },
-    { 6, "INVTYPE_WAIST", 0, 0 },
-    { 7, "INVTYPE_LEGS", 0, 0 },
-    { 8, "INVTYPE_FEET", 0, 0 },
-    { 9, "INVTYPE_WRIST", 0, 0 },
-    { 10, "INVTYPE_HAND", 0, 0 },
-    { 11, "INVTYPE_FINGER", 1, 1 },
-    { 12, "INVTYPE_TRINKET", 1, 1 },
-    { 16, "INVTYPE_CLOAK", 0, 1 },
-    { 23, "INVTYPE_HOLDABLE", 1, 1 },
+    { INVTYPE_HEAD, "INVTYPE_HEAD", 1, 0 },
+    { INVTYPE_NECK, "INVTYPE_NECK", 1, 1 },
+    { INVTYPE_SHOULDERS, "INVTYPE_SHOULDER", 0, 0 },
+    { INVTYPE_BODY, "INVTYPE_BODY", 1, 1 },
+    { INVTYPE_CHEST, "INVTYPE_CHEST", 0, 0 },
+    { INVTYPE_WAIST, "INVTYPE_WAIST", 0, 0 },
+    { INVTYPE_LEGS, "INVTYPE_LEGS", 0, 0 },
+    { INVTYPE_FEET, "INVTYPE_FEET", 0, 0 },
+    { INVTYPE_WRISTS, "INVTYPE_WRIST", 0, 0 },
+    { INVTYPE_HANDS, "INVTYPE_HAND", 0, 0 },
+    { INVTYPE_FINGER, "INVTYPE_FINGER", 1, 1 },
+    { INVTYPE_TRINKET, "INVTYPE_TRINKET", 1, 1 },
+    { INVTYPE_CLOAK, "INVTYPE_CLOAK", 0, 1 },
+    { INVTYPE_HOLDABLE, "INVTYPE_HOLDABLE", 1, 1 },
 };
 
 // VERIFY: 95a282d9 auto
@@ -122,7 +122,7 @@ static int32_t Script_GetAuctionItemSubClasses(lua_State* L) {
     for (int32_t i = 0; i < g_itemSubClassDB.m_numRecords; i++) {
         ItemSubClassRec* rec = i < 0 || i >= g_itemSubClassDB.m_numRecords ? nullptr : &g_itemSubClassDB.m_records[i];
 
-        if (rec->m_classID == s_auctionClasses[index].m_classID && !(rec->m_displayFlags & 0x2)) {
+        if (rec->m_classID == s_auctionClasses[index].m_classID && !(rec->m_displayFlags & ITEM_SUBCLASS_DISPLAY_FLAG_HIDE_IN_AUCTION)) {
             lua_checkstack(L, 1);
             lua_pushstring(L, *rec->m_verboseName ? rec->m_verboseName : rec->m_displayName);
             count++;
@@ -152,12 +152,12 @@ static int32_t Script_GetAuctionInvTypes(lua_State* L) {
     for (int32_t i = 0; i < g_itemSubClassDB.m_numRecords; i++) {
         ItemSubClassRec* rec = i < 0 || i >= g_itemSubClassDB.m_numRecords ? nullptr : &g_itemSubClassDB.m_records[i];
 
-        if (rec->m_classID != s_auctionClasses[classIndex].m_classID || (rec->m_displayFlags & 0x2)) {
+        if (rec->m_classID != s_auctionClasses[classIndex].m_classID || (rec->m_displayFlags & ITEM_SUBCLASS_DISPLAY_FLAG_HIDE_IN_AUCTION)) {
             continue;
         }
 
         if (!remaining) {
-            if (!(rec->m_flags & 0x200)) {
+            if (!(rec->m_flags & ITEM_SUBCLASS_FLAG_AUCTION_INVENTORY_FILTER)) {
                 return 0;
             }
 
@@ -172,9 +172,9 @@ static int32_t Script_GetAuctionInvTypes(lua_State* L) {
     for (uint32_t i = 0; i < CGAuctionHouse::NUM_INVENTORY_FILTERS; i++) {
         lua_pushstring(L, s_auctionInvTypes[i].m_token);
 
-        if (s_auctionClasses[classIndex].m_classID == 4) {
+        if (s_auctionClasses[classIndex].m_classID == ITEM_CLASS::ITEM_CLASS_ARMOR) {
             if (subClass) {
-                if ((subClass != 1 || s_auctionInvTypes[i].m_invType != 16) && s_auctionInvTypes[i].unk_0028) {
+                if ((subClass != 1 || s_auctionInvTypes[i].m_invType != INVTYPE_CLOAK) && s_auctionInvTypes[i].unk_0028) {
                     lua_pushnil(L);
                     continue;
                 }
@@ -222,7 +222,7 @@ static int32_t Script_CancelAuction(lua_State* L) {
         return 0;
     }
 
-    if (!CGGameUI::CanPerformAction(8)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_AUCTION)) {
         return 0;
     }
 
@@ -465,7 +465,7 @@ static int32_t Script_QueryAuctionItems(lua_State* L) {
         maxLevel = static_cast<uint8_t>(lua_tonumber(L, 3));
     }
 
-    int32_t invType = -1;
+    int32_t invType = INVTYPE_INVALID;
 
     if (lua_isnumber(L, 4)) {
         uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 4)) - 1;
@@ -475,7 +475,7 @@ static int32_t Script_QueryAuctionItems(lua_State* L) {
         }
     }
 
-    int32_t classID = -1;
+    ITEM_CLASS classID = ITEM_CLASS_NONE;
 
     if (lua_isnumber(L, 5)) {
         uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 5)) - 1;
@@ -493,7 +493,7 @@ static int32_t Script_QueryAuctionItems(lua_State* L) {
         for (int32_t i = 0; i < g_itemSubClassDB.m_numRecords; i++) {
             ItemSubClassRec* rec = i < 0 || i >= g_itemSubClassDB.m_numRecords ? nullptr : &g_itemSubClassDB.m_records[i];
 
-            if (rec->m_classID == classID && !(rec->m_displayFlags & 0x2)) {
+            if (rec->m_classID == classID && !(rec->m_displayFlags & ITEM_SUBCLASS_DISPLAY_FLAG_HIDE_IN_AUCTION)) {
                 if (!remaining) {
                     subClassID = rec->m_subClassID;
                     break;
@@ -908,7 +908,7 @@ static int32_t Script_PlaceAuctionBid(lua_State* L) {
         return 0;
     }
 
-    if (!CGGameUI::CanPerformAction(8)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_AUCTION)) {
         return 0;
     }
 

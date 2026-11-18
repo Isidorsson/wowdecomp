@@ -170,12 +170,12 @@ bool Script_GetGUIDFromToken(const char* token, WOWGUID& guid, bool defaultToTar
         guid = *GetCurrentQuestGiverGUID();
     } else if (!SStrCmpI(token, "none", STORM_MAX_STR)) {
         token += 4;
-        guid.m_guid = 0xFFFFFFFFFFFFFFFFULL;
+        guid.m_guid = WOWGUID_NONE_TOKEN;
     }
 
     if ((guid != WOWGUID() || !*token) && ParseTrailingTokens(token, guid, player)) {
         if (guid == WOWGUID()) {
-            guid.m_guid = 0xFFFFFFFFFFFFFFFEULL;
+            guid.m_guid = WOWGUID_EMPTY_UNIT_TOKEN;
         }
 
         return true;
@@ -186,7 +186,7 @@ bool Script_GetGUIDFromToken(const char* token, WOWGUID& guid, bool defaultToTar
     }
 
     if (guid == WOWGUID()) {
-        guid.m_guid = 0xFFFFFFFFFFFFFFFEULL;
+        guid.m_guid = WOWGUID_EMPTY_UNIT_TOKEN;
     }
 
     return true;
@@ -367,16 +367,16 @@ void ScriptEventsRegisterUnit(CGUnit_C* unit) {
         uint32_t size;
 
         switch (i) {
-            case 0:
-            case 2:
-            case 6:
-            case 12:
+            case CGUnitData::UNIT_FIELD_CHARM:
+            case CGUnitData::UNIT_FIELD_SUMMON:
+            case CGUnitData::UNIT_FIELD_CHARMEDBY:
+            case CGUnitData::UNIT_FIELD_TARGET:
                 size = sizeof(WOWGUID);
                 break;
 
-            case 125:
-            case 132:
-                size = 28;
+            case CGUnitData::UNIT_FIELD_POWER_COST_MODIFIER:
+            case CGUnitData::UNIT_FIELD_POWER_COST_MULTIPLIER:
+                size = CGUnitData::UNIT_FIELD_POWER_COST_MODIFIER_SIZE * sizeof(uint32_t);
                 break;
 
             default:
@@ -957,7 +957,7 @@ void Script_SendUnitSignal(const WOWGUID& guid, int32_t signal) {
 
 // VERIFY: b717b06c manual
 // OFFSET: 0x0060BF60
-void Script_SendUnitSpellSignal(const WOWGUID& guid, uint8_t castCount, const SpellRec* spell, int32_t signal) {
+void Script_SendUnitSpellSignal(const WOWGUID& guid, uint8_t castCount, const SpellRec* spell, SCRIPT_EVENT signal) {
     if (!spell) {
         Script_SendUnitSignal(guid, signal);
         return;
@@ -1043,11 +1043,11 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(info->m_guid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
-        if ((unit->m_auraEffectMask[36] & 0x80) && ClntObjMgrGetActivePlayer() && !unit->IsFriendly(ClntObjMgrGetActivePlayerObj())) {
+        if (unit->HasAuraEffect(SPELL_AURA_295) && ClntObjMgrGetActivePlayer() && !unit->IsFriendly(ClntObjMgrGetActivePlayerObj())) {
             return 0;
         }
 
-        if (!(unit->m_modelFlags & 0x10000)) {
+        if (!(unit->m_modelFlags & OBJECT_MODEL_FLAGS::OBJECT_MODEL_FLAG_DISABLED)) {
             uint32_t slot = unit->GetSortedAuraSlot(info->m_index, info->m_name, info->m_rank, info->m_filter);
             SpellRec spell;
 
@@ -1104,7 +1104,7 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
     uint8_t* auraFlags;
 
     if (CGPartyMemberState* state = CGPartyMemberStateRepository::GetState(info->m_guid)) {
-        if (!(state->m_flags & 0x1)) {
+        if (!(state->m_flags & CGPartyMemberState::MEMBER_FLAG_CONNECTED)) {
             return 0;
         }
 
@@ -1121,8 +1121,8 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
     bool raid = (info->m_filter & BUFF_FILTER_RAID) != 0;
     int32_t found = 0;
 
-    for (uint32_t i = 0; i < 64 && auras[i]; i++) {
-        if (helpful != !(auraFlags[i] & 0x80)) {
+    for (uint32_t i = 0; i < MAX_PARTY_MEMBER_AURAS && auras[i]; i++) {
+        if (helpful != !(auraFlags[i] & AURA_FLAG_HARMFUL)) {
             continue;
         }
 
@@ -1134,7 +1134,7 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
 
         WOWGUID caster = { 0 };
 
-        if (!CGSpellBook::CanShowAura(&spell, &caster, (auraFlags[i] & 0x8) != 0)) {
+        if (!CGSpellBook::CanShowAura(&spell, &caster, (auraFlags[i] & AURA_FLAG_SELF_CAST) != 0)) {
             continue;
         }
 
@@ -1142,7 +1142,7 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
             continue;
         }
 
-        if ((auraFlags[i] & 0x10) ? (info->m_filter & BUFF_FILTER_NOT_CANCELABLE) : (info->m_filter & BUFF_FILTER_CANCELABLE)) {
+        if ((auraFlags[i] & AURA_FLAG_CANCELABLE) ? (info->m_filter & BUFF_FILTER_NOT_CANCELABLE) : (info->m_filter & BUFF_FILTER_CANCELABLE)) {
             continue;
         }
 

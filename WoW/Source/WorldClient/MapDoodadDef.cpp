@@ -1,4 +1,5 @@
 #include "MapDoodadDef.h"
+#include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/WorldClient/WorldLightingConstants.h"
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Light.h"
@@ -59,7 +60,7 @@ void CMapDoodadDef::UpdateBounds() {
 
         CM2Model* model = this->m_model;
 
-        if (!(model->m_shared->m_flags & 0x1)) {
+        if (!(model->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED)) {
             model->WaitForLoad(nullptr);
         }
 
@@ -76,7 +77,7 @@ void CMapDoodadDef::UpdateBounds() {
         this->m_bbox.t = this->m_position;
     }
 
-    CWorldMath::TransformAABox(this->m_mat, collisionBox, this->m_bboxDoodadDef);
+    CWorldMath::TransformAABox(this->m_mat, collisionBox, this->m_collideExt);
 
     C3Vector center;
     center.x = (collisionBox.t.x + collisionBox.b.x) * 0.5f;
@@ -104,15 +105,15 @@ void CMapDoodadDef::UpdateBounds() {
 
     this->m_fadeLevel = fadeLevel;
 
-    if (!(CWorld::enables & Enable_NoAnimation) && fadeLevel < 3) {
-        this->m_model->m_fFlags &= ~0x40u;
+    if (!(CWorld::enables & Enables::Enable_ObjectFadeZFill) && fadeLevel < 3) {
+        this->m_model->m_runtimeFlags &= ~M2_FLAGS::M2_DEPTH_SORT_ALLOWED;
     }
 }
 
 // VERIFY: f560b093 manual
 // OFFSET: 0x007C1150
 void CMapDoodadDef::SelectLights(CM2Lighting* lighting) {
-    if (this->m_flags & 0x2) {
+    if (this->m_flags & MAPOBJ_FLAG_INTERIOR) {
         lighting->AddAmbient(C3Vector(this->m_m2AmbientColor));
         lighting->AddDiffuse(C3Vector(this->m_m2DiffuseColor), CMapStaticEntity::s_interiorSunDir);
     } else {
@@ -126,16 +127,16 @@ void CMapDoodadDef::SelectLights(CM2Lighting* lighting) {
 
     DayNight::DNInfo* dayNight = DayNight::GetInfo();
 
-    if (this->m_flags & 0x8000) {
+    if (this->m_flags & MAPOBJ_FLAG_INT_FOG) {
         lighting->SetFog(C3Vector(dayNight->m_fogInterior.m_color), dayNight->m_fogInterior.m_start, dayNight->m_fogInterior.m_end, dayNight->m_fogInterior.m_density);
     } else {
         lighting->SetFog(C3Vector(dayNight->m_fog.m_color), dayNight->m_fog.m_start, dayNight->m_fog.m_end, dayNight->m_fog.m_density);
     }
 
-    if (this->m_flags & 0x2) {
-        lighting->m_flags |= 0x8;
+    if (this->m_flags & MAPOBJ_FLAG_INTERIOR) {
+        lighting->m_flags |= CM2Lighting::INTERIOR;
     } else {
-        lighting->m_flags &= ~0x8;
+        lighting->m_flags &= ~CM2Lighting::INTERIOR;
     }
 }
 
@@ -239,12 +240,12 @@ void CMapDoodadDef::CreateModel(const char* fileName, CMapDoodadDef* doodadDef, 
         return;
     }
 
-    model->m_fFlags |= 0x8000;
+    model->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
     model->m_worldTransform = doodadDef->m_mat;
-    doodadDef->m_model->SetEventCallback(reinterpret_cast<void*>(CMapStaticEntity::ModelEventCallback), reinterpret_cast<uintptr_t>(doodadDef));
+    doodadDef->m_model->SetEventCallback(CMapStaticEntity::ModelEventCallback, reinterpret_cast<uintptr_t>(doodadDef));
     doodadDef->m_model->m_lightingCallback = CMapStaticEntity::ModelLightingCallback;
     doodadDef->m_model->m_lightingArg = doodadDef;
-    doodadDef->m_model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+    doodadDef->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_STAND, M2_RANDOM_VARIATION, 0, 1.0f, 1, 1);
 
     if (waitForLoad) {
         doodadDef->m_model->IsLoaded(1, 0);
@@ -253,17 +254,17 @@ void CMapDoodadDef::CreateModel(const char* fileName, CMapDoodadDef* doodadDef, 
 
 // VERIFY: 5cc39abd manual
 // OFFSET: 0x007C1380
-void CMapDoodadDef::UpdateMatrixOnly(const C44Matrix& matrix) {
+void CMapDoodadDef::Update(const C44Matrix& matrix) {
     if (!this->m_model) {
         return;
     }
 
     this->m_flags = static_cast<MapObjFlag>(this->m_flags | MAPOBJ_FLAG_UNPLACED);
-    this->m_position.x = this->m_identity.d0;
-    this->m_position.y = this->m_identity.d1;
-    this->m_position.z = this->m_identity.d2;
+    this->m_position.x = this->m_lMat.d0;
+    this->m_position.y = this->m_lMat.d1;
+    this->m_position.z = this->m_lMat.d2;
     this->m_position *= matrix;
-    this->m_mat = this->m_identity * matrix;
+    this->m_mat = this->m_lMat * matrix;
     CAaBox box;
     box.b = C3Vector(0.0f, 0.0f, 0.0f);
     box.t = C3Vector(0.0f, 0.0f, 0.0f);
@@ -278,7 +279,7 @@ void CMapDoodadDef::UpdateMatrixOnly(const C44Matrix& matrix) {
         box = this->m_model->GetBoundingBox();
         CM2Model* model = this->m_model;
 
-        if (!(model->m_shared->m_flags & 0x1)) {
+        if (!(model->m_shared->m_flags & CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED)) {
             model->WaitForLoad(nullptr);
         }
 
@@ -291,9 +292,9 @@ void CMapDoodadDef::UpdateMatrixOnly(const C44Matrix& matrix) {
     this->m_sphere.c = sphere.c * this->m_mat;
     this->m_sphere.r = this->m_scale * sphere.r;
     CWorldMath::TransformAABox(this->m_mat, box, this->m_bbox);
-    CWorldMath::TransformAABox(this->m_mat, collisionBox, this->m_bboxDoodadDef);
+    CWorldMath::TransformAABox(this->m_mat, collisionBox, this->m_collideExt);
     CM2Model* model = this->m_model;
-    model->m_fFlags |= 0x8000;
+    model->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
     model->m_worldTransform = this->m_mat;
     SI2::Set3DPosition(&this->m_soundKitObject, &this->m_position);
 }
@@ -315,8 +316,8 @@ bool CMapDoodadDef::QueryInteriorLighting(CMapObjDef* mapObjDef, int32_t groupNu
         C3Vector bottom(this->m_position.x, this->m_position.y, this->m_position.z - 1760.0f);
         C3Vector end = bottom * mapObjDef->m_invMat;
         C3Segment seg;
-        seg.b = start;
-        seg.t = end;
+        seg.start = start;
+        seg.end = end;
         result = mapObjDef->m_owner->QueryLighting(groupNum, seg, &color, &flag);
     }
 

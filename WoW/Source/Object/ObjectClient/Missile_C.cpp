@@ -177,13 +177,13 @@ void CMissile::ApplyMotionScriptFunctionRotationAndScale(const SimpleScriptIO& i
 
 // VERIFY: 4f254f8a manual
 // OFFSET: 0x006FF030
-uint32_t CMissile::GetHitResult() const {
+MISS_REASON CMissile::GetHitResult() const {
     if (!(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_BOUNCING) || (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_REFLECTED)) {
         return this->m_hitResult;
     }
 
     if (this->m_currentTarget >= this->m_targetHitResults.m_count) {
-        return 0;
+        return MISS_NONE;
     }
 
     return this->m_targetHitResults.m_data[this->m_currentTarget];
@@ -191,13 +191,13 @@ uint32_t CMissile::GetHitResult() const {
 
 // VERIFY: 55dc76e0 manual
 // OFFSET: 0x006FF070
-uint32_t CMissile::GetMissReason() const {
+MISS_REASON CMissile::GetMissReason() const {
     if (!(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_BOUNCING)) {
         return this->m_missReason;
     }
 
     if (this->m_currentTarget >= this->m_targetMissReasons.m_count) {
-        return 0;
+        return MISS_NONE;
     }
 
     return this->m_targetMissReasons.m_data[this->m_currentTarget];
@@ -215,7 +215,7 @@ int32_t CMissile::IsHit() const {
 
 // VERIFY: 95e36e53 manual
 // OFFSET: 0x006FEFF0
-void CMissile::SetHitResult(uint32_t result) {
+void CMissile::SetHitResult(MISS_REASON result) {
     if (!(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_BOUNCING) || (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_REFLECTED) || this->m_currentTarget >= this->m_targetHitResults.m_count) {
         this->m_hitResult = result;
     } else {
@@ -238,32 +238,32 @@ void CMissile::DetermineMissType() {
     }
 
     switch (this->GetHitResult()) {
-        case 1:
-        case 3:
-        case 6: {
+        case MISS_PHYSICAL:
+        case MISS_DODGED:
+        case MISS_EVADED: {
             this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_MISS_FLY_BY;
             break;
         }
 
-        case 2:
-        case 7:
-        case 8: {
+        case MISS_RESIST:
+        case MISS_IMMUNE:
+        case MISS_TEMPIMMUNE: {
             this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_MISS_RESIST;
             break;
         }
 
-        case 4: {
+        case MISS_PARRIED: {
             this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT;
-            this->SetHitResult(9);
+            this->SetHitResult(MISS_DEFLECTED);
             break;
         }
 
-        case 5: {
+        case MISS_BLOCKED: {
             this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK;
             break;
         }
 
-        case 11: {
+        case MISS_REFLECTED: {
             if (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_REFLECT_AS_DEFLECT) {
                 this->m_flags = (this->m_flags & ~(MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT | MISSILE_FLAGS::MISSILE_FLAG_REFLECT_AS_DEFLECT)) | MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT;
             } else {
@@ -275,7 +275,7 @@ void CMissile::DetermineMissType() {
 
         default: {
             this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT;
-            this->m_hitResult = 9;
+            this->m_hitResult = MISS_DEFLECTED;
             break;
         }
     }
@@ -394,7 +394,7 @@ int32_t CMissile::ApplyMotionScriptFunctionTranslation(const SimpleScriptIO& io,
 int32_t CMissile::CallMotionScriptFunction(SimpleScriptIO& io) {
     io.m_numbers.m_count = 12;
     io.m_numbers.m_data[0] = this->m_progress;
-    io.m_numbers.m_data[1] = (double)(int32_t)(OsGetAsyncTimeMs() - this->m_fireTime) * 0.001f;
+    io.m_numbers.m_data[1] = (double)(int32_t)(OsGetAsyncTimeMs() - this->m_fireTime) * TIME_SECONDS_PER_MILLISECOND_FLOAT;
     io.m_numbers.m_data[2] = this->m_missileIndex;
     io.m_numbers.m_data[3] = this->m_missileCount;
 
@@ -527,7 +527,7 @@ void CMissile::Link(CMissile** link) {
 // VERIFY: 4caf78ff manual
 // OFFSET: 0x006FEE00
 int32_t CMissile::AttachToVictim(CGUnit_C* victim, uint32_t duration) {
-    if (!this->m_model || !this->m_model->IsLoaded(0, 0) || !(this->m_model->m_fFlags & 0x8000)) {
+    if (!this->m_model || !this->m_model->IsLoaded(0, 0) || !(this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         return 0;
     }
 
@@ -555,7 +555,7 @@ int32_t CMissile::AttachToVictim(CGUnit_C* victim, uint32_t duration) {
     this->m_mapEntity = nullptr;
     this->Link(link);
     this->m_destroyTime = destroyTime;
-    this->m_model->SetBoneSequence(0xFFFFFFFF, 191, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+    this->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_IMPACT, M2_RANDOM_VARIATION, 0, 1.0f, 1, 1);
     this->m_model->AttachToParent(victim->m_worldModel, this->m_attachmentID, nullptr, 0);
     C44Matrix attach = victim->m_worldModel->GetAttachmentWorldTransform(this->m_attachmentID);
     C44Matrix world = this->m_model->m_worldTransform;
@@ -574,7 +574,7 @@ void CMissile::ClearTargetingEffects() {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_targetingUnit, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
-        unit->ClearEffectKit(this->m_spellID, 7, this->m_targetingEffectTime, 1, 1);
+        unit->ClearEffectKit(this->m_spellID, SPELL_VISUAL_KIT_MISSILE_TARGETING, this->m_targetingEffectTime, 1, 1);
     }
 
     this->m_targetingUnit = WOWGUID();
@@ -598,20 +598,20 @@ void CMissile::UpdateImpactPos() {
     C3Vector position(0.0f, 0.0f, 0.0f);
     CM2Model* model = target->m_worldModel;
 
-    if (this->m_attachmentID != -1 && model && model->HasAttachment(this->m_attachmentID) && (model->m_fFlags & 0x8000)) {
+    if (this->m_attachmentID != MODEL_ATTACHMENT_ID::ATTACH_NONE && model && model->HasAttachment(this->m_attachmentID) && (model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         position = this->m_attachOffset * model->GetAttachmentWorldTransform(this->m_attachmentID);
     } else {
         position = this->m_attachOffset;
         position.z = target->m_height * target->m_scale * 0.75f + position.z;
 
-        if ((target->m_obj->m_type & TYPE_UNIT) && static_cast<CGUnit_C*>(target)->m_vehiclePassenger && model && (model->m_fFlags & 0x8000)) {
+        if ((target->m_obj->m_type & TYPE_UNIT) && static_cast<CGUnit_C*>(target)->m_vehiclePassenger && model && (model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
             position *= model->GetAnimatedWorldTransform();
         } else {
             position *= target->GetMatrix();
         }
     }
 
-    if ((this->m_motionFlags & 1) && (this->m_motionFlags & 8)) {
+    if ((this->m_motionFlags & SPELL_VISUAL_FOLLOW_GROUND_FLAGS::SPELL_VISUAL_FOLLOW_GROUND_ENABLED) && (this->m_motionFlags & SPELL_VISUAL_FOLLOW_GROUND_FLAGS::SPELL_VISUAL_FOLLOW_GROUND_TARGET_BASE_HEIGHT)) {
         position.z = target->GetPosition().z + this->m_groundOffset;
     }
 
@@ -633,7 +633,7 @@ void CMissile::UpdateImpactPos() {
         float extended = length + this->m_speed * 0.5f;
         C3Vector offset(extended * dir.x, dir.y * extended, extended * dir.z);
         C3Vector axis(-(delta.x * delta.z), delta.z * -delta.y, delta.x * delta.x - delta.y * -delta.y);
-        float angle = sin(CRandom::sfloat_(g_rndSeed) * 1.5707964f) * 0.052359879f;
+        float angle = sin(CRandom::sfloat_(g_rndSeed) * HALF_PI) * 0.052359879f;
         C3Vector rotated = offset * C33Matrix::Rotation(angle, axis, false);
         this->m_impactPos.x = this->m_position.x + rotated.x;
         this->m_impactPos.y = rotated.y + this->m_position.y;
@@ -784,7 +784,7 @@ void CMissile::FollowGround(const C3Vector& direction, float distance) {
         float t = 1.0f;
         C3Vector hit(0.0f, 0.0f, 0.0f);
 
-        if (!World::Intersect(start, end, &hit, &t, 0x111, nullptr)) {
+        if (!World::Intersect(start, end, &hit, &t, WORLD_QUERY_M2_COLLISION | WORLD_QUERY_WMO_COLLISION | WORLD_QUERY_TERRAIN, nullptr)) {
             break;
         }
 
@@ -807,7 +807,7 @@ void CMissile::FollowGround(const C3Vector& direction, float distance) {
         C3Vector hit(0.0f, 0.0f, 0.0f);
         float t = 1.0f;
 
-        if (World::Intersect(start, down, &hit, &t, 0x111, nullptr)) {
+        if (World::Intersect(start, down, &hit, &t, WORLD_QUERY_M2_COLLISION | WORLD_QUERY_WMO_COLLISION | WORLD_QUERY_TERRAIN, nullptr)) {
             float ground = this->m_groundOffset + hit.z;
             float z = this->m_position.z - (this->m_position.z - ground) * this->m_followGroundRate * distance;
 
@@ -823,7 +823,7 @@ void CMissile::FollowGround(const C3Vector& direction, float distance) {
         float blend = 1.0f / (1.0f - this->m_followGroundStart) * (this->m_horizontalProgress - this->m_followGroundStart);
         blend = blend * blend;
 
-        if (this->m_motionFlags & 4) {
+        if (this->m_motionFlags & SPELL_VISUAL_FOLLOW_GROUND_FLAGS::SPELL_VISUAL_FOLLOW_GROUND_APPROACH_FORWARD_POINT) {
             float keep = 1.0f - blend;
             this->m_position.x = target.x * blend + this->m_position.x * keep;
             this->m_position.y = this->m_position.y * keep + target.y * blend;
@@ -874,9 +874,9 @@ void CMissile::BeginWaitingForModelFX(int32_t disableEffects) {
     CGObject_C* object = ClntObjMgrObjectPtr(this->m_targetGuid, TYPE_OBJECT, __FILE__, __LINE__);
     CGUnit_C* target = object && (object->m_obj->m_type & TYPE_UNIT) ? static_cast<CGUnit_C*>(object) : nullptr;
 
-    if (this->m_model && this->m_model->IsLoaded(0, 0) && (this->m_model->m_fFlags & 0x8000)) {
+    if (this->m_model && this->m_model->IsLoaded(0, 0) && (this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         if (!this->m_fizzleTime) {
-            this->m_model->SetBoneSequence(0xFFFFFFFF, 191, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+            this->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_IMPACT, M2_RANDOM_VARIATION, 0, 1.0f, 1, 1);
         }
 
         if (target) {
@@ -912,10 +912,10 @@ CMissile::CMissile() {
     this->m_worldImpactPos = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_lastModelPos = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_flags = MISSILE_FLAGS::MISSILE_FLAG_NONE;
-    this->m_attachmentID = -1;
+    this->m_attachmentID = MODEL_ATTACHMENT_ID::ATTACH_NONE;
     this->m_attachOffset = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_soundKitID = 0;
-    this->m_hitResult = 0;
+    this->m_hitResult = MISS_NONE;
     this->m_destroyTime = 0;
     this->m_victimAnimTime = 0;
     this->m_castTime = 0;
@@ -1101,7 +1101,7 @@ void CMissile::RemoveMissiles() {
 // VERIFY: a1f308a5 manual
 // OFFSET: 0x00703810
 int32_t CMissile::WaitForModelFX() {
-    if (this->m_model && this->m_model->IsLoaded(0, 0) && (this->m_model->m_fFlags & 0x8000)) {
+    if (this->m_model && this->m_model->IsLoaded(0, 0) && (this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         CM2Model* model = this->m_model;
 
         if (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MODEL_FX_WAIT_STARTED) {
@@ -1192,10 +1192,10 @@ void CMissile::InitializeTrajectory() {
     float pitch = this->m_pitch;
     C3Vector velocity(0.0f, 0.0f, 0.0f);
 
-    if (pitch > 1.5707964f) {
-        pitch = pitch - (pitch - 1.5707964f) * 2.0f;
-    } else if (pitch < -1.5707964f) {
-        pitch = 2.0f * (-1.5707964f - pitch) + pitch;
+    if (pitch > HALF_PI) {
+        pitch = pitch - (pitch - HALF_PI) * 2.0f;
+    } else if (pitch < -HALF_PI) {
+        pitch = 2.0f * (-HALF_PI - pitch) + pitch;
     }
 
     SpellRec spell;
@@ -1208,10 +1208,10 @@ void CMissile::InitializeTrajectory() {
     if (!result) {
         pitch = (this->m_gravity < 0.0f ? -0.0099999998f : 0.0099999998f) + this->m_pitch;
 
-        if (pitch > 1.5707964f) {
-            pitch = pitch - (pitch - 1.5707964f) * 2.0f;
-        } else if (pitch < -1.5707964f) {
-            pitch = 2.0f * (-1.5707964f - pitch) + pitch;
+        if (pitch > HALF_PI) {
+            pitch = pitch - (pitch - HALF_PI) * 2.0f;
+        } else if (pitch < -HALF_PI) {
+            pitch = 2.0f * (-HALF_PI - pitch) + pitch;
         }
 
         result = SpellUtils_ComputeMissileTrajectory(pitch, &delta, this->m_gravity, &speed, &this->m_travelTime, &velocity);
@@ -1249,7 +1249,7 @@ void CMissile::InitializeTrajectory() {
         }
     }
 
-    float remaining = static_cast<int32_t>(this->m_arrivalTime - OsGetAsyncTimeMs()) * 0.001f;
+    float remaining = static_cast<int32_t>(this->m_arrivalTime - OsGetAsyncTimeMs()) * TIME_SECONDS_PER_MILLISECOND_FLOAT;
 
     if (remaining < 0.000099999997f) {
         remaining = 0.000099999997f;
@@ -1270,7 +1270,7 @@ void CMissile::InitializeTrajectory() {
         this->m_baseSpeed = newSpeed;
     }
 
-    if ((this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_LOCAL_COLLISION_DETECTION) && (missile->m_flags & 0x3C)) {
+    if ((this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_LOCAL_COLLISION_DETECTION) && (missile->m_flags & SPELL_MISSILE_FLAG_UNIT_COLLISION_MASK)) {
         CGUnit_C* caster = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_casterGuid, TYPE_UNIT, __FILE__, __LINE__));
         this->m_missileCollision = CMissileCollision::Alloc();
         CGUnit_C* root = caster && caster->m_vehiclePassenger && caster->m_vehiclePassenger->m_transitionVehicleGuid ? caster->m_vehiclePassenger->GetStoredRootVehicleUnit() : caster;
@@ -1291,7 +1291,7 @@ void CMissile::HitTargetAreaEffect(const SpellRec* spell, const SpellVisualRec* 
         this->ResolveTargetPosition(&position, &transport);
 
         if (caster) {
-            PlaySpellVisuaKitData data(spell, areaKit, 3);
+            PlaySpellVisuaKitData data(spell, areaKit, SPELL_VISUAL_KIT_AT_POSITION);
             data.m_position = &position;
             data.m_transportGUID = transport;
             data.m_someGUID = this->m_casterGuid;
@@ -1300,11 +1300,11 @@ void CMissile::HitTargetAreaEffect(const SpellRec* spell, const SpellVisualRec* 
             CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
             if (player) {
-                PlaySpellVisuaKitData data(spell, areaKit, 3);
+                PlaySpellVisuaKitData data(spell, areaKit, SPELL_VISUAL_KIT_AT_POSITION);
                 data.m_transportGUID = transport;
                 data.m_position = &position;
                 data.m_someGUID = this->m_casterGuid;
-                data.m_playAnim = 0;
+                data.m_playAnim = FALSE;
                 player->PlaySpellVisualKit(data);
             }
         }
@@ -1325,11 +1325,11 @@ void CMissile::HitTargetAreaEffect(const SpellRec* spell, const SpellVisualRec* 
         }
 
         if (hitResultCount) {
-            uint32_t result = this->m_targetHitResults.m_data[i];
+            MISS_REASON result = this->m_targetHitResults.m_data[i];
 
             if (result && !(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_FEEDBACK_REPORTED) && !this->m_missileIndex) {
                 if (spell && !(spell->m_attributes & SPELL_ATTR0::SPELL_ATTR0_DO_NOT_LOG)) {
-                    unit->AddWorldText(this->m_casterGuid, static_cast<MISS_REASON>(result), spell, 0);
+                    unit->AddWorldText(this->m_casterGuid, result, spell, 0);
                     CGGameUI::ShowSpellMissFeedback(unit->m_obj->m_guid, result);
                 }
 
@@ -1339,13 +1339,13 @@ void CMissile::HitTargetAreaEffect(const SpellRec* spell, const SpellVisualRec* 
             const SpellVisualKitRec* kit = unit != caster ? targetKit : casterKit;
 
             if (kit) {
-                PlaySpellVisuaKitData data(spell, kit, 1);
+                PlaySpellVisuaKitData data(spell, kit, SPELL_VISUAL_KIT_IMPACT);
                 data.m_someGUID = this->m_casterGuid;
                 unit->PlaySpellVisualKit(data);
             }
 
-            if (stateKit && unit->m_unit->m_unitFieldHealth > 0 && unit->HasAuraBySpellId(spell->m_id) && (static_cast<int8_t>(stateKit->m_flags) >= 0 || unit->HasAuraActive(spell->m_id))) {
-                PlaySpellVisuaKitData data(spell, stateKit, 2);
+            if (stateKit && unit->m_unit->m_unitFieldHealth > 0 && unit->HasAuraBySpellId(spell->m_id) && (!(stateKit->m_flags & SpellVisualKitRec::KIT_FLAGS::REQUIRES_ACTIVE_SPELL_EFFECT) || unit->HasAuraActive(spell->m_id))) {
+                PlaySpellVisuaKitData data(spell, stateKit, SPELL_VISUAL_KIT_STATE);
                 data.m_someGUID = this->m_casterGuid;
                 unit->PlaySpellVisualKit(data);
             }
@@ -1357,7 +1357,7 @@ void CMissile::HitTargetAreaEffect(const SpellRec* spell, const SpellVisualRec* 
             continue;
         }
 
-        PlaySpellVisuaKitData data(spell, targetKit, 1);
+        PlaySpellVisuaKitData data(spell, targetKit, SPELL_VISUAL_KIT_IMPACT);
         SpellCastTargetPoint* point = &this->m_targetPoints.m_data[i];
 
         if (point->m_transport && MovementObjIsTransport(point->m_transport)) {
@@ -1518,7 +1518,7 @@ int32_t CMissile::PossiblyHandleBounce() {
 // OFFSET: 0x00702DB0
 void CMissile::HitTarget(CGUnit_C* target, const SpellRec* spell, const SpellVisualRec* visual) {
     if (target->m_unit->m_unitFieldHealth > 0) {
-        if (!visual || !(visual->m_flags & 0x40)) {
+        if (!visual || !(visual->m_flags & SPELL_VISUAL_FLAG_NO_WOUND_ANIMATION_ON_IMPACT)) {
             target->PlayWoundAnimKit(0);
         }
     } else {
@@ -1533,16 +1533,16 @@ void CMissile::HitTarget(CGUnit_C* target, const SpellRec* spell, const SpellVis
         WOWGUID transport = WOWGUID();
 
         if (this->m_model && (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_USE_MODEL_IMPACT_POSITION)) {
-            position = (this->m_model->m_fFlags & 0x8000) ? this->m_model->GetWorldPosition() : target->GetPosition();
+            position = (this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID) ? this->m_model->GetWorldPosition() : target->GetPosition();
             positionPtr = &position;
-        } else if ((this->m_motionFlags & 1) && (this->m_motionFlags & 8)) {
+        } else if ((this->m_motionFlags & SPELL_VISUAL_FOLLOW_GROUND_FLAGS::SPELL_VISUAL_FOLLOW_GROUND_ENABLED) && (this->m_motionFlags & SPELL_VISUAL_FOLLOW_GROUND_FLAGS::SPELL_VISUAL_FOLLOW_GROUND_TARGET_BASE_HEIGHT)) {
             C3Vector resolved;
             position = *this->ResolveTargetPosition(&resolved, &transport);
             positionPtr = &position;
         }
 
         if (kit) {
-            PlaySpellVisuaKitData data(spell, kit, 1);
+            PlaySpellVisuaKitData data(spell, kit, SPELL_VISUAL_KIT_IMPACT);
             data.m_transportGUID = transport;
             data.m_someGUID = this->m_casterGuid;
             data.m_position = positionPtr;
@@ -1551,14 +1551,14 @@ void CMissile::HitTarget(CGUnit_C* target, const SpellRec* spell, const SpellVis
 
         SpellVisualKitRec* stateKit = g_spellVisualKitDB.GetRecord(visual->m_stateKit);
 
-        if (stateKit && target->m_unit->m_unitFieldHealth > 0 && target->HasAuraBySpellId(spell->m_id) && (static_cast<int8_t>(stateKit->m_flags) >= 0 || target->HasAuraActive(spell->m_id))) {
-            PlaySpellVisuaKitData data(spell, stateKit, 2);
+        if (stateKit && target->m_unit->m_unitFieldHealth > 0 && target->HasAuraBySpellId(spell->m_id) && (!(stateKit->m_flags & SpellVisualKitRec::KIT_FLAGS::REQUIRES_ACTIVE_SPELL_EFFECT) || target->HasAuraActive(spell->m_id))) {
+            PlaySpellVisuaKitData data(spell, stateKit, SPELL_VISUAL_KIT_STATE);
             data.m_someGUID = this->m_casterGuid;
             target->PlaySpellVisualKit(data);
         }
     }
 
-    if ((this->m_attachmentID == -1 || !target->GetObjectModel() || !(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_ATTACH_ON_HIT) || !this->AttachToVictim(target, 5000)) && !this->PossiblyHandleBounce()) {
+    if ((this->m_attachmentID == MODEL_ATTACHMENT_ID::ATTACH_NONE || !target->GetObjectModel() || !(this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_ATTACH_ON_HIT) || !this->AttachToVictim(target, 5000)) && !this->PossiblyHandleBounce()) {
         this->BeginWaitingForModelFX(0);
     }
 }
@@ -1581,11 +1581,11 @@ void CMissile::ReachedTarget(CGUnit_C* target, const C3Vector* direction) {
         dir.z = inv * dir.z;
     }
 
-    if (this->m_model && (this->m_model->m_fFlags & 0x8000)) {
+    if (this->m_model && (this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
         C44Matrix matrix;
         this->ComputeModelMatrix(&matrix, &this->m_position, &dir);
         CM2Model* model = this->m_model;
-        model->m_fFlags |= 0x8000;
+        model->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
         model->m_worldTransform = matrix;
         this->m_lastModelPos = C3Vector(matrix.d0, matrix.d1, matrix.d2);
     }
@@ -1636,7 +1636,7 @@ void CMissile::HandleMissileTrajectoryCollision(const C3Vector* direction) {
 // OFFSET: 0x007015D0
 void CMissile::CalcPosition(int32_t advance) {
     uint32_t now = OsGetAsyncTimeMs();
-    float elapsed = advance ? (now - this->m_lastUpdateTime) * 0.001f : 0.0f;
+    float elapsed = advance ? (now - this->m_lastUpdateTime) * TIME_SECONDS_PER_MILLISECOND_FLOAT : 0.0f;
     this->m_lastUpdateTime = now;
 
     if (0.0f == this->m_speed) {
@@ -1661,13 +1661,13 @@ void CMissile::CalcPosition(int32_t advance) {
         this->m_victimAnimTime = 0;
 
         if (targetIsUnit) {
-            uint32_t animId = (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK) ? 24 : 30;
+            uint32_t animId = (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK) ? ANIM_SHIELD_BLOCK : ANIM_DODGE;
             M2SequenceInfo info;
             info.Clear();
             target->m_worldModel->GetSequenceInfo(animId, 0, info);
 
             if (info.m_animId) {
-                target->PlayBaseAnimation(animId, 0);
+                target->PlayBaseAnimation(animId, ANIM_PLAY_FLAGS::PLAY_NONE);
             }
         }
     }
@@ -1691,7 +1691,7 @@ void CMissile::CalcPosition(int32_t advance) {
         if (flags & MISSILE_FLAGS::MISSILE_FLAG_TRAJECTORY_DURATION_ADJUSTED) {
             float t = this->m_adjustedDuration ? (now - this->m_adjustTime) / static_cast<float>(this->m_adjustedDuration) : 1.0f;
             arrival += (this->m_adjustedDuration - (arrival - this->m_adjustTime)) * t;
-            float targetScale = arrival == this->m_fireTime ? 1.0f : this->m_travelTime / ((arrival - this->m_fireTime) * 0.001f);
+            float targetScale = arrival == this->m_fireTime ? 1.0f : this->m_travelTime / ((arrival - this->m_fireTime) * TIME_SECONDS_PER_MILLISECOND_FLOAT);
             timeScale = t * (targetScale - this->m_timeScale) + this->m_timeScale;
         }
 
@@ -1727,8 +1727,8 @@ void CMissile::CalcPosition(int32_t advance) {
     C3Vector previous = this->m_position;
 
     if (trajectory) {
-        float total = (arrival - this->m_fireTime) * 0.001f;
-        float left = 0.001f * (arrival - now);
+        float total = (arrival - this->m_fireTime) * TIME_SECONDS_PER_MILLISECOND_FLOAT;
+        float left = TIME_SECONDS_PER_MILLISECOND_FLOAT * (arrival - now);
         float t = timeScale * (total - left);
         this->m_position.x = this->m_velocity.x * t + this->m_launchPos.x;
         this->m_position.y = this->m_velocity.y * t + this->m_launchPos.y;
@@ -1796,7 +1796,7 @@ void CMissile::CalcPosition(int32_t advance) {
         C44Matrix matrix;
         this->ComputeModelMatrix(&matrix, &this->m_position, &dir);
         CM2Model* model = this->m_model;
-        model->m_fFlags |= 0x8000;
+        model->m_runtimeFlags |= M2_FLAGS::M2_WORLD_TRANSFORM_VALID;
         model->m_worldTransform = matrix;
         this->m_lastModelPos = C3Vector(matrix.d0, matrix.d1, matrix.d2);
 
@@ -1810,8 +1810,8 @@ void CMissile::CalcPosition(int32_t advance) {
             }
         }
 
-        if (!this->m_mapEntity && (this->m_model->m_fFlags & 0x8000)) {
-            this->m_mapEntity = CMap::ObjectCreate(this->m_model, &CGWorldFrame::MissileEnumProc, nullptr, 0, reinterpret_cast<uintptr_t>(this), 6);
+        if (!this->m_mapEntity && (this->m_model->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID)) {
+            this->m_mapEntity = CMap::ObjectCreate(this->m_model, &CGWorldFrame::MissileEnumProc, nullptr, 0, reinterpret_cast<uintptr_t>(this), (MAP_OBJECT_CREATE_FLAG_NO_BLOB_SHADOW | MAP_OBJECT_CREATE_FLAG_ALWAYS_ANIMATE));
         }
 
         CAaBox box;
@@ -1825,7 +1825,7 @@ void CMissile::CalcPosition(int32_t advance) {
                 for (uint32_t i = 0; ; i++) {
                     CM2Model* emitterModel = this->m_model;
 
-                    if (!(emitterModel->m_fFlags & 1)) {
+                    if (!(emitterModel->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
                         emitterModel->WaitForLoad(nullptr);
                     }
 
@@ -1835,11 +1835,11 @@ void CMissile::CalcPosition(int32_t advance) {
 
                     emitterModel = this->m_model;
 
-                    if (!(emitterModel->m_fFlags & 1)) {
+                    if (!(emitterModel->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
                         emitterModel->WaitForLoad(nullptr);
                     }
 
-                    emitterModel->m_particleEmitters[i]->m_flags |= 0x400000;
+                    emitterModel->m_particleEmitters[i]->m_flags |= CParticleEmitter2::RUNTIME_FLAGS::IGNORE_DISTANCE;
                 }
 
                 this->m_flags |= MISSILE_FLAGS::MISSILE_FLAG_TRAJECTORY_PARTICLES_INITIALIZED;
@@ -1865,7 +1865,7 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
             SpellRec spell;
 
             if (g_spellDB.GetRecord(this->m_spellID, &spell) && !(spell.m_attributes & SPELL_ATTR0::SPELL_ATTR0_DO_NOT_LOG) && !this->m_missileIndex) {
-                target->AddWorldText(this->m_casterGuid, static_cast<MISS_REASON>(this->GetHitResult()), &spell, 0);
+                target->AddWorldText(this->m_casterGuid, this->GetHitResult(), &spell, 0);
                 CGGameUI::ShowSpellMissFeedback(target->m_obj->m_guid, this->GetHitResult());
                 UnitCombatLogSpellMissed(this->m_casterGuid, target->m_obj->m_guid, this->m_spellID, this->GetHitResult(), 0, 0, 0);
             }
@@ -1876,10 +1876,10 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
         if (!(this->m_flags & (MISSILE_FLAGS::MISSILE_FLAG_MISS_FLY_BY | MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK | MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT))) {
             M2SequenceInfo info;
             info.Clear();
-            target->m_worldModel->GetSequenceInfo(30, 0, info);
+            target->m_worldModel->GetSequenceInfo(ANIM_DODGE, 0, info);
 
             if (info.m_animId) {
-                target->PlayBaseAnimation(30, 0);
+                target->PlayBaseAnimation(ANIM_DODGE, ANIM_PLAY_FLAGS::PLAY_NONE);
             }
         }
 
@@ -1900,10 +1900,10 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
 
         if (flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_RESIST) {
             CEffect* effect = new (SMemAlloc(sizeof(CEffect), __FILE__, __LINE__, 0)) CEffect();
-            effect->AddSpecialByPosition(SPECIALEFFECT_RESISTSPELL, this->m_position, &target->m_obj->m_guid, 32, &CGObject_C::EffectOnceHandler);
-            effect->m_flags |= 0x8000;
+            effect->AddSpecialByPosition(SPECIALEFFECT_RESISTSPELL, this->m_position, &target->m_obj->m_guid, CEffect::EFFECT_FLAGS::EFFECT_CALLBACK_LIFETIME, &CGObject_C::EffectOnceHandler);
+            effect->m_flags |= CEffect::EFFECT_FLAGS::EFFECT_FIXED_FACING;
             C44Matrix matrix = this->m_model ? this->m_model->m_worldTransform : this->GetPositionMatrix();
-            effect->m_facing = atan2(matrix.b1, matrix.b0) - 1.5707964f;
+            effect->m_facing = atan2(matrix.b1, matrix.b0) - HALF_PI;
             effect->Release();
 
             if (!this->PossiblyHandleBounce()) {
@@ -1923,10 +1923,10 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
 
             if (fnotequal(length, 0.0f) && fnotequal(length, fabs(dir.z))) {
                 dir /= length;
-                C33Matrix first = C33Matrix::Rotation(CRandom::sfloat_(g_rndSeed) * 1.5707964f, dir, true);
+                C33Matrix first = C33Matrix::Rotation(CRandom::sfloat_(g_rndSeed) * HALF_PI, dir, true);
                 C3Vector side(dir.y, -dir.x, 0.0f);
                 side *= first;
-                C33Matrix second = C33Matrix::Rotation(CRandom::sfloat_(g_rndSeed) * 1.5707964f, side, false);
+                C33Matrix second = C33Matrix::Rotation(CRandom::sfloat_(g_rndSeed) * HALF_PI, side, false);
                 dir *= second;
                 float speed = this->m_speed * 0.5f;
                 this->m_speed = speed;
@@ -1936,7 +1936,7 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
                 this->m_transportGuid = WOWGUID();
 
                 if (this->m_model) {
-                    this->m_model->SetBoneSequence(0xFFFFFFFF, 198, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+                    this->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_DEFLECT, M2_RANDOM_VARIATION, 0, 1.0f, 1, 1);
                 }
 
                 this->m_flags = (this->m_flags & ~(MISSILE_FLAGS::MISSILE_FLAG_MISS_FLY_BY | MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT)) | MISSILE_FLAGS::MISSILE_FLAG_MISS_FLY_BY;
@@ -1946,7 +1946,7 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
         } else if (flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_REFLECT) {
             this->m_targetGuid = this->m_casterGuid;
             this->m_flags = (flags & ~MISSILE_FLAGS::MISSILE_FLAG_REFLECTION_RESET_MASK) | MISSILE_FLAGS::MISSILE_FLAG_REFLECTED;
-            uint32_t reason = this->GetMissReason();
+            MISS_REASON reason = this->GetMissReason();
             this->SetHitResult(reason);
 
             if (!reason) {
@@ -1980,21 +1980,21 @@ void CMissile::FireMissiles(const C3Vector* position) {
     }
 
     if (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK) {
-        this->m_attachmentID = 0;
+        this->m_attachmentID = MODEL_ATTACHMENT_ID::ATTACH_SHIELD;
     }
 
     CGUnit_C* target = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_targetGuid, TYPE_UNIT, __FILE__, __LINE__));
 
     if (target && target->m_worldModel && target->m_worldModel->IsLoaded(0, 0)) {
         if (!target->m_worldModel->HasAttachment(this->m_attachmentID)) {
-            if (target->m_worldModel->HasAttachment(15)) {
-                this->m_attachmentID = 15;
+            if (target->m_worldModel->HasAttachment(MODEL_ATTACHMENT_ID::ATTACH_TORSOBLOODFRONT)) {
+                this->m_attachmentID = MODEL_ATTACHMENT_ID::ATTACH_TORSOBLOODFRONT;
             } else {
-                this->m_attachmentID = target->m_worldModel->HasAttachment(19) ? 19 : -1;
+                this->m_attachmentID = target->m_worldModel->HasAttachment(MODEL_ATTACHMENT_ID::ATTACH_UNITEFFECT_BASE) ? MODEL_ATTACHMENT_ID::ATTACH_UNITEFFECT_BASE : MODEL_ATTACHMENT_ID::ATTACH_NONE;
             }
         }
     } else if (!this->m_targetGuid || target) {
-        this->m_attachmentID = -1;
+        this->m_attachmentID = MODEL_ATTACHMENT_ID::ATTACH_NONE;
     } else {
         if (!this->PossiblyHandleBounce()) {
             C3Vector up(1.0f, 0.0f, 0.0f);
@@ -2015,11 +2015,11 @@ void CMissile::FireMissiles(const C3Vector* position) {
     this->m_fireTime = OsGetAsyncTimeMs();
     this->m_initialDistance = sqrt(delta.x * delta.x + delta.z * delta.z + delta.y * delta.y);
 
-    uint32_t bits = (CRandom::uint32_(g_rndSeed) & 0x7FFFFF) | 0x3F800000;
+    uint32_t bits = (CRandom::uint32_(g_rndSeed) & rmant) | rexp;
     this->m_random[0] = *reinterpret_cast<float*>(&bits) - 1.0f;
-    bits = (CRandom::uint32_(g_rndSeed) & 0x7FFFFF) | 0x3F800000;
+    bits = (CRandom::uint32_(g_rndSeed) & rmant) | rexp;
     this->m_random[1] = *reinterpret_cast<float*>(&bits) - 1.0f;
-    bits = (CRandom::uint32_(g_rndSeed) & 0x7FFFFF) | 0x3F800000;
+    bits = (CRandom::uint32_(g_rndSeed) & rmant) | rexp;
     this->m_random[2] = *reinterpret_cast<float*>(&bits) - 1.0f;
 
     this->m_lastModelPos = C3Vector(this->m_position.x - delta.x, this->m_position.y - delta.y, this->m_position.z - delta.z);
@@ -2041,7 +2041,7 @@ void CMissile::FireMissiles(const C3Vector* position) {
         }
 
         if (spell.m_attributesExE & SPELL_ATTR5::SPELL_ATTR5_ALWAYS_SHOW_GROUND_TEXTURE) {
-            this->m_model->m_fFlags |= 4;
+            this->m_model->m_runtimeFlags |= M2_FLAGS::M2_FORCE_PROJECTED_TEXTURES;
         }
 
         float distance;
@@ -2052,7 +2052,7 @@ void CMissile::FireMissiles(const C3Vector* position) {
             float maxSpeed = this->m_speed + this->m_speed;
             CGUnit_C* caster = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_casterGuid, TYPE_UNIT, __FILE__, __LINE__));
 
-            if (visual && visual->m_flags < 0) {
+            if (visual && (visual->m_flags & SPELL_VISUAL_FLAG_USE_CLIENT_ANIMATED_TIME_FOR_MISSILE)) {
                 if (caster) {
                     C3Vector offset = this->TransformPositionByTransport() - this->m_launchPos;
                     distance = sqrt(offset.z * offset.z + offset.y * offset.y + offset.x * offset.x);
@@ -2067,7 +2067,7 @@ void CMissile::FireMissiles(const C3Vector* position) {
                 distance = this->m_initialDistance;
             }
 
-            float remainingTime = distance / this->m_speed - static_cast<int32_t>(this->m_fireTime - this->m_castTime) * 0.001f;
+            float remainingTime = distance / this->m_speed - static_cast<int32_t>(this->m_fireTime - this->m_castTime) * TIME_SECONDS_PER_MILLISECOND_FLOAT;
             float speed;
 
             if (remainingTime > 0.0f) {
@@ -2082,18 +2082,18 @@ void CMissile::FireMissiles(const C3Vector* position) {
             }
 
             this->m_speed = speed;
-            this->m_duration = static_cast<uint32_t>(static_cast<int64_t>(distance / this->m_speed * 1000.0f));
+            this->m_duration = static_cast<uint32_t>(static_cast<int64_t>(distance / this->m_speed * TIME_MILLISECONDS_PER_SECOND_FLOAT));
 
             if (target && (this->m_flags & (MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK | MISSILE_FLAGS::MISSILE_FLAG_MISS_DEFLECT))) {
-                uint32_t animId = (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK) ? 24 : 30;
+                uint32_t animId = (this->m_flags & MISSILE_FLAGS::MISSILE_FLAG_MISS_BLOCK) ? ANIM_SHIELD_BLOCK : ANIM_DODGE;
                 M2SequenceInfo info;
                 info.Clear();
                 target->m_worldModel->GetSequenceInfo(animId, 0, info);
-                int32_t delay = FloatToInt64(remainingTime * 1000.0f) - (info.m_duration >> 1);
+                int32_t delay = FloatToInt64(remainingTime * TIME_MILLISECONDS_PER_SECOND_FLOAT) - (info.m_duration >> 1);
 
                 if (delay <= 0) {
                     if (info.m_animId) {
-                        target->PlayBaseAnimation(animId, 0);
+                        target->PlayBaseAnimation(animId, ANIM_PLAY_FLAGS::PLAY_NONE);
                     }
                 } else {
                     this->m_victimAnimTime = delay + OsGetAsyncTimeMs();
@@ -2103,18 +2103,18 @@ void CMissile::FireMissiles(const C3Vector* position) {
 
         if (!this->m_currentTarget) {
             if (this->m_initialDistance <= 0.0f) {
-                this->m_model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+                this->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_STAND, M2_RANDOM_VARIATION, 0, 1.0f, 1, 1);
             } else {
                 float speedScale;
                 M2SequenceInfo info;
 
-                if (this->m_model->IsLoaded(0, 0) && this->m_model->HasSequence(144) && (info.Clear(), this->m_model->GetSequenceInfo(144, 0, info), info.m_flags & 1)) {
-                    speedScale = info.m_duration * this->m_speed * 0.001f / distance;
+                if (this->m_model->IsLoaded(0, 0) && this->m_model->HasSequence(ANIM_ITEM_INFLIGHT) && (info.Clear(), this->m_model->GetSequenceInfo(ANIM_ITEM_INFLIGHT, 0, info), info.m_flags & M2Sequence::FLAGS::NON_LOOPING)) {
+                    speedScale = info.m_duration * this->m_speed * TIME_SECONDS_PER_MILLISECOND_FLOAT / distance;
                 } else {
                     speedScale = 1.0f;
                 }
 
-                this->m_model->SetBoneSequence(0xFFFFFFFF, 144, 0, 0, speedScale, 1, 1);
+                this->m_model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_ITEM_INFLIGHT, 0, 0, speedScale, 1, 1);
             }
         }
     }
@@ -2134,15 +2134,15 @@ void CMissile::FireMissiles(const C3Vector* position) {
                     C3Vector targetPos;
                     WOWGUID transport;
                     this->ResolveTargetPosition(&targetPos, &transport);
-                    PlaySpellVisuaKitData data(&spell, kit, 7);
+                    PlaySpellVisuaKitData data(&spell, kit, SPELL_VISUAL_KIT_MISSILE_TARGETING);
                     data.m_position = &targetPos;
                     data.m_transportGUID = transport;
                     data.m_someGUID = this->m_casterGuid;
-                    data.m_playAnim = 0;
+                    data.m_playAnim = FALSE;
                     data.m_effectFadeTime = this->m_targetingEffectTime;
                     unit->PlaySpellVisualKit(data);
                 } else {
-                    PlaySpellVisuaKitData data(&spell, kit, 2);
+                    PlaySpellVisuaKitData data(&spell, kit, SPELL_VISUAL_KIT_STATE);
                     data.m_someGUID = this->m_casterGuid;
                     data.m_effectFadeTime = this->m_targetingEffectTime;
                     unit->PlaySpellVisualKit(data);
@@ -2157,9 +2157,9 @@ void CMissile::FireMissiles(const C3Vector* position) {
         SE2SoundKitProperties properties;
         properties.ResetToDefaults();
         properties.m_fadeInTime = 0.5f;
-        properties.m_loopMode = 1;
+        properties.m_loopMode = SE2_LOOP_MODE_LOOPING;
         properties.m_noRandomStart = 1;
-        properties.m_maxAudibleBehavior = 0;
+        properties.m_maxAudibleBehavior = SE2_MAX_AUDIBLE_MUTE;
         properties.m_streaming = true;
 
         if (this->m_casterGuid == CGUnit_C::s_activeMover || this->m_targetGuid == CGUnit_C::s_activeMover) {

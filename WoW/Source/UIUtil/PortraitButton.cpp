@@ -148,7 +148,7 @@ static int32_t IsPortraitDrawable(CGUnit_C* unit) {
         return 0;
     }
 
-    if (unit->m_characterComponent && (!unit->m_characterComponent->RenderPrep(0) || (unit->m_characterComponent->m_flags & 4))) {
+    if (unit->m_characterComponent && (!unit->m_characterComponent->RenderPrep(0) || (unit->m_characterComponent->m_flags & CCharacterComponent::FLAGS::GEOSETS_DIRTY))) {
         return 0;
     }
 
@@ -189,11 +189,11 @@ void UpdatePendingPortraits() {
         uint32_t flags = request->m_flags;
         s_freePortraits.LinkToTail(request);
 
-        if (flags & 2) {
+        if (flags & UI_MODEL_UPDATE_PORTRAIT) {
             Script_SendUnitSignal(guid, SCRIPT_EVENT_UNIT_PORTRAIT_UPDATE);
         }
 
-        if (flags & 1) {
+        if (flags & UI_MODEL_UPDATE_MODEL) {
             Script_SendUnitSignal(guid, SCRIPT_EVENT_UNIT_MODEL_CHANGED);
         }
     }
@@ -202,7 +202,7 @@ void UpdatePendingPortraits() {
 // VERIFY: e142378a auto
 // OFFSET: 0x00618110
 void UpdateModelForUI(const WOWGUID& guid, uint32_t flags) {
-    if (flags & 2) {
+    if (flags & UI_MODEL_UPDATE_PORTRAIT) {
         PLAYERPORTRAIT* portrait = s_playerPortraits.Ptr(static_cast<uint32_t>(guid.m_guid), CHashKeyGUID(guid.m_guid));
 
         if (portrait) {
@@ -210,11 +210,11 @@ void UpdateModelForUI(const WOWGUID& guid, uint32_t flags) {
         }
     }
 
-    if (flags & 2) {
+    if (flags & UI_MODEL_UPDATE_PORTRAIT) {
         Script_SendUniqueSignal(guid, SCRIPT_EVENT_UNIT_PORTRAIT_UPDATE);
     }
 
-    if (flags & 1) {
+    if (flags & UI_MODEL_UPDATE_MODEL) {
         Script_SendUniqueSignal(guid, SCRIPT_EVENT_UNIT_MODEL_CHANGED);
     }
 }
@@ -224,6 +224,20 @@ const char* s_sexNames[3] = { "Male", "Female", "NOSEX" };
 
 // INLINED
 PORTRAITCACHE::PORTRAITCACHE() : m_dirty(1), m_texture(nullptr), m_prev(nullptr), m_next(nullptr) {
+}
+
+// INLINED
+PORTRAITCACHE::~PORTRAITCACHE() {
+    if (this->m_texture) {
+        HandleClose(reinterpret_cast<HOBJECT>(this->m_texture));
+    }
+}
+
+// INLINED
+ITEMPORTRAIT::~ITEMPORTRAIT() {
+    if (this->m_texture) {
+        HandleClose(reinterpret_cast<HOBJECT>(this->m_texture));
+    }
 }
 
 // VERIFY: 3458775d auto
@@ -512,7 +526,7 @@ void SetPortraitTexture(CSimpleTexture* texture, const char* fileName) {
 // VERIFY: f3347f07 manual
 // OFFSET: 0x00619580
 void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
-    if (!texture || !unit || AddPendingPortraitFlags(unit, 2)) {
+    if (!texture || !unit || AddPendingPortraitFlags(unit, UI_MODEL_UPDATE_PORTRAIT)) {
         return;
     }
 
@@ -543,7 +557,7 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
         }
     }
 
-    if (QueuePortraitUpdate(unit, 2)) {
+    if (QueuePortraitUpdate(unit, UI_MODEL_UPDATE_PORTRAIT)) {
         return;
     }
 
@@ -578,7 +592,7 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
         C3Vector target(0.0f, 0.0f, 0.0f);
         M2SequenceInfo info;
         info.Clear();
-        model->GetSequenceInfo(0, 0, info);
+        model->GetSequenceInfo(ANIM_STAND, 0, info);
         C3Vector position;
         position.x = info.m_radius * 1.7f + info.m_center.x;
         target = info.m_center;
@@ -591,7 +605,7 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
     }
 
     CCharacterComponent::RemoveVisuals(model);
-    model->SetBoneSequence(0xFFFFFFFF, 0, 0, 0, 0.0f, 0, 1);
+    model->SetBoneSequence(M2_KEY_BONE_NONE, ANIM_STAND, 0, 0, 0.0f, 0, 1);
 
     float viewportMinX;
     float viewportMaxX;
@@ -663,7 +677,7 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
         UNITPORTRAIT* portrait = s_unitPortraits.Ptr(displayId, HASHKEY_DWORD{ displayId });
 
         if (!portrait) {
-            portrait = s_unitPortraits.InternalNewNode(displayId, 0, 0);
+            portrait = s_unitPortraits.New(displayId, HASHKEY_DWORD{ displayId }, 0, 0);
         }
 
         cache = &portrait->m_cache;
@@ -727,15 +741,15 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
     model->SetAnimating(1);
 
     if (model->m_attachParent) {
-        model->m_fFlags |= 0x80;
+        model->m_runtimeFlags |= M2_FLAGS::M2_ATTACHED_DRAW_ENABLED;
     } else {
-        model->m_fFlags |= 0x8;
+        model->m_runtimeFlags |= M2_FLAGS::M2_DRAW_ENABLED;
     }
 
     if (model->m_attachParent) {
-        model->m_fFlags |= 0x20000;
+        model->m_runtimeFlags |= M2_FLAGS::M2_ATTACHED_PARTICLES_ENABLED;
     } else {
-        model->m_fFlags |= 0x10000;
+        model->m_runtimeFlags |= M2_FLAGS::M2_PARTICLES_ENABLED;
     }
 
     model->m_lightingCallback = PortraitLightingCallback;
@@ -754,8 +768,8 @@ void RenderPortraitTexture(CSimpleTexture* texture, CGUnit_C* unit) {
         GxRsSet(GxRs_Texture0, s_portraitMaskGxTex);
         GxRsSet(GxRs_ColorOp0, GxTexOp_Mod);
         GxRsSet(GxRs_AlphaOp0, GxTexOp_Mod);
-        GxRsSet(GxRs_ColorWrite, 8);
-        GxRsSet(GxRs_BlendingMode, 0);
+        GxRsSet(GxRs_ColorWrite, GxColorWrite_Alpha);
+        GxRsSet(GxRs_BlendingMode, GxBlend_Opaque);
         GxRsSet(GxRs_Lighting, 0);
         GxRsSet(GxRs_Culling, 0);
         GxRsSet(GxRs_DepthTest, 0);

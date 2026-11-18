@@ -23,7 +23,7 @@ typedef IDirect3D9* (WINAPI* Direct3DCreate9Proc)(UINT sdkVersion);
 const D3DFORMAT CGxDeviceD3d9Ex::s_GxFormatToD3dFormat[CGxFormat::Formats_Last] = { D3DFMT_R5G6B5, D3DFMT_X8R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_A2R10G10B10, D3DFMT_D16, D3DFMT_D24X8, D3DFMT_D24S8, D3DFMT_D32 };
 
 // STATIC: 0x00A2F408
-const uint32_t CGxDeviceD3d9Ex::s_gxAttribToD3dAttribSize[7] = { 4, 4, 4, 8, 12, 4, 4 };
+const uint32_t CGxDeviceD3d9Ex::s_gxAttribToD3dAttribSize[GxVertexAttribTypes_Last] = { 4, 4, 4, 8, 12, 4, 4 };
 
 // STATIC: 0x00A2F424
 static const D3DQUERYTYPE s_d3dQueryTypes[1] = { D3DQUERYTYPE_OCCLUSION };
@@ -68,7 +68,7 @@ const D3DCULL CGxDeviceD3d9Ex::s_cullMode[3] = { D3DCULL_NONE, D3DCULL_CW, D3DCU
 EGxTexFormat CGxDeviceD3d9Ex::s_GxTexFormatToUse[GxTexFormats_Last] = { GxTex_Unknown, GxTex_Abgr8888, GxTex_Argb8888, GxTex_Argb4444, GxTex_Argb1555, GxTex_Rgb565, GxTex_Dxt1, GxTex_Dxt3, GxTex_Dxt5, GxTex_Uv88, GxTex_Gr1616F, GxTex_R32F, GxTex_D24X8 };
 
 // STATIC: 0x00AD8FC0
-D3DDECLTYPE CGxDeviceD3d9Ex::s_gxAttribToD3dAttribType[7] = { D3DDECLTYPE_D3DCOLOR, D3DDECLTYPE_UBYTE4, D3DDECLTYPE_UBYTE4N, D3DDECLTYPE_FLOAT2, D3DDECLTYPE_FLOAT3, D3DDECLTYPE_SHORT2, D3DDECLTYPE_FLOAT1 };
+D3DDECLTYPE CGxDeviceD3d9Ex::s_gxAttribToD3dAttribType[GxVertexAttribTypes_Last] = { D3DDECLTYPE_D3DCOLOR, D3DDECLTYPE_UBYTE4, D3DDECLTYPE_UBYTE4N, D3DDECLTYPE_FLOAT2, D3DDECLTYPE_FLOAT3, D3DDECLTYPE_SHORT2, D3DDECLTYPE_FLOAT1 };
 
 // STATIC: 0x00AD8FE0
 D3DTEXTUREFILTERTYPE CGxDeviceD3d9Ex::s_filterModes[GxTexFilters_Last][3] = { { D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE }, { D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_NONE }, { D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_POINT }, { D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_POINT }, { D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR }, { D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR } };
@@ -1398,7 +1398,7 @@ void CGxDeviceD3d9Ex::IStateSyncLights() {
             this->m_ambientOnlyMode = 0;
         }
 
-        this->DsSet(Ds_Lighting, this->m_appMasterEnables & 0x1);
+        this->DsSet(Ds_Lighting, this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_Lighting));
         this->DsSet(Ds_Ambient, 0);
 
         for (uint32_t i = 0; i < 4; i++) {
@@ -1408,9 +1408,9 @@ void CGxDeviceD3d9Ex::IStateSyncLights() {
                 continue;
             }
 
-            if (light.m_flags & 0x1) {
+            if (light.m_flags & CGxApiLight::FIELD_MASK::FIELD_ENABLE) {
                 if (!light.m_enable) {
-                    light.m_flags &= ~0x1;
+                    light.m_flags &= ~CGxApiLight::FIELD_MASK::FIELD_ENABLE;
                     this->m_d3dDevice->LightEnable(i, FALSE);
                     continue;
                 }
@@ -1472,9 +1472,9 @@ void CGxDeviceD3d9Ex::IStateSyncLights() {
                 this->m_d3dDevice->LightEnable(i, FALSE);
 
                 if (this->m_lights[i].m_enable) {
-                    this->m_lights[i].m_flags |= 0x1;
+                    this->m_lights[i].m_flags |= CGxApiLight::FIELD_MASK::FIELD_ENABLE;
                 } else {
-                    this->m_lights[i].m_flags &= ~0x1;
+                    this->m_lights[i].m_flags &= ~CGxApiLight::FIELD_MASK::FIELD_ENABLE;
                 }
             }
         }
@@ -1721,7 +1721,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_Lighting: {
             uint32_t enable = 0;
 
-            if (this->m_appMasterEnables & 0x1) {
+            if (this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_Lighting)) {
                 enable = value.m_data.i[0] != 0;
             }
 
@@ -1732,7 +1732,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_Fog: {
             uint32_t enable = 0;
 
-            if (this->m_appMasterEnables & 0x2) {
+            if (this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_Fog)) {
                 enable = value.m_data.i[0] != 0;
             }
 
@@ -1744,7 +1744,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_DepthFunc: {
             uint32_t func;
 
-            if ((this->m_appMasterEnables & 0x4) && this->m_appRenderStates[GxRs_DepthTest].m_value.m_data.i[0]) {
+            if ((this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_DepthTest)) && this->m_appRenderStates[GxRs_DepthTest].m_value.m_data.i[0]) {
                 func = s_cmpFunc[this->m_appRenderStates[GxRs_DepthFunc].m_value.m_data.i[0]];
             } else {
                 func = D3DCMP_ALWAYS;
@@ -1759,7 +1759,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_DepthWrite: {
             uint32_t enable = 0;
 
-            if (this->m_appMasterEnables & 0x8) {
+            if (this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_DepthWrite)) {
                 enable = value.m_data.i[0] != 0;
             }
 
@@ -1770,7 +1770,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_ColorWrite: {
             uint32_t mask = 0;
 
-            if (this->m_appMasterEnables & 0x10) {
+            if (this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_ColorWrite)) {
                 mask = value.m_data.u[0];
             }
 
@@ -1781,7 +1781,7 @@ void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
         case GxRs_Culling: {
             uint32_t cull = 0;
 
-            if (this->m_appMasterEnables & 0x20) {
+            if (this->m_appMasterEnables & (1 << EGxMasterEnables::GxMasterEnable_Culling)) {
                 cull = value.m_data.i[0];
 
                 if (value.m_data.i[0] > 2) {
@@ -2443,24 +2443,24 @@ void CGxDeviceD3d9Ex::ISetCaps(const CGxFormat& format) {
     uint32_t pixelShaderVersion = this->m_d3dCaps.PixelShaderVersion;
 
     if (pixelShaderVersion >= D3DPS_VERSION(3, 0)) {
-        this->m_caps.m_shaderTargets[GxSh_Pixel] = 4;
+        this->m_caps.m_shaderTargets[GxSh_Pixel] = GxShPS_ps_3_0;
     } else if (pixelShaderVersion >= D3DPS_VERSION(2, 0)) {
-        this->m_caps.m_shaderTargets[GxSh_Pixel] = 3;
+        this->m_caps.m_shaderTargets[GxSh_Pixel] = GxShPS_ps_2_0;
     } else if (pixelShaderVersion >= D3DPS_VERSION(1, 4)) {
-        this->m_caps.m_shaderTargets[GxSh_Pixel] = 2;
+        this->m_caps.m_shaderTargets[GxSh_Pixel] = GxShPS_ps_1_4;
     } else if (pixelShaderVersion >= D3DPS_VERSION(1, 1)) {
-        this->m_caps.m_shaderTargets[GxSh_Pixel] = 1;
+        this->m_caps.m_shaderTargets[GxSh_Pixel] = GxShPS_ps_1_1;
     }
 
     if (this->m_caps.m_shaderTargets[GxSh_Pixel]) {
         uint32_t vertexShaderVersion = this->m_d3dCaps.VertexShaderVersion;
 
         if (vertexShaderVersion >= D3DVS_VERSION(3, 0)) {
-            this->m_caps.m_shaderTargets[GxSh_Vertex] = 3;
+            this->m_caps.m_shaderTargets[GxSh_Vertex] = GxShVS_vs_3_0;
         } else if (vertexShaderVersion >= D3DVS_VERSION(2, 0)) {
-            this->m_caps.m_shaderTargets[GxSh_Vertex] = 2;
+            this->m_caps.m_shaderTargets[GxSh_Vertex] = GxShVS_vs_2_0;
         } else if (vertexShaderVersion == D3DVS_VERSION(1, 1)) {
-            this->m_caps.m_shaderTargets[GxSh_Vertex] = 1;
+            this->m_caps.m_shaderTargets[GxSh_Vertex] = GxShVS_vs_1_1;
         }
 
         this->m_caps.m_shaderConstants[GxSh_Vertex] = this->m_d3dCaps.MaxVertexShaderConst;
@@ -2474,8 +2474,8 @@ void CGxDeviceD3d9Ex::ISetCaps(const CGxFormat& format) {
         this->m_caps.m_shaderTargets[GxSh_Vertex] = format.m_fixedFunction[GxSh_Vertex];
     }
 
-    if (this->m_caps.m_shaderTargets[GxSh_Pixel] == 4 && this->m_caps.m_shaderTargets[GxSh_Vertex] != 3) {
-        this->m_caps.m_shaderTargets[GxSh_Pixel] = 3;
+    if (this->m_caps.m_shaderTargets[GxSh_Pixel] == GxShPS_ps_3_0 && this->m_caps.m_shaderTargets[GxSh_Vertex] != GxShVS_vs_3_0) {
+        this->m_caps.m_shaderTargets[GxSh_Pixel] = GxShPS_ps_2_0;
     }
 
     D3DDEVICE_CREATION_PARAMETERS creationParameters;
@@ -2498,9 +2498,9 @@ void CGxDeviceD3d9Ex::ISetCaps(const CGxFormat& format) {
 
     this->m_caps.m_generateMipMaps = (this->m_d3dCaps.Caps2 & D3DCAPS2_CANAUTOGENMIPMAP) != 0;
 
-    if (this->m_caps.m_shaderTargets[GxSh_Vertex] <= 1) {
-        s_gxAttribToD3dAttribType[1] = D3DDECLTYPE_D3DCOLOR;
-        s_gxAttribToD3dAttribType[2] = D3DDECLTYPE_D3DCOLOR;
+    if (this->m_caps.m_shaderTargets[GxSh_Vertex] <= GxShVS_vs_1_1) {
+        s_gxAttribToD3dAttribType[GxVAT_UByte4] = D3DDECLTYPE_D3DCOLOR;
+        s_gxAttribToD3dAttribType[GxVAT_UByte4N] = D3DDECLTYPE_D3DCOLOR;
     }
 
     this->m_caps.m_rttFormat[GxTex_Argb8888] = this->m_d3d->CheckDeviceFormat(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, this->m_devAdapterFormat, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE, D3DFMT_A8R8G8B8) == D3D_OK;
@@ -2545,8 +2545,8 @@ void CGxDeviceD3d9Ex::ISetCaps(const CGxFormat& format) {
     this->m_caps.unused_0114[2] = 0;
     this->m_caps.unused_0114[3] = 0;
     this->m_caps.unused_0114[4] = 0;
-    this->m_caps.unk_0134 = this->m_caps.m_shaderTargets[GxSh_Pixel] != 4;
-    this->m_caps.unk_0138 = this->m_caps.m_shaderTargets[GxSh_Pixel] != 4;
+    this->m_caps.unk_0134 = this->m_caps.m_shaderTargets[GxSh_Pixel] != GxShPS_ps_3_0;
+    this->m_caps.unk_0138 = this->m_caps.m_shaderTargets[GxSh_Pixel] != GxShPS_ps_3_0;
 }
 
 // VERIFY: 5091454f manual

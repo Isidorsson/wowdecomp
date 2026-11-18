@@ -4,6 +4,58 @@
 #include <cstddef>
 #include <cstdint>
 
+// Separate native words: model instance state vs input flags passed through CreateModel.
+enum M2_FLAGS : uint32_t {
+    M2_NONE = 0,
+    M2_INITIALIZED = 1,
+    M2_DRAWABLE = 2,
+    M2_FORCE_PROJECTED_TEXTURES = 0x4,
+    M2_DRAW_ENABLED = 0x8,
+    M2_UNKNOWN_10 = 0x10,
+    M2_UNKNOWN_20 = 0x20,
+    M2_DEPTH_SORT_ALLOWED = 0x40,
+    M2_ATTACHED_DRAW_ENABLED = 0x80,
+    M2_ATTACHMENTS_LOADED = 0x100,
+    M2_ATTACHMENTS_DRAWABLE = 0x200,
+    M2_CONSTRUCTOR_SET_MASK = 0x340,
+    M2_HAS_ACTIVE_PARTICLES = 0x400,
+    M2_UNKNOWN_800 = 0x800,
+    M2_INITIALIZE_SET_MASK = 0x801,
+    M2_STATIC_SINGLE_BONE_OPTIMIZED = 0x1000,
+    M2_CULLED = 0x2000,
+    M2_UNKNOWN_4000 = 0x4000,
+    // SetWorldTransform establishes the matrix; attachment paths inherit this validity bit.
+    M2_WORLD_TRANSFORM_VALID = 0x8000,
+    M2_PARTICLES_ENABLED = 0x10000,
+    M2_DRAW_AND_PARTICLES_MASK = 0x10008,
+    M2_ATTACHED_PARTICLES_ENABLED = 0x20000,
+    M2_ATTACHED_DRAW_AND_PARTICLES_MASK = 0x20080,
+    M2_ATTACHED_TO_ROOT = 0x40000,
+    M2_IGNORE_PARENT_EMISSIVE = 0x80000,
+    M2_IGNORE_PARENT_EFFECTIVE_ALPHA = 0x100000,
+    M2_UNKNOWN_400000 = 0x400000,
+    M2_CONSTRUCTOR_KEEP_MASK = 0xFF800000,
+    M2_INITIALIZE_KEEP_MASK = 0xFFFFF7FC,
+};
+
+enum M2_BITS : int32_t {
+    M2_BIT_FORCE_PROJECTED_TEXTURES = 2,
+    M2_BIT_DRAW_ENABLED = 3,
+    M2_BIT_UNKNOWN_10 = 4,
+    M2_BIT_ATTACHED_DRAW_ENABLED = 7,
+    M2_BIT_HAS_ACTIVE_PARTICLES = 10,
+    M2_BIT_CULLED = 13,
+    M2_BIT_PARTICLES_ENABLED = 16,
+    M2_BIT_ATTACHED_PARTICLES_ENABLED = 17,
+    M2_BIT_ATTACHED_TO_ROOT = 18,
+    M2_BIT_IGNORE_PARENT_EMISSIVE = 19,
+};
+
+enum M2_MODEL_CREATE_FLAGS : uint32_t {
+    // CM2Cache::CreateShared forwards this bit to the shared-model flags.
+    M2_MODEL_CREATE_FLAG_TEXTURE_PRIORITY_AND_DEFERRED_CANCEL = 0x40,
+};
+
 // M2 event IDs store the first character in the low byte: "$CPP" is 0x50504324.
 constexpr uint32_t M2EventFourCC(const char (&id)[5]) {
     return static_cast<uint32_t>(static_cast<uint8_t>(id[0]))
@@ -217,6 +269,17 @@ enum M2COMBINER : uint32_t {
     M2COMBINER_ENVMAP = 8,
 };
 
+// Values 0..2 are the contiguous geometry-batch group used by sorting/rendering tests.
+enum M2_ELEMENT_TYPE : int32_t {
+    M2_ELEMENT_UNSET = -1, // Initial renderer type slots; not an element initializer.
+    M2_ELEMENT_BATCH = 0,
+    M2_ELEMENT_PROJECTED_BATCH = 1,
+    M2_ELEMENT_DOODAD_BATCH = 2,
+    M2_ELEMENT_RIBBON = 3,
+    M2_ELEMENT_PARTICLE = 4,
+    M2_ELEMENT_CALLBACK = 5,
+};
+
 enum M2PASS {
     M2PASS_0 = 0,
     M2PASS_1 = 1,
@@ -256,7 +319,7 @@ class CM2ModelCall {
     /* 0000 */ EModelModQ m_type;
     /* 0004 */ CM2ModelCall* m_next;
     /* 0008 */ uint32_t m_time;
-    /* 000C */ uintptr_t m_args [17];
+    /* 000C */ uintptr_t m_args [17]; // TODO
 
     CM2ModelCall();
 };

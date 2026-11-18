@@ -56,7 +56,7 @@ static int32_t Script_SpellCanTargetGlyph(lua_State* L) {
 static int32_t Script_CannotBeResurrected(lua_State* L) {
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
-    if (player && (player->m_auraEffectMask[314 / 8] & (1 << (314 % 8)))) {
+    if (player && player->HasAuraEffect(SPELL_AURA_PREVENT_RESURRECTION)) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -68,7 +68,7 @@ static int32_t Script_CannotBeResurrected(lua_State* L) {
 // VERIFY: 7914559b manual
 // OFFSET: 0x008007E0
 static int32_t Script_SpellTargetItem(lua_State* L) {
-    if (!CGGameUI::CanPerformAction(2) || !s_targetingSpell || !(s_needTargets & SPELL_TARGET_TYPE::TARGET_FLAG_ITEM_SELECTION_MASK)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CAST_SPELL) || !s_targetingSpell || !(s_needTargets & SPELL_TARGET_TYPE::TARGET_FLAG_ITEM_SELECTION_MASK)) {
         return 0;
     }
 
@@ -103,7 +103,7 @@ static int32_t Script_SpellTargetUnit(lua_State* L) {
         return luaL_error(L, "Usage: SpellTargetUnit(\"unit\")");
     }
 
-    if (!CGGameUI::CanPerformAction(2) || !s_targetingSpell) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CAST_SPELL) || !s_targetingSpell) {
         return 0;
     }
 
@@ -143,11 +143,11 @@ static int32_t Script_SpellCanTargetUnit(lua_State* L) {
 // VERIFY: a88df190 auto
 // OFFSET: 0x00809E30
 static int32_t Script_SpellStopTargeting(lua_State* L) {
-    if (CGGameUI::CanPerformAction(2)) {
+    if (CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CAST_SPELL)) {
         bool targeting = s_targetingSpell != nullptr;
 
         if (s_targetingSpell) {
-            Spell_C_CancelSpell(s_targetingSpell, true, true, 27);
+            Spell_C_CancelSpell(s_targetingSpell, true, true, SpellCastResult::SPELL_FAILED_DONT_REPORT);
         }
 
         if (targeting) {
@@ -163,7 +163,7 @@ static int32_t Script_SpellStopTargeting(lua_State* L) {
 // VERIFY: 0e0daa18 manual
 // OFFSET: 0x00809EA0
 static int32_t Script_SpellStopCasting(lua_State* L) {
-    if (!CGGameUI::CanPerformAction(2)) {
+    if (!CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CAST_SPELL)) {
         lua_pushnil(L);
         return 1;
     }
@@ -215,7 +215,7 @@ static int32_t Script_CancelItemTempEnchantment(lua_State* L) {
     int32_t invSlot = slot + 15;
     CGItem_C* item = player->m_bag.GetItemPointer(invSlot);
 
-    if (!item || !item->GetEnchantmentId(1)) {
+    if (!item || !item->GetEnchantmentId(CGItemData::ENCHANTMENT_SLOT::TEMPORARY)) {
         return 0;
     }
 
@@ -244,7 +244,7 @@ static int32_t Script_CancelUnitBuff(lua_State* L) {
 
         SpellRec spell;
 
-        if (g_spellDB.GetRecord(player->GetAuraSpellId(slot), &spell) && ((player->GetAuraFlags(slot) & 0x10) || (spell.m_attributesEx & SPELL_ATTR1::SPELL_ATTR1_IS_CHANNELLED))) {
+        if (g_spellDB.GetRecord(player->GetAuraSpellId(slot), &spell) && ((player->GetAuraFlags(slot) & AURA_FLAG_CANCELABLE) || (spell.m_attributesEx & SPELL_ATTR1::SPELL_ATTR1_IS_CHANNELLED))) {
             Spell_C_CancelAura(&spell, player, slot);
         }
 
@@ -254,7 +254,7 @@ static int32_t Script_CancelUnitBuff(lua_State* L) {
     CGInputControl* input = CGInputControl::GetActive();
     CGUnit_C* mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPE_UNIT, __FILE__, __LINE__));
 
-    if (!input || !mover || !input->IsVehicleSeatFlagSet(0x2000000)) {
+    if (!input || !mover || !input->IsVehicleSeatFlagSet(VEHICLE_SEAT_FLAGS::VEHICLE_SEAT_FLAG_CAN_EXIT)) {
         return 0;
     }
 
@@ -267,7 +267,7 @@ static int32_t Script_CancelUnitBuff(lua_State* L) {
     SpellRec spell;
 
     if (g_spellDB.GetRecord(mover->GetAuraSpellId(slot), &spell)) {
-        for (uint32_t i = 0; i < 3; i++) {
+        for (uint32_t i = 0; i < NUM_SPELL_EFFECTS; i++) {
             if (spell.m_effectAura[i] == SPELL_AURA_CONTROL_VEHICLE) {
                 mover->VehicleExit();
                 break;

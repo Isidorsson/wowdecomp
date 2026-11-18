@@ -3,6 +3,157 @@
 
 #include <cstdint>
 
+// Results of SpellRec::IsHelpfulOrHarmful; zero is an undetermined classification.
+enum SPELL_DISPOSITION : int32_t {
+    SPELL_DISPOSITION_UNDETERMINED = 0,
+    SPELL_DISPOSITION_HELPFUL = 1,
+    SPELL_DISPOSITION_HARMFUL = 2,
+};
+
+// Spell_C_HandleTerrainRay results consumed by the targeting-cursor preview.
+enum SPELL_TERRAIN_RAY_RESULT : int32_t {
+    SPELL_TERRAIN_RAY_VALID = 0,
+    SPELL_TERRAIN_RAY_INVALID = 1,
+    SPELL_TERRAIN_RAY_OUTSIDE_PREVIEW_RANGE = 2,
+};
+
+// Spell percentages use 100 as the unmodified value; float scaling stays single precision.
+constexpr int32_t SPELL_PERCENT_BASE = 100;
+constexpr float SPELL_PERCENT_TO_FRACTION = 0.01f;
+
+// Mask storage is independent of the three effect slots.
+constexpr int32_t SPELL_MASK_BITS_PER_WORD = 32;
+constexpr int32_t SPELL_MASK_WORD_BIT_MASK = 0x1F;
+constexpr int32_t SPELL_MASK_WORD_SHIFT = 5;
+constexpr int32_t NUM_SPELL_CLASS_MASK_WORDS = 3;
+constexpr int32_t NUM_SPELL_CLASS_MASK_BITS = NUM_SPELL_CLASS_MASK_WORDS * SPELL_MASK_BITS_PER_WORD;
+constexpr int32_t NUM_SPELL_SHAPESHIFT_MASK_WORDS = 2;
+constexpr int32_t NUM_SPELL_SHAPESHIFT_FORMS = NUM_SPELL_SHAPESHIFT_MASK_WORDS * SPELL_MASK_BITS_PER_WORD;
+
+// Special IDs referenced directly by native client behavior.
+// TrinityCore 3.3.5 Battleground.h identifies 2584 as Waiting to Resurrect.
+constexpr int32_t SPELL_ID_WAITING_TO_RESURRECT = 2584;
+// Names below are the Spell.dbc names of each ID.
+constexpr int32_t SPELL_ID_INACTIVE = 43681;
+constexpr int32_t SPELL_ID_COLD_WEATHER_FLYING = 54197;
+constexpr int32_t SPELL_ID_DUNGEON_DESERTER = 71041;
+constexpr int32_t SPELL_ID_DUNGEON_COOLDOWN = 71328;
+
+// Native reagent sentinel: skipped by use counting and reagent failure text.
+// Its underlying data meaning has not been established; it is not called unused.
+enum SPELL_REAGENT_SENTINEL : int32_t {
+    SPELL_REAGENT_UNKNOWN_MINUS_2 = -2,
+};
+
+// Invisibility-detection subtype accepted alongside zero by the native vision gate.
+// Its data label is unresolved; retain the numeric identity rather than guessing a type.
+enum SPELL_INVISIBILITY_DETECT_SUBTYPE : int32_t {
+    SPELL_INVISIBILITY_DETECT_SUBTYPE_UNKNOWN_10 = 10,
+};
+
+// Number of effect slots in a 3.3.5 SpellRec, independent of class-mask words.
+constexpr int32_t NUM_SPELL_EFFECTS = 3;
+constexpr int32_t NUM_SPELL_REAGENTS = 8;
+
+// CGUnit_C::GetSpellRank (0x0071AA70) represents each level as five rank points.
+constexpr int32_t SPELL_RANK_POINTS_PER_LEVEL = 5;
+constexpr int32_t SPELL_RANGED_CAST_TIME_EXTRA_MS = 500;
+
+enum SPELL_FACING_FLAGS : int32_t {
+    SPELL_FACING_FLAG_IN_FRONT = 0x1,
+};
+
+// Client-to-server CMSG_CAST_SPELL / CMSG_USE_ITEM / CMSG_PET_CAST_SPELL flag byte.
+// This domain is separate from incoming spell-start/go packet flags.
+enum SPELL_CLIENT_CAST_FLAGS : int32_t {
+    SPELL_CLIENT_CAST_FLAG_TRAJECTORY = 0x2,
+};
+
+// SMSG_SPELL_COOLDOWN payload flags, interpreted by Packet_SMSG_SPELL_COOLDOWN.
+enum SPELL_COOLDOWN_FLAGS : uint8_t {
+    SPELL_COOLDOWN_FLAG_INCLUDE_START_RECOVERY = 0x1,
+    SPELL_COOLDOWN_FLAG_IGNORE_COOLDOWN_ON_EVENT = 0x2,
+};
+
+// SpellRec::m_startRecoveryCategory (SpellCategory.dbc ID; other categories exist).
+enum SPELL_RECOVERY_CATEGORY : int32_t
+{
+    SPELL_RECOVERY_CATEGORY_GLOBAL = 133,
+};
+
+// Standard spell GCD: 1500 ms before haste, clamped to 1000..1500 ms.
+// These bounds do not describe every spell's DBC recovery time.
+constexpr int32_t SPELL_GLOBAL_COOLDOWN_DEFAULT_MS = 1500;
+constexpr int32_t SPELL_GLOBAL_COOLDOWN_MIN_MS = 1000;
+
+// SpellRec::m_defenseType
+enum SPELL_DAMAGE_CLASS : int32_t
+{
+    SPELL_DAMAGE_CLASS_NONE   = 0,
+    SPELL_DAMAGE_CLASS_MAGIC  = 1,
+    SPELL_DAMAGE_CLASS_MELEE  = 2,
+    SPELL_DAMAGE_CLASS_RANGED = 3,
+};
+
+// SpellRec::m_preventionType: the unit state that blocks the cast.
+enum SPELL_PREVENTION_TYPE : int32_t
+{
+    SPELL_PREVENTION_TYPE_NONE    = 0,
+    SPELL_PREVENTION_TYPE_SILENCE = 1, // Blocked by UNIT_FLAG_SILENCED; interrupt/silence immunity checks apply.
+    SPELL_PREVENTION_TYPE_PACIFY  = 2, // Blocked by UNIT_FLAG_PACIFIED.
+};
+
+// SpellMechanic.dbc IDs the client tests directly; mechanic masks use 1 << id.
+enum SPELL_MECHANIC : int32_t
+{
+    SPELL_MECHANIC_SILENCE   = 9,
+    SPELL_MECHANIC_INTERRUPT = 26,
+};
+
+// Spell modifier operation IDs. Server-side names follow TrinityCore 3.3.5;
+// they are reference names, not recovered original client enum symbols.
+// Operations 13 and 25 have no producers in the reviewed build 12340 Spell.dbc;
+// this does not prove they are unused. Operation 26's precise rate/chance meaning
+// remains uncertain. Operation 29 has a test-spell producer despite its UNUSED name.
+// Keep these existing names and values as references; their spelling alone is
+// not proof of the corresponding 3.3.5 server behavior.
+// https://github.com/TrinityCore/TrinityCore/blob/3.3.5/src/server/game/Spells/SpellDefines.h
+enum SPELL_MOD_OP : int32_t
+{
+    SPELLMOD_DAMAGE                    = 0,
+    SPELLMOD_DURATION                  = 1,
+    SPELLMOD_THREAT                    = 2,
+    SPELLMOD_EFFECT1                   = 3,
+    SPELLMOD_CHARGES                   = 4,
+    SPELLMOD_RANGE                     = 5,
+    SPELLMOD_RADIUS                    = 6,
+    SPELLMOD_CRITICAL_CHANCE           = 7,
+    SPELLMOD_ALL_EFFECTS               = 8,
+    SPELLMOD_NOT_LOSE_CASTING_TIME     = 9,
+    SPELLMOD_CASTING_TIME              = 10,
+    SPELLMOD_COOLDOWN                  = 11,
+    SPELLMOD_EFFECT2                   = 12,
+    SPELLMOD_IGNORE_ARMOR              = 13,
+    SPELLMOD_COST                      = 14,
+    SPELLMOD_CRIT_DAMAGE_BONUS         = 15,
+    SPELLMOD_RESIST_MISS_CHANCE        = 16,
+    SPELLMOD_JUMP_TARGETS              = 17,
+    SPELLMOD_CHANCE_OF_SUCCESS         = 18,
+    SPELLMOD_ACTIVATION_TIME           = 19, // Period between periodic effects, in ms.
+    SPELLMOD_DAMAGE_MULTIPLIER         = 20,
+    SPELLMOD_GLOBAL_COOLDOWN           = 21,
+    SPELLMOD_DOT                       = 22,
+    SPELLMOD_EFFECT3                   = 23,
+    SPELLMOD_BONUS_MULTIPLIER          = 24,
+    SPELLMOD_UNUSED_25                 = 25,
+    SPELLMOD_PROC_PER_MINUTE           = 26,
+    SPELLMOD_VALUE_MULTIPLIER          = 27,
+    SPELLMOD_RESIST_DISPEL_CHANCE      = 28,
+    SPELLMOD_UNUSED_CRIT_DAMAGE_BONUS_2 = 29,
+    SPELLMOD_SPELL_COST_REFUND_ON_FAIL = 30,
+    NUM_SPELL_MOD_OPS                  = 31,
+};
+
 // SpellRec attribute masks, in DBC field order (attributes, Ex, ExB through ExG).
 // Names prefer matching 3.3.5 meanings from:
 // https://wowdev.wiki/EnumeratedString#SpellMisc::Attributes
@@ -1027,6 +1178,32 @@ enum SPELL_IMPLICIT_TARGET : int32_t
     TARGET_UNKNOWN_110                               = 110,
     // Upper bound of the 3.3.5 ID domain; not an effect-array length.
     TOTAL_SPELL_IMPLICIT_TARGETS = 111
+};
+
+// SMSG_PET_TAME_FAILURE reason byte and local error requests.
+// Names describe the twelve current client messages; all other bytes use UNKNOWNERROR.
+enum PET_TAME_FAILURE : uint8_t {
+    PET_TAME_INVALID_CREATURE = 1,
+    PET_TAME_TOO_MANY = 2,
+    PET_TAME_CREATURE_ALREADY_OWNED = 3,
+    PET_TAME_NOT_TAMEABLE = 4,
+    PET_TAME_ANOTHER_SUMMON_ACTIVE = 5,
+    PET_TAME_UNITS_CANT_TAME = 6,
+    PET_TAME_NO_PET_AVAILABLE = 7,
+    PET_TAME_INTERNAL_ERROR = 8,
+    PET_TAME_TOO_HIGH_LEVEL = 9,
+    PET_TAME_DEAD = 10,
+    PET_TAME_NOT_DEAD = 11,
+    PET_TAME_CANT_CONTROL_EXOTIC = 12,
+};
+
+// SMSG_PET_ACTION_FEEDBACK byte; names describe current client outcomes.
+// Other bytes have no client action, including zero.
+enum PET_ACTION_FEEDBACK : uint8_t {
+    PET_FEEDBACK_DEAD = 1,
+    PET_FEEDBACK_NO_TARGET = 2,
+    PET_FEEDBACK_INVALID_TARGET = 3,
+    PET_FEEDBACK_NO_PATH = 4,
 };
 
 #endif

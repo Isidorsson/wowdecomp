@@ -126,11 +126,11 @@ enum MAP_STATIC_FLAGS : uint32_t {
 
 // Translate World::ObjectCreate input flags into this separate state word.
 constexpr uint32_t MapStaticFlagsFromObjectCreateFlags(uint32_t flags) {
-    return ((flags & 0x1u) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_COLLIDABLE : 0u)
-        | ((flags & 0x4u) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_ALWAYS_ANIMATE : 0u)
-        | (!(flags & 0x2u) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_CAST_BLOB_SHADOW : 0u)
-        | ((flags & 0x8u) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_LINK_MULTIPLE_WMO_GROUPS : 0u)
-        | ((flags & 0x10u) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_USE_CHARACTER_AMBIENT : 0u);
+    return ((flags & MAP_OBJECT_CREATE_FLAG_COLLIDABLE) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_COLLIDABLE : 0u)
+        | ((flags & MAP_OBJECT_CREATE_FLAG_ALWAYS_ANIMATE) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_ALWAYS_ANIMATE : 0u)
+        | (!(flags & MAP_OBJECT_CREATE_FLAG_NO_BLOB_SHADOW) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_CAST_BLOB_SHADOW : 0u)
+        | ((flags & MAP_OBJECT_CREATE_FLAG_LINK_MULTIPLE_WMO_GROUPS) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_LINK_MULTIPLE_WMO_GROUPS : 0u)
+        | ((flags & MAP_OBJECT_CREATE_FLAG_USE_CHARACTER_AMBIENT) ? MAP_STATIC_FLAGS::MAP_STATIC_FLAG_USE_CHARACTER_AMBIENT : 0u);
 }
 
 class CMapStaticEntity : public CMapBaseObj {
@@ -143,8 +143,15 @@ class CMapStaticEntity : public CMapBaseObj {
 
     ~CMapStaticEntity() override;
 
+    // Result of the scene cull pass for this frame.
+    enum CULL_STATE : uint8_t {
+        CULL_VISIBLE = 0, // Inside a view frustum and not occluded.
+        CULL_CULLED = 1, // Tested and rejected.
+        CULL_UNTESTED = 2, // Not reached by the cull pass (initial state, or beyond the sort table).
+    };
+
     /* 0024 */ uint8_t m_fadeLevel;
-    /* 0025 */ uint8_t m_culled;
+    /* 0025 */ uint8_t m_culled; // CULL_STATE
     /* 0026 */ uint8_t unused_0026;
     /* 0027 */ uint8_t unused_0027;
     /* 0028 */ uint8_t m_shadowStamps[3];

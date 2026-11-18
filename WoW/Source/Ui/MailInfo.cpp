@@ -201,49 +201,49 @@ int32_t Packet_SMSG_SEND_MAIL_RESULT(void* param, NETMESSAGE msgId, uint32_t tim
     uint32_t inventoryError = BAG_INTERNAL_BAG_ERROR;
     uint32_t itemCount = 0;
     uint32_t messageID;
-    uint32_t action;
-    uint32_t result;
+    CGMailInfo::COMMAND_ACTION action;
+    CGMailInfo::COMMAND_RESULT result;
     msg->Get(messageID);
-    msg->Get(action);
-    msg->Get(result);
+    msg->Get(reinterpret_cast<uint32_t&>(action));
+    msg->Get(reinterpret_cast<uint32_t&>(result));
 
     if (result == CGMailInfo::COMMAND_RESULT::INVENTORY_ERROR) {
         msg->Get(inventoryError);
-    } else if (action == 2 && (!result || result == CGMailInfo::COMMAND_RESULT::ATTACHMENT_EXPIRED)) {
+    } else if (action == CGMailInfo::COMMAND_ACTION::ACTION_TAKE_ITEM && (!result || result == CGMailInfo::COMMAND_RESULT::ATTACHMENT_EXPIRED)) {
         msg->Get(itemGuid);
         msg->Get(itemCount);
     }
 
-    if (action == 2 && result) {
+    if (action == CGMailInfo::COMMAND_ACTION::ACTION_TAKE_ITEM && result) {
         CGMailInfo::m_autoLooting = nullptr;
     }
 
     switch (result) {
         case CGMailInfo::COMMAND_RESULT::SUCCESS: {
             switch (action) {
-                case 0: {
+                case CGMailInfo::COMMAND_ACTION::ACTION_SEND: {
                     CGGameUI::DisplayError(ERR_MAIL_SENT);
                     CGMailInfo::ClearSendMail(true);
                     break;
                 }
 
-                case 1: {
+                case CGMailInfo::COMMAND_ACTION::ACTION_TAKE_MONEY: {
                     CGMailInfo::RemoveMoney(messageID);
                     break;
                 }
 
-                case 2: {
+                case CGMailInfo::COMMAND_ACTION::ACTION_TAKE_ITEM: {
                     CGMailInfo::RemoveItem(messageID, itemGuid);
                     break;
                 }
 
-                case 3:
-                case 4: {
+                case CGMailInfo::COMMAND_ACTION::ACTION_REMOVE_UNKNOWN_3:
+                case CGMailInfo::COMMAND_ACTION::ACTION_REMOVE_UNKNOWN_4: {
                     CGMailInfo::RemoveMail(messageID);
                     break;
                 }
 
-                case 5: {
+                case CGMailInfo::COMMAND_ACTION::ACTION_COPY: {
                     CGMailInfo::SetMailCopied(messageID);
                     break;
                 }
@@ -323,12 +323,12 @@ int32_t Packet_SMSG_SEND_MAIL_RESULT(void* param, NETMESSAGE msgId, uint32_t tim
         }
     }
 
-    if (!action) {
+    if (action == CGMailInfo::COMMAND_ACTION::ACTION_SEND) {
         CGMailInfo::m_commandPending = 0;
         CGMailInfo::m_sendPending = 0;
     }
 
-    if (!result && action == 2 && CGMailInfo::m_autoLooting) {
+    if (!result && action == CGMailInfo::COMMAND_ACTION::ACTION_TAKE_ITEM && CGMailInfo::m_autoLooting) {
         MailboxMessageInfo* message = CGMailInfo::m_autoLooting;
         CGMailInfo::m_autoLooting = nullptr;
         CGMailInfo::ProcessAutoLootAttachments(message);
@@ -414,8 +414,8 @@ int32_t Packet_SMSG_MAIL_LIST_RESULT(void* param, NETMESSAGE msgId, uint32_t tim
                 index = 0;
             }
 
-            if (used.m_bits.m_data[index >> 5] & (1 << (index & 0x1F))) {
-                for (index = 0; used.m_bits.m_data[index >> 5] & (1 << (index & 0x1F)); ) {
+            if (used.IsSet(index)) {
+                for (index = 0; used.IsSet(index); ) {
                     if (++index >= MailboxMessageInfo::MAX_ATTACHMENTS) {
                         break;
                     }
@@ -429,7 +429,7 @@ int32_t Packet_SMSG_MAIL_LIST_RESULT(void* param, NETMESSAGE msgId, uint32_t tim
                 attachment = &unused;
             } else {
                 attachment = &message->m_attachments[index];
-                used.m_bits.m_data[index >> 5] |= 1 << (index & 0x1F);
+                used.Set(index);
             }
 
             msg->Get(attachment->m_itemGuid);
@@ -456,7 +456,7 @@ int32_t Packet_SMSG_MAIL_LIST_RESULT(void* param, NETMESSAGE msgId, uint32_t tim
         message->m_invoiceRandomPropertiesID = 0;
         message->m_invoiceType = CGMailInfo::INVOICE_TYPE::UNSET;
 
-        if (!type && FriendList::s_friendList->IsIgnored(message->m_sender, true) && !(message->m_flags & 0x20A)) {
+        if (!type && FriendList::s_friendList->IsIgnored(message->m_sender, true) && !(message->m_flags & MailboxMessageInfo::FLAGS::RETURN_BLOCKED_MASK)) {
             CDataStore reply;
 
             if (GetNumAttachments(message) || message->m_money) {
@@ -527,7 +527,7 @@ void CGMailInfo::InitializeGame() {
         CGMailInfo::m_stationeries.m_data[i] = static_cast<StationeryInfo*>(SMemAlloc(sizeof(StationeryInfo), __FILE__, __LINE__, 0));
         CGMailInfo::m_stationeries.m_data[i]->m_id = rec->m_id;
         CGMailInfo::m_stationeries.m_data[i]->m_itemID = rec->m_itemID;
-        CGMailInfo::m_stationeries.m_data[i]->m_isDefault = rec->m_flags & 1;
+        CGMailInfo::m_stationeries.m_data[i]->m_isDefault = rec->m_flags & StationeryRec::STATIONERY_FLAGS::DEFAULT;
         CGMailInfo::m_stationeries.m_data[i]->m_itemGUID = WOWGUID{ 0 };
     }
 
@@ -563,7 +563,7 @@ void CGMailInfo::UpdateRecentSenders() {
         for (j = 0; j < CGMailInfo::m_numInboxItems; j++) {
             MailboxMessageInfo* message = CGMailInfo::m_inbox.m_data[j];
 
-            if (message->m_flags & 0x1) {
+            if (message->m_flags & MailboxMessageInfo::FLAGS::READ) {
                 continue;
             }
 
@@ -580,7 +580,7 @@ void CGMailInfo::UpdateRecentSenders() {
             sender.m_timeLeft = 0.0f;
             sender.m_guid = WOWGUID();
             sender.m_entry = 0;
-            sender.m_messageType = 0;
+            sender.m_messageType = MAIL_MESSAGE_TYPE_NORMAL;
             sender.m_stationery = 0;
             changed = true;
         }
@@ -637,7 +637,7 @@ void CGMailInfo::SetMailCopied(uint32_t messageID) {
         MailboxMessageInfo* message = CGMailInfo::m_inbox.m_data[i];
 
         if (message->m_messageID == static_cast<int32_t>(messageID)) {
-            message->m_flags |= 0x4;
+            message->m_flags |= MailboxMessageInfo::FLAGS::COPIED;
             FrameScript_SignalEvent(SCRIPT_EVENT_MAIL_INBOX_UPDATE, nullptr);
             return;
         }
@@ -675,7 +675,7 @@ static int32_t QSortStationery(const void* a, const void* b) {
     const StationeryInfo* infoB = *static_cast<StationeryInfo* const*>(b);
 
     if (infoA->m_isDefault != infoB->m_isDefault) {
-        return 2 * (infoA->m_isDefault == 0) - 1;
+        return infoA->m_isDefault ? -1 : 1;
     }
 
     if (infoA->m_itemGUID && !infoB->m_itemGUID) {
@@ -694,15 +694,15 @@ static int32_t QSortStationery(const void* a, const void* b) {
             return 0;
         }
 
-        return 2 * (statsA == nullptr) - 1;
+        return statsA == nullptr ? 1 : -1;
     }
 
     if (!statsB) {
-        return 2 * (statsA == nullptr) - 1;
+        return statsA == nullptr ? 1 : -1;
     }
 
     if (statsA->m_buyPrice != statsB->m_buyPrice) {
-        return 2 * (statsA->m_buyPrice >= statsB->m_buyPrice) - 1;
+        return statsA->m_buyPrice >= statsB->m_buyPrice ? 1 : -1;
     }
 
     return SStrSortUTF8I(statsA->GetName(0), statsB->GetName(0), STORM_MAX_STR);
@@ -724,7 +724,7 @@ static void InboxAuctionItemQueryCallback(int32_t id, const WOWGUID& guid, void*
 // VERIFY: 5312eb4e manual
 // OFFSET: 0x0056F520
 void CGMailInfo::ParseInboxSubject(MailboxMessageInfo* message) {
-    if (message->m_messageType == 2) {
+    if (message->m_messageType == MAIL_MESSAGE_TYPE_AUCTION) {
         int32_t itemID = SStrToInt(message->m_invoiceSubject);
         const char* field = SStrChr(message->m_invoiceSubject, ':');
         uint32_t type = 0;
@@ -768,7 +768,7 @@ void CGMailInfo::ParseInboxSubject(MailboxMessageInfo* message) {
         const char* format;
 
         switch (type) {
-            case 0: {
+            case CGMailInfo::INVOICE_TYPE::OUTBID: {
                 format = FrameScript_GetText("AUCTION_OUTBID_MAIL_SUBJECT", -1, GENDER_NOT_APPLICABLE);
                 break;
             }
@@ -783,13 +783,13 @@ void CGMailInfo::ParseInboxSubject(MailboxMessageInfo* message) {
                 break;
             }
 
-            case 3: {
+            case CGMailInfo::INVOICE_TYPE::EXPIRED: {
                 format = FrameScript_GetText("AUCTION_EXPIRED_MAIL_SUBJECT", -1, GENDER_NOT_APPLICABLE);
                 break;
             }
 
-            case 4:
-            case 5: {
+            case CGMailInfo::INVOICE_TYPE::REMOVED:
+            case CGMailInfo::INVOICE_TYPE::REMOVED_UNKNOWN_5: {
                 format = FrameScript_GetText("AUCTION_REMOVED_MAIL_SUBJECT", -1, GENDER_NOT_APPLICABLE);
                 break;
             }
@@ -821,10 +821,10 @@ void CGMailInfo::ParseInboxSubject(MailboxMessageInfo* message) {
         return;
     }
 
-    if (message->m_messageType == 5) {
+    if (message->m_messageType == MAIL_MESSAGE_TYPE_CALENDAR) {
         const char* format;
 
-        if (message->m_flags & 0x100) {
+        if (message->m_flags & MailboxMessageInfo::FLAGS::CALENDAR_INVITE_REMOVED) {
             format = FrameScript_GetText("CALENDAR_INVITE_REMOVED_MAIL_SUBJECT", -1, GENDER_NOT_APPLICABLE);
         } else {
             format = FrameScript_GetText("CALENDAR_EVENT_REMOVED_MAIL_SUBJECT", -1, GENDER_NOT_APPLICABLE);
@@ -856,7 +856,7 @@ void CGMailInfo::RemoveMoney(uint32_t messageID) {
     CGMailInfo::m_inbox.m_data[i]->m_money = 0;
     MailboxMessageInfo* message = CGMailInfo::m_inbox.m_data[i];
 
-    if ((message->m_messageType == 2 || (message->m_flags & 0x8) || (!SStrLen(message->m_body) && !message->m_mailTemplateID)) && !message->m_deletePending && !message->m_money && !GetNumAttachments(message)) {
+    if ((message->m_messageType == MAIL_MESSAGE_TYPE_AUCTION || (message->m_flags & MailboxMessageInfo::FLAGS::COD_PAYMENT) || (!SStrLen(message->m_body) && !message->m_mailTemplateID)) && !message->m_deletePending && !message->m_money && !GetNumAttachments(message)) {
         CDataStore msg;
         msg.Put(static_cast<uint32_t>(CMSG_MAIL_DELETE));
         msg.Put(CGMailInfo::m_object.m_guid);
@@ -909,7 +909,7 @@ void CGMailInfo::RemoveItem(uint32_t messageID, uint32_t itemGuid) {
     memset(attachment, 0, sizeof(*attachment));
     message->m_cod = 0;
 
-    if ((message->m_messageType == 2 || (message->m_flags & 0x8) || (!SStrLen(message->m_body) && !message->m_mailTemplateID)) && !message->m_deletePending && !message->m_money && !GetNumAttachments(message)) {
+    if ((message->m_messageType == MAIL_MESSAGE_TYPE_AUCTION || (message->m_flags & MailboxMessageInfo::FLAGS::COD_PAYMENT) || (!SStrLen(message->m_body) && !message->m_mailTemplateID)) && !message->m_deletePending && !message->m_money && !GetNumAttachments(message)) {
         CDataStore msg;
         msg.Put(static_cast<uint32_t>(CMSG_MAIL_DELETE));
         msg.Put(CGMailInfo::m_object.m_guid);
@@ -934,7 +934,7 @@ bool CGMailInfo::CanComplain(uint32_t index) {
     }
 
     MailboxMessageInfo* message = CGMailInfo::m_inbox.m_data[index];
-    return message && !message->m_messageType && !(message->m_flags & 0x2) && message->m_stationery != CGMailInfo::GM_STATIONERY_ID && message->m_sender != player->m_obj->m_guid && !FriendList::s_friendList->IsFriend(message->m_sender);
+    return message && message->m_messageType == MAIL_MESSAGE_TYPE_NORMAL && !(message->m_flags & MailboxMessageInfo::FLAGS::RETURNED) && message->m_stationery != CGMailInfo::GM_STATIONERY_ID && message->m_sender != player->m_obj->m_guid && !FriendList::s_friendList->IsFriend(message->m_sender);
 }
 
 // VERIFY: 56c85263 auto
@@ -957,7 +957,7 @@ void CGMailInfo::Complain(uint32_t index) {
     }
 
     if (FriendList::s_friendList->IsComplained(message->m_sender)) {
-        CGChat::AddChatMessage(FrameScript_GetText("COMPLAINT_ADDED", -1, GENDER_NOT_APPLICABLE), 0, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
+        CGChat::AddChatMessage(FrameScript_GetText("COMPLAINT_ADDED", -1, GENDER_NOT_APPLICABLE), CHAT_MSG_SYSTEM, nullptr, 0, nullptr, nullptr, nullptr, WOWGUID(), 0, WOWGUID(), 0, false, nullptr);
         return;
     }
 
@@ -1023,7 +1023,7 @@ int32_t CGMailInfo::SetSendMoney(uint32_t money) {
 // VERIFY: e2b77feb manual
 // OFFSET: 0x0056FE30
 void CGMailInfo::MarkAsRead(uint32_t index) {
-    if (index >= CGMailInfo::m_numInboxItems || (CGMailInfo::m_inbox.m_data[index]->m_flags & 0x1)) {
+    if (index >= CGMailInfo::m_numInboxItems || (CGMailInfo::m_inbox.m_data[index]->m_flags & MailboxMessageInfo::FLAGS::READ)) {
         return;
     }
 
@@ -1033,14 +1033,14 @@ void CGMailInfo::MarkAsRead(uint32_t index) {
     msg.Put(static_cast<uint32_t>(CGMailInfo::m_inbox.m_data[index]->m_messageID));
     msg.Finalize();
     ClientServices::Send2(&msg);
-    CGMailInfo::m_inbox.m_data[index]->m_flags |= 0x1;
+    CGMailInfo::m_inbox.m_data[index]->m_flags |= MailboxMessageInfo::FLAGS::READ;
     CGMailInfo::UpdateRecentSenders();
 
     if (fabs(CGMailInfo::m_nextMailTime) < 0.00000023841858f) {
         uint32_t i;
 
         for (i = 0; i < CGMailInfo::m_numInboxItems; i++) {
-            if (!(CGMailInfo::m_inbox.m_data[i]->m_flags & 0x1)) {
+            if (!(CGMailInfo::m_inbox.m_data[i]->m_flags & MailboxMessageInfo::FLAGS::READ)) {
                 break;
             }
         }
@@ -1089,7 +1089,7 @@ bool CGMailInfo::AddItemToOutgoingMail(uint32_t index, WOWGUID item, WOWGUID con
     }
 
     if (object->IsBound()) {
-        if (stats->m_bonding == 4) {
+        if (stats->m_bonding == ITEM_BINDING::ITEM_BINDING_QUEST) {
             CGGameUI::DisplayError(ERR_MAIL_QUEST_ITEM);
             return false;
         }
@@ -1148,7 +1148,7 @@ bool CGMailInfo::AddItemToOutgoingMail(uint32_t index, WOWGUID item, WOWGUID con
     if (player) {
         CGItem_C::ItemPurchaseData* purchase = object->m_itemPurchaseData;
 
-        if (purchase && static_cast<int32_t>(purchase->m_refundTimeLeft - player->GetPlayedTime() + 7200) > 0 && !object->HasEnchantments()) {
+        if (purchase && static_cast<int32_t>(purchase->m_purchasePlayedTime - player->GetPlayedTime() + CGItem_C::ItemPurchaseData::REFUND_PERIOD_SECONDS) > 0 && !object->HasEnchantments()) {
             CGMailInfo::m_lockSendItems = 1;
             FrameScript_SignalEvent(SCRIPT_EVENT_MAIL_LOCK_SEND_ITEMS, "%d%s", sendIndex + 1, CGTooltip::GetItemHyperlinkString(object));
         }
@@ -1367,8 +1367,8 @@ bool CGMailInfo::IsSendItem(WOWGUID item) {
 // OFFSET: 0x0056D960
 const char* GetSenderName(int32_t entry, int32_t type, WOWGUID guid, int32_t stationery) {
     switch (type) {
-        case 0:
-        case 5: {
+        case MAIL_MESSAGE_TYPE_NORMAL:
+        case MAIL_MESSAGE_TYPE_CALENDAR: {
             if (stationery == CGMailInfo::GM_STATIONERY_ID) {
                 return FrameScript_GetText("GM_EMAIL_NAME", -1, GENDER_NOT_APPLICABLE);
             }
@@ -1377,7 +1377,7 @@ const char* GetSenderName(int32_t entry, int32_t type, WOWGUID guid, int32_t sta
             return name ? name->m_name : nullptr;
         }
 
-        case 2: {
+        case MAIL_MESSAGE_TYPE_AUCTION: {
             AuctionHouseRec* auctionHouse = g_auctionHouseDB.GetRecord(entry);
 
             if (auctionHouse) {
@@ -1387,7 +1387,7 @@ const char* GetSenderName(int32_t entry, int32_t type, WOWGUID guid, int32_t sta
             break;
         }
 
-        case 3: {
+        case MAIL_MESSAGE_TYPE_CREATURE: {
             WOWGUID none = WOWGUID();
             CreatureStats_C* stats = g_creatureDBCache.GetRecord(entry, none, &SenderNameQueryCallback, nullptr, false);
 
@@ -1398,7 +1398,7 @@ const char* GetSenderName(int32_t entry, int32_t type, WOWGUID guid, int32_t sta
             break;
         }
 
-        case 4: {
+        case MAIL_MESSAGE_TYPE_GAMEOBJECT: {
             WOWGUID none = WOWGUID();
             GameObjectStats_C* stats = g_gameObjectDBCache.GetRecord(entry, none, &SenderNameQueryCallback, nullptr, false);
 
@@ -1451,7 +1451,7 @@ int32_t Packet_MSG_QUERY_NEXT_MAIL_TIME(void* param, NETMESSAGE msgId, uint32_t 
         sender.m_timeLeft = 0.0f;
         sender.m_guid = WOWGUID();
         sender.m_entry = 0;
-        sender.m_messageType = 0;
+        sender.m_messageType = MAIL_MESSAGE_TYPE_NORMAL;
         sender.m_stationery = 0;
     }
 
