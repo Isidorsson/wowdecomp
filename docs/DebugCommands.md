@@ -77,7 +77,7 @@ Open the console with the `~` key (`²` on AZERTY keyboards).
 
 | Command | Status | Notes |
 |---|---|---|
-| `DebugTargetPath` (CVar) | works | When set to 1, draws the movement path of the locked target and of the player, as 0.5.3 did. For flying (Catmull-Rom) splines, including taxi flights, it draws green spheres at the control points and a white line along the curve. Ground moves get circles projected on the ground (green at the start, red at each path point, 1 yard across as in 0.5.3) and, added by the port, a white line draped on the ground through the points. The last path stays drawn after the unit stops, as in 0.5.3. Port addition: while the player rides a boat or zeppelin, its path on the current map is drawn like a flight path. |
+| `DebugTargetPath` (CVar) | works | When set to 1, draws the movement path of the locked target and of the player, as 0.5.3 did (no later client has it). Flying (Catmull-Rom) splines, including taxi flights: green spheres at the control points and a white line along the curve. Ground moves: circles projected on the ground, green at the start and red at every spline point, 1 yard across as in 0.5.3 (no spheres or line in 0.5.3). The port centers the circles on the ground below each point and adds a white line from start to end draped on the ground. The last path stays drawn after the unit stops, as in 0.5.3. Port addition: while the player rides a boat or zeppelin, its path on the current map is drawn like a flight path. |
 | `CombatDebugForceActionOn` / `Off` | stub | |
 | `CombatDebugForceActionOtherOn` / `Off` | stub | |
 | `CombatDebugShowFlags` | stub | |
