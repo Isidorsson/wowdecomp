@@ -10,6 +10,7 @@ constexpr size_t OPTION_ORDER = 5;
 constexpr size_t REQ_TYPE = 1;
 constexpr size_t REQ_CLASS_MASK = 2;
 constexpr uint32_t REQ_AT_CREATION = 0x1;
+constexpr uint32_t LAST_CLASSIC_CLASS = 11;   // Druid.
 
 struct ClassicBody {
     uint32_t race;
@@ -138,6 +139,25 @@ std::set<uint32_t> PlayerChoices(const CustomizationIndex& index, const RetailPl
         chosen.insert(allowed[at]);
     }
     return chosen;
+}
+
+// A look value may pick any allowed choice of its option; every other option shows its first (PlayerChoices).
+std::vector<uint32_t> PlayerTextureFiles(const CustomizationIndex& index, const RetailPlayerRequirements& requirements, const LookOptions& look,
+    const std::vector<uint32_t>& options) {
+    std::set<uint32_t> choices;
+    for (uint32_t classId = 1; classId <= LAST_CLASSIC_CLASS; classId++) {
+        for (uint32_t option : options) {
+            std::vector<uint32_t> allowed = AllowedChoices(index, requirements, option, classId);
+            bool picked = std::find(look.begin(), look.end(), option) != look.end();
+            choices.insert(allowed.begin(), picked || allowed.empty() ? allowed.end() : allowed.begin() + 1);
+        }
+    }
+
+    std::set<uint32_t> files;
+    for (const ChosenMaterial& material : index.LookOf(choices).materials) {
+        files.insert(material.file);
+    }
+    return { files.begin(), files.end() };
 }
 
 }

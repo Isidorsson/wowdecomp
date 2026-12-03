@@ -160,6 +160,24 @@ TEST(PlayerChoicesClampAValuePastTheAllowedChoices) {
     CHECK(Choices({ 1, 0, WARRIOR, 9, 7, 0, 0, 0 }) == std::set<uint32_t>({ 3, 101, 200 }));
 }
 
+// Skin 5 is a transmog's, which no class may pick; skin 4 is a death knight's, without a material of its own.
+TEST(PlayerTextureFilesAreWhatAnyClassMayShow) {
+    CustomizationIndex index = Index(HumanMaleTables());
+    std::vector<uint32_t> all = { 900061, 900062, 900072, 900081, 900082, 900083, 900092 };
+
+    CHECK(Retail::PlayerTextureFiles(index, Requirements(), HUMAN_MALE_LOOK, { FACE, SKIN, HAIR }) == all);
+    CHECK(Retail::PlayerTextureFiles(index, Requirements(), HUMAN_MALE_LOOK, {}).empty());
+}
+
+TEST(PlayerTextureFilesOfAnOptionOutsideTheLookAreItsFirstChoices) {
+    CustomizationIndex index = Index(HumanMaleTables());
+    LookOptions skinOnly = { SKIN, 0, 0, 0, 0 };
+    std::vector<uint32_t> files = Retail::PlayerTextureFiles(index, Requirements(), skinOnly, { FACE, SKIN, HAIR });
+
+    CHECK(std::find(files.begin(), files.end(), 900061) != files.end());
+    CHECK(std::find(files.begin(), files.end(), 900072) == files.end());
+}
+
 TEST(OptionsOutsideTheLookTakeTheirFirstAllowedChoice) {
     CustomizationIndex index = Index(HumanMaleTables());
     LookOptions skinOnly = { SKIN, 0, 0, 0, 0 };

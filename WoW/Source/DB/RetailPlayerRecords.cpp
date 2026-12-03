@@ -47,7 +47,7 @@ static bool PlayerDisplayRace(int32_t displayId, uint32_t& race, uint32_t& sex) 
     return false;
 }
 
-// Once per race and sex; a body the tables cannot give keeps the installed one, with one warning.
+// Once per race and sex; a body or texture that cannot be had keeps the installed body, with one warning.
 static int32_t BodyModelOf(uint32_t race, uint32_t sex) {
     std::lock_guard<std::mutex> lock(s_mutex);
     auto [found, added] = s_bodyModels.try_emplace(race * 2 + sex, 0);
@@ -58,7 +58,7 @@ static int32_t BodyModelOf(uint32_t race, uint32_t sex) {
         Retail::PlayerAppearance appearance;
         appearance.race = race;
         appearance.sex = sex;
-        if (source.PlayerBody(appearance, plan, error)) {
+        if (source.PlayerBody(appearance, plan, error) && source.PlayerBodyDraws(race, sex, error)) {
             found->second = static_cast<int32_t>(Retail::SyntheticNpcBodyModelId(plan.retailModelId));
         } else {
             source.Warn("race " + std::to_string(race) + " sex " + std::to_string(sex) + " keeps the installed body: " + error);

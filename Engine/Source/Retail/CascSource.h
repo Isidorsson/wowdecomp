@@ -125,6 +125,10 @@ class CascSource {
     // player tables; false with the reason when one is missing.
     bool PlayerBody(const PlayerAppearance& appearance, PlayerBodyPlan& plan, std::string& error);
 
+    // Whether any player of race and sex can be drawn on its retail body: the body reads, and every texture a look may
+    // show is held or can be fetched; false with the reason.
+    bool PlayerBodyDraws(uint32_t race, uint32_t sex, std::string& error);
+
     // The geoset ids of a retail model's first view (its SFID skin), read once per model; empty when unreadable,
     // which a warning explains.
     const std::vector<uint32_t>& ModelGeosets(uint32_t fileDataId);
@@ -247,6 +251,8 @@ class CascSource {
     HelmFit FitFor(uint32_t race, uint32_t gender);
     HelmFit ChooseFit(uint32_t race, uint32_t gender);
     bool ReadOriginal(uint32_t fileDataId, std::vector<uint8_t>& bytes, std::string& error);
+    // Whether a read of the file needs no storage, without reading it.
+    bool Holds(uint32_t fileDataId);
     // A .db2 table: blocks encrypted with a missing key come back zero-filled, which Db2Table skips by section.
     bool ReadTable(uint32_t fileDataId, std::vector<uint8_t>& bytes, std::string& error);
     bool ReadCached(uint32_t fileDataId, uint32_t openFlags, std::vector<uint8_t>& bytes, std::string& error);

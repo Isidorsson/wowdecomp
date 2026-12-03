@@ -2,6 +2,7 @@
 #include <set>
 #include "Engine/Source/Retail/BakeBlp.h"
 #include "Engine/Source/Retail/RetailComposite.h"
+#include "Engine/Source/Retail/RetailPlayerBody.h"
 
 // Players on retail bodies (RetailPlayerBody.h): the body and look of an appearance, and its skin composed by
 // retail's texture layers and served under PlayerSkinName.
@@ -88,6 +89,36 @@ bool CascSource::PlayerBody(const PlayerAppearance& appearance, PlayerBodyPlan& 
     LookOptions look = {};
     LookOptionsOf(chrModel, look);
     plan.look = index.LookOf(PlayerChoices(index, this->m_playerRequirements, look, this->m_playerOptions.Options(chrModel), appearance));
+    return true;
+}
+
+bool CascSource::PlayerBodyDraws(uint32_t raceId, uint32_t sex, std::string& error) {
+    PlayerAppearance appearance;
+    appearance.race = raceId;
+    appearance.sex = sex;
+    PlayerBodyPlan plan;
+    if (!this->PlayerBody(appearance, plan, error)) {
+        return false;
+    }
+    if (this->ModelGeosets(plan.fileDataId).empty()) {
+        error = "its body " + std::to_string(plan.fileDataId) + " cannot be read";
+        return false;
+    }
+
+    uint32_t chrModel = this->Races()->Race(raceId)->chrModels[sex];
+    LookOptions look = {};
+    LookOptionsOf(chrModel, look);
+    std::vector<uint32_t> files = PlayerTextureFiles(this->NpcTables()->Customization(), this->m_playerRequirements, look, this->m_playerOptions.Options(chrModel));
+    FileAccess access;
+    access.held = [this](uint32_t file) { return this->Holds(file); };
+    access.read = [this](uint32_t file, std::string& readError) {
+        std::vector<uint8_t> bytes;
+        return this->ReadOriginal(file, bytes, readError);
+    };
+    if (!FilesCanBeHad(files, access, error)) {
+        error = "its textures cannot be read: " + error;
+        return false;
+    }
     return true;
 }
 

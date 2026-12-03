@@ -72,6 +72,10 @@ std::vector<uint32_t> AllowedChoices(const CustomizationIndex& index, const Reta
 std::set<uint32_t> PlayerChoices(const CustomizationIndex& index, const RetailPlayerRequirements& requirements, const LookOptions& look,
     const std::vector<uint32_t>& options, const PlayerAppearance& appearance);
 
+// Every texture file a player of any class may show on a body with options, each once, ascending.
+std::vector<uint32_t> PlayerTextureFiles(const CustomizationIndex& index, const RetailPlayerRequirements& requirements, const LookOptions& look,
+    const std::vector<uint32_t>& options);
+
 }
 
 #endif

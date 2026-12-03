@@ -45,6 +45,11 @@ bool CascSource::ReadTable(uint32_t id, std::vector<uint8_t>& bytes, std::string
     return this->ReadCached(id, CASC_STRICT_DATA_CHECK | CASC_OVERCOME_ENCRYPTED, bytes, error);
 }
 
+bool CascSource::Holds(uint32_t id) {
+    DecodedCacheHead head;
+    return this->m_memory.Has(id) || PeekDecodedCache(SeedEntryPath(this->m_config, id), head) || PeekDecodedCache(DecodedCachePath(this->m_config, id), head);
+}
+
 // Only a miss in the seed and the decoded cache waits for the storage, so a hit never waits for an open or another
 // thread's fetch. The seed is read first and never written, touched or trimmed.
 bool CascSource::ReadCached(uint32_t id, uint32_t openFlags, std::vector<uint8_t>& bytes, std::string& error) {
