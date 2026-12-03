@@ -128,7 +128,7 @@ inline Retail::ArmourTables RealArmourTables() {
     return tables;
 }
 
-// An ItemSparse row of layout 1C17D17F as plain columns for PlainTable (no strings, no stats): 0 but what is set.
+// An ItemSparse row of layout 6FCC3191 as plain columns for PlainTable (no strings, no stats): 0 but what is set.
 struct PlainSparse {
     uint32_t quality = 0;
     uint32_t inventoryType = 0;
@@ -142,7 +142,7 @@ struct PlainSparse {
 };
 
 inline std::vector<uint32_t> PlainSparseWidths() {
-    std::vector<uint32_t> widths(67, 1);
+    std::vector<uint32_t> widths(68, 1);
     widths[14] = widths[15] = widths[16] = 10;
     widths[21] = widths[42] = 2;
     widths[27] = 5;

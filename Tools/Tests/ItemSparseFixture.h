@@ -7,7 +7,8 @@
 
 // Real ItemSparse bytes of the pinned 12.1.5 build (layout 1C17D17F, FileDataID 1572924): its 67 field and column
 // metas as the file has them, and the sparse records of Judgment Breastplate (16958) and Onyxia Scale Cloak (15138),
-// taken from the CASC read (scratchpad s2aw). Strings are inline; ID is not in the record.
+// taken from the CASC read (scratchpad s2aw). Strings are inline; ID is not in the record. Layout 6FCC3191 (12.1.7) only
+// adds a column at the end.
 
 inline std::vector<Wdc5Column> ItemSparseColumns() {
     return {

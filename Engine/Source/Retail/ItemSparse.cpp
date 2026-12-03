@@ -3,7 +3,7 @@
 
 namespace Retail {
 
-// Physical columns of layout 1C17D17F (ID is noninline).
+// Physical columns of layout 6FCC3191 (ID is noninline).
 enum ItemSparseColumn : size_t {
     DISPLAY_LANG = 4,
     DAMAGE_VARIANCE = 6,

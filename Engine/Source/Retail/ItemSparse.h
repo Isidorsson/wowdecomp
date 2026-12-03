@@ -9,10 +9,10 @@
 
 namespace Retail {
 
-// ItemSparse, the sparse table of every item's name, level, stats and sockets (WoWDBDefs layout 1C17D17F, 12.0.7 to
-// 12.1.5). Its stats are allocations, not values: StatBudget.h turns them into values at an item level.
+// ItemSparse, the sparse table of every item's name, level, stats and sockets (WoWDBDefs layout 6FCC3191,
+// 12.1.7). Its stats are allocations, not values: StatBudget.h turns them into values at an item level.
 constexpr uint32_t ITEM_SPARSE_FDID = 1572924;
-constexpr uint32_t ITEM_SPARSE_LAYOUT = 0x1C17D17F;
+constexpr uint32_t ITEM_SPARSE_LAYOUT = 0x6FCC3191;
 constexpr size_t ITEM_STAT_SLOTS = 10;
 constexpr size_t ITEM_SOCKETS = 3;
 

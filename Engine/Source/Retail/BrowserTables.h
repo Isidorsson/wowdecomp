@@ -15,7 +15,7 @@ namespace Retail {
 constexpr uint32_t CREATURE_FDID = 841631;
 constexpr uint32_t CREATURE_LAYOUT = 0x6E14C900;
 constexpr uint32_t ITEM_FDID = 841626;
-constexpr uint32_t ITEM_LAYOUT = 0x996192AA;
+constexpr uint32_t ITEM_LAYOUT = 0x9A2A4834;
 constexpr uint32_t ITEM_SEARCH_NAME_FDID = 1273408;
 constexpr uint32_t ITEM_SEARCH_NAME_LAYOUT = 0x4516C8B0;
 constexpr uint32_t ITEM_MODIFIED_APPEARANCE_FDID = 982457;

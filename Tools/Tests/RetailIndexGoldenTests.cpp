@@ -74,7 +74,7 @@ Db2Table GoldenSparse() {
 // 17, so items with and without stats, both set sources and models of several users are all in it.
 RetailIndex GoldenIndex() {
     BrowserFixture f = MakeBrowserFixture();
-    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(15, 1), {
+    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(16, 1), {
         ItemRow(12939, 2, 7, 1, 22, 135350),
         ItemRow(12940, 2, 7, 1, 21, 135353),
         ItemRow(15138, 4, 1, 7, 16, 0),

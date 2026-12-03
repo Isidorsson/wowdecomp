@@ -125,9 +125,9 @@ struct BrowserFixture {
     }
 };
 
-// Item: ClassID 0, SubclassID 1, Material 2, InventoryType 3, SheatheType 4, IconFileDataID 6.
+// Item: ClassID 0, SubclassID 1, Material 2, InventoryType 3, SheatheType 4, ItemPetFoodID 5, IconFileDataID 7.
 inline TextRow ItemRow(uint32_t id, uint32_t classId, uint32_t subclass, uint32_t material, uint32_t inventoryType, uint32_t icon, uint32_t sheathe = 0) {
-    return { id, { classId, subclass, material, inventoryType, sheathe, 255, icon } };
+    return { id, { classId, subclass, material, inventoryType, sheathe, 0, 255, icon } };
 }
 
 // ItemSearchName: Display 0, OverallQualityID 1, ExpansionID 2, AllowableClass 5, ItemLevel 10.
@@ -163,7 +163,7 @@ inline BrowserFixture MakeBrowserFixture() {
     f.creatureDisplays[3259] = { 7661, 1011653, 1.5f, 0, 0, 0, 0, 0 };   // No creature or mount uses it.
     f.creatureDisplays[2404] = { 216, 123456, 1, 0, 0, 0, 0, 0 };
 
-    f.items = TextTable(Retail::ITEM_LAYOUT, std::vector<uint32_t>(15, 1), {
+    f.items = TextTable(Retail::ITEM_LAYOUT, std::vector<uint32_t>(16, 1), {
         ItemRow(12939, 2, 7, 1, 22, 135350),
         ItemRow(12940, 2, 7, 1, 21, 135353),
         ItemRow(19019, 2, 7, 1, 13, 135349, 1),

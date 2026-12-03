@@ -37,7 +37,7 @@ static Db2Table SparseTable(bool withCopy = true) {
 
 static BrowserFixture BuildFixture() {
     BrowserFixture f = MakeBrowserFixture();
-    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(15, 1), {
+    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(16, 1), {
         ItemRow(15138, 4, 1, 7, 16, 0),
         ItemRow(16958, 4, 4, 6, 5, 0),
         ItemRow(16959, 4, 4, 6, 5, 0),
@@ -173,7 +173,7 @@ TEST(ItemBuildWritesRetailArmourUnlessAskedToKeepTheBases) {
 // Void-Touched Sacrificial Knife (263901): a caster dagger of item level 246 with a plain ItemSparse row.
 static RetailIndex WeaponIndex(const PlainSparse& sparse) {
     BrowserFixture f = BuildFixture();
-    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(15, 1), { ItemRow(263901, 2, 15, 1, 13, 0) });
+    f.items = TextTable(ITEM_LAYOUT, std::vector<uint32_t>(16, 1), { ItemRow(263901, 2, 15, 1, 13, 0) });
     std::vector<uint32_t> searchWidths(11, 1);
     searchWidths.push_back(5);
     searchWidths.push_back(2);
