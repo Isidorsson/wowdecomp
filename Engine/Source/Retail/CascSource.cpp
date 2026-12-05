@@ -9,6 +9,7 @@
 #include "Engine/Source/Retail/Db2Table.h"
 #include "Engine/Source/Retail/HelmFit.h"
 #include "Engine/Source/Retail/RetailModel.h"
+#include "Engine/Source/Retail/WindTables.h"
 #include <cstring>
 
 namespace Retail {
@@ -555,6 +556,14 @@ void CascSource::ReadDisplayTables() {
         }
         this->m_displayTablesLoaded = true;
     });
+}
+
+bool CascSource::LoadWindTables(M2Wind::Tables& out, std::string& error) {
+    Db2Table windSettings;
+    Db2Table weather;
+    Db2Table areas;
+    return this->ReadTables({ { WIND_SETTINGS_FDID, &windSettings }, { WEATHER_FDID, &weather }, { AREA_TABLE_FDID, &areas } }, error)
+        && ReadWindTables(windSettings, weather, areas, out, error);
 }
 
 bool CascSource::LoadCreatureTables(std::string& error) {

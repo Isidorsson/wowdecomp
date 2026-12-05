@@ -56,6 +56,7 @@ add_library(RetailCore STATIC
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/BrowserBuild.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/ItemChoices.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/DisplayAudit.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Retail/WindTables.cpp
 )
 target_include_directories(RetailCore PUBLIC ${CMAKE_SOURCE_DIR})
 # The Windows Compression API, for the converted cache.

@@ -162,6 +162,7 @@
 #include "Engine/Source/Event/CFocusEvent.h"
 #include "Engine/Source/Frame/CLayoutFrame.h"
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/Scrn/Scrn.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Camera.h"
@@ -4177,6 +4178,7 @@ void CGGameUI::NewZoneFeedback(int32_t areaId, int32_t subzoneId, int32_t wmoGro
     CGGameUI::m_areaID = areaId;
     CGGameUI::m_subzoneID = subzoneId;
     CGGameUI::m_wmoGroupID = wmoGroupId;
+    M2Wind::SetArea(static_cast<uint32_t>(subzoneId > 0 ? subzoneId : (areaId > 0 ? areaId : 0)));
 
     if (!hadArea) {
         CGWorldMap::SetMapToCurrentZone(0);
@@ -6670,6 +6672,7 @@ int32_t CGGameUI::MessageHandler(void* param, NETMESSAGE msgId, uint32_t time, C
             }
 
             World::s_weather->SetType(type, intensity, rec, abrupt == 0, transition);
+            M2Wind::SetWeather(rec ? weatherId : 0);
 
             if (soundKitId <= 0) {
                 soundKitId = -1;

@@ -32,4 +32,4 @@ license and say so in an SPDX line at their top:
 | Files | Ported from |
 | --- | --- |
 | `WoW/Source/WorldClient/ModernWmo.*`, `WoW/Source/WorldClient/ModernWmoLoad.*`, `Tools/Tests/ModernWmoTests.cpp` | wxl-modern-wmo, branch `dev`, commit `ba6c6d9b` |
-| `Engine/Source/Model2/ModernM2/` (rig reader, solver, wind field: kept as upstream lays them out), `Engine/Source/Model2/M2Physics*`, `Engine/Source/Model2/M2Wind.*`, `Tools/Tests/ModernM2/` | wxl-modern-m2, branch `dev`, commit `d63e6d52` |
+| `Engine/Source/Model2/ModernM2/` (rig reader, solver, wind field: kept as upstream lays them out), `Engine/Source/Model2/M2Physics*`, `Engine/Source/Model2/M2Wind*`, `Engine/Source/Retail/WindTables.*`, `Tools/Tests/ModernM2/`, `Tools/Tests/WindTablesTests.cpp` | wxl-modern-m2, branch `dev`, commit `d63e6d52` |

@@ -31,6 +31,7 @@
 #include "Engine/Source/Retail/RetailPlayerLook.h"
 #include "Engine/Source/Retail/RetailPlayerSkin.h"
 #include "Engine/Source/Retail/RetailRaces.h"
+#include "Engine/Source/Model2/M2WindTables.h"
 
 namespace Retail {
 
@@ -97,6 +98,10 @@ class CascSource {
     bool Exists(const char* name, std::string& error);
     bool IsCached(const char* name, uint32_t& size);
     bool Read(const char* name, std::vector<uint8_t>& bytes, std::string& error);
+
+    // Retail's wind rows (WindSettings, Weather, AreaTable) for the model physics' wind. Blocks on the storage: call
+    // it off the main thread.
+    bool LoadWindTables(M2Wind::Tables& out, std::string& error);
 
     // The retail creature displays of the pinned build, read with the default skins on first use. Null without a
     // configured storage or when the creature tables fail, which a warning explains.

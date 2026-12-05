@@ -70,6 +70,7 @@ if (TARGET RetailCore)
         RetailCompositeTests.cpp
         RetailPlayerSkinTests.cpp
         RetailGuildTabardTests.cpp
+        WindTablesTests.cpp
     )
     target_link_libraries(WowdecompTests PRIVATE RetailCore)
     target_sources(WowdecompTests PRIVATE

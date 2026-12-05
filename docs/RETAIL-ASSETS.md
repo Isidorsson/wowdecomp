@@ -233,9 +233,16 @@ points to. A helm fitted onto a 3.3.5 head records the fit, so its rig moves wit
 
 The client simulates the rig each frame (`Engine/Source/Model2/M2Physics*`, ported from WarcraftXL-Extensions'
 wxl-modern-m2): the bodies after the model's own animation, written back to their bones and the bones below them, kept
-apart and off the wearer's legs, and pushed by a breeze (`M2Wind`) in the world scene. Models past 100 yards or past 64
+apart and off the wearer's legs, and pushed by the wind (`M2Wind`) in the world scene. Models past 100 yards or past 64
 a frame keep their animated pose. `modelPhysics 0` leaves every model in its baked pose; `modelWind 0` stills the air.
-What it did goes to `Logs/M2Physics.log` (each rig once, a minute's numbers).
+
+The wind blows by a retail `WindSettings.db2` row (`Engine/Source/Retail/WindTables.*`, read with `Weather.db2` and
+`AreaTable.db2` off the main thread after the first world frame): the weather's row, else the subzone's or zone's own
+(or a parent area's, 8 levels up at most), else row 1. A weather that names no row of its own (rain, snow or sand)
+blows the area's row up to 3 times as hard at full intensity. The weather id is the one the server sends, looked up in
+retail's table. Until the tables are read, or when they cannot be (no install, another layout), the built-in breeze
+(row 1's numbers) blows everywhere. What it did goes to `Logs/M2Physics.log` (each rig once, the tables read, each row
+change, a minute's numbers).
 
 ### Map objects (WMO)
 

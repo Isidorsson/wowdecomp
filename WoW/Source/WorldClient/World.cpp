@@ -25,6 +25,7 @@
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/Os/System.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
@@ -89,6 +90,9 @@
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WoW/Source/WorldClient/MapRenderChunk.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+#include "Engine/Source/Retail/CascSource.h"
+#endif
 #include "WoW/Source/WorldClient/Particulate.h"
 #include "WoW/Source/WorldClient/ShadowQuery.h"
 #include "WoW/Source/WorldClient/SortTable.h"
@@ -125,6 +129,16 @@ static const char* s_zonePaths[11] = {
 
 // STATIC: 0x00ADEED8
 static float s_preloadX = 3.4028235e38f;
+
+// The wind's view of the weather: its blended type and intensity.
+static bool ReadWindWeather(uint32_t& type, float& intensity) {
+    if (!World::s_weather) {
+        return false;
+    }
+    type = World::s_weather->GetType();
+    intensity = World::s_weather->m_intensity;
+    return true;
+}
 
 // STATIC: 0x00ADEEDC
 static float s_preloadY = 3.4028235e38f;
@@ -1703,6 +1717,13 @@ void CWorld::Initialize() {
     CWorld::bLoadSimpleDoodads = 0;
     World::s_m2Scene = M2CreateScene();
     M2Physics::SetWorldScene(World::s_m2Scene);
+    M2Wind::SetWeatherReader(ReadWindWeather);
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    M2Wind::LoadTablesWith([](std::string& error) -> std::shared_ptr<const M2Wind::Tables> {
+        auto tables = std::make_shared<M2Wind::Tables>();
+        return Retail::CascSource::Instance().LoadWindTables(*tables, error) ? tables : nullptr;
+    });
+#endif
 
     for (uint32_t i = 0; i < 8; i++) {
         World::texVect[i].x = 0.0f;
