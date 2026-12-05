@@ -5,16 +5,44 @@
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Services/RibbonCurve.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/C4Vector.h"
+#include <vector>
 
 static const float MIN_EDGE_LIFE_SPAN = 0.25f;
 
 // STATIC: 0x00B2D658
 static int32_t s_ribbonRenderEnable = 1;
+
+uint32_t CRibbonEmitter::s_curveSteps = 0;
+uint32_t CRibbonEmitter::s_curveEdges = 0;
+uint32_t CRibbonEmitter::s_curvePoints = 0;
+
+// Not in the original: a curved draw's vertices and its indices (0, 1, 2, ...), grown as needed.
+static std::vector<CGxVertexPCT> s_curveVertices;
+static std::vector<uint16_t> s_curveIndices;
+
+// The ring's edges as a curve (RibbonCurve.h) into the scratch buffers; the points written, 0 when the ring does not
+// fit one (fewer than two edges, or more points than 16-bit indices reach).
+static uint32_t BuildCurve(const RibbonCurve::Ring& ring, uint32_t steps) {
+    uint32_t edges = ring.Edges();
+    if (!steps || !RibbonCurve::Fits(edges, steps)) {
+        return 0;
+    }
+
+    uint32_t vertexCount = 2 * RibbonCurve::MostPoints(edges, steps);
+    if (s_curveVertices.size() < vertexCount) {
+        s_curveVertices.resize(vertexCount);
+    }
+    while (s_curveIndices.size() < vertexCount) {
+        s_curveIndices.push_back(static_cast<uint16_t>(s_curveIndices.size()));
+    }
+    return RibbonCurve::Subdivide(ring, steps, s_curveVertices.data());
+}
 
 // INLINED
 CRibbonMat::CRibbonMat() {
@@ -474,11 +502,10 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
     world.d2 = world.d2 - this->m_localPos.z;
     g_theGxDevicePtr->XformPushAndSet(GxXform_World, world);
 
-    CGxBuf* vertexBuf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, sizeof(CGxVertexPCT), this->m_gxVertices.Count());
-    CGxBuf* indexBuf = g_theGxDevicePtr->BufStream(GxPoolTarget_Index, sizeof(uint16_t), this->m_gxIndices.Count());
-    GxBufData(vertexBuf, this->m_gxVertices.m_data, sizeof(CGxVertexPCT) * this->m_gxVertices.Count(), 0);
-    GxPrimVertexPtr(vertexBuf, GxVBF_PCT);
-
+    const CGxVertexPCT* vertices = this->m_gxVertices.m_data;
+    uint32_t vertexCount = this->m_gxVertices.Count();
+    const uint16_t* indices = &this->m_gxIndices.m_data[2 * this->m_readPos];
+    uint32_t indexPool = this->m_gxIndices.Count();
     uint32_t indexCount;
 
     if (this->m_readPos >= this->m_writePos) {
@@ -487,7 +514,24 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
         indexCount = 2 * (this->m_writePos - this->m_readPos) + 2;
     }
 
-    GxBufData(indexBuf, &this->m_gxIndices.m_data[2 * this->m_readPos], sizeof(uint16_t) * indexCount, 0);
+    // Not in the original: the edges joined by a curve instead of straight chords, when the draw asks for it.
+    RibbonCurve::Ring ring = { this->m_gxVertices.m_data, this->m_edges.m_data, this->m_edges.Count(), this->m_readPos, this->m_writePos };
+    uint32_t points = BuildCurve(ring, s_curveSteps);
+    s_curveEdges = ring.Edges();
+    s_curvePoints = points;
+    if (points) {
+        vertices = s_curveVertices.data();
+        vertexCount = 2 * points;
+        indices = s_curveIndices.data();
+        indexPool = 2 * points;
+        indexCount = 2 * points;
+    }
+
+    CGxBuf* vertexBuf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, sizeof(CGxVertexPCT), vertexCount);
+    CGxBuf* indexBuf = g_theGxDevicePtr->BufStream(GxPoolTarget_Index, sizeof(uint16_t), indexPool);
+    GxBufData(vertexBuf, vertices, sizeof(CGxVertexPCT) * vertexCount, 0);
+    GxPrimVertexPtr(vertexBuf, GxVBF_PCT);
+    GxBufData(indexBuf, indices, sizeof(uint16_t) * indexCount, 0);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
 
     CGxBatch batch;
@@ -495,7 +539,7 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
     batch.m_start = 0;
     batch.m_count = indexCount;
     batch.m_minIndex = 0;
-    batch.m_maxIndex = this->m_gxVertices.Count() - 1;
+    batch.m_maxIndex = vertexCount - 1;
 
     for (uint32_t i = 0; i < this->m_materials.Count(); i++) {
         g_theGxDevicePtr->RsPush();

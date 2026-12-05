@@ -41,6 +41,13 @@ class CRibbonEmitter {
         INITIAL_ENABLED_MASK = 0xE,
     };
 
+    // Not in the original: the steps Render cuts each segment between two edges into (RibbonCurve.h), 0 for the
+    // client's straight chords. Set around a draw by CM2SceneRender::DrawRibbon.
+    static uint32_t s_curveSteps;
+    // Not in the original: the edges and the curve's points of the last Render, points 0 when it drew chords.
+    static uint32_t s_curveEdges;
+    static uint32_t s_curvePoints;
+
     /* 0000 */ int32_t m_refCount;
     /* 0004 */ TSGrowableArray<float> m_edges; // Ring of edge ages in seconds; newly interpolated ages can be negative.
     /* 0014 */ uint32_t m_writePos; // Next emitted edge's slot.

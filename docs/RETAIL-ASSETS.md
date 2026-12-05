@@ -268,6 +268,14 @@ records to the end of the file with an `RBN1` block after them: each ribbon's re
 textures. The client draws such a ribbon in one pass, its second and third textures at stages 1 and 2, the three
 multiplied as retail's `gpuribbon` does (colour and alpha x4). `modelParticleLayers 0` draws its first texture alone.
 
+Retail draws a ribbon as a curve between each two of its edges, where the client joins them with straight chords, so a
+fast or turning trail showed its corners. The client now draws a retail model's ribbons as a curve too
+(`Engine/Source/Services/RibbonCurve.h`, ported from wxl-modern-m2's `RibbonSpline.hpp`): each side a Hermite cubic
+through the two edges, its tangents from the neighbouring edges over their ages, cut into 4 steps; the colour and
+coordinates read linearly between the two edges. It passes through every edge the client keeps, so nothing the
+emitter keeps changes. `modelRibbonCurve 0` draws the chords, `2` curves every model's ribbons. Each model's first
+curved ribbon is logged to `Logs/M2Particles.log`.
+
 Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available):
 
 - the scale is fixed point with 5 fraction bits; the scroll is fixed point 6.9 with a sign bit, a drift per second of
@@ -277,6 +285,8 @@ Not confirmed, taken from upstream's reading of the fields' names (retail's code
   read it)
 - a ribbon's three textures read its one coordinate set unchanged (retail scales and offsets each by a row of its own,
   made on the CPU)
+- a ribbon's curve: retail makes its cubics and step count on its CPU; the tangents over the edges' ages and the 4
+  steps are upstream's choice. The curve can reach slightly past the bounds the emitter keeps for culling
 - the second and third textures repeat past their edge: the client sets them to wrap, which stays on the texture, so
   another emitter drawing one of them as its own clamped texture would draw it wrapped
 

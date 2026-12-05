@@ -21,6 +21,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
+#include "Engine/Source/Model2/M2RibbonCurve.h"
 
 // STATIC: 0x00A45390
 const CM2SceneRender::FOG_MODE s_fogModes[M2BLEND_COUNT] = { CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_WHITE, CM2SceneRender::FOG_GRAY, CM2SceneRender::FOG_BLACK };
@@ -749,7 +750,12 @@ void CM2SceneRender::DrawRibbon() {
         g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, M2ParticleLayers::COMBINE_REGISTER, ParticleLayers::RIBBON_COMBINE, 1);
     }
 
+    // Not in the original: the ribbon drawn as a curve between its edges (M2RibbonCurve.h).
+    CRibbonEmitter::s_curveSteps = M2RibbonCurve::StepsFor(this->m_curModel);
+    CRibbonEmitter::s_curvePoints = 0;
     this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index]->Render(this->m_curModel->m_frameOfReference);
+    CRibbonEmitter::s_curveSteps = 0;
+    M2RibbonCurve::Drawn(this->m_curModel, this->m_curElement->m_index, CRibbonEmitter::s_curveEdges, CRibbonEmitter::s_curvePoints);
 
     if (layered) {
         g_theGxDevicePtr->RsSet(GxRs_Texture1, nullptr);
