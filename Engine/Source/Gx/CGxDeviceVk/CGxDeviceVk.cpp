@@ -2,6 +2,8 @@
 #if defined(WOWDECOMP_ARCH_64)
 
 #include "Engine/Source/Gx/CGxDeviceVk/CGxDeviceVk.h"
+#include "Engine/Source/Gx/GxBonePaletteRows.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <new>
@@ -914,9 +916,21 @@ void CGxDeviceVk::Draw32(CGxBatch32* batch, int32_t count) {
     }
 }
 
+// The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers
+// takes the same rows, marked to be sent, as D3D9's take the bones.
 void CGxDeviceVk::BonePaletteSet(const C34Matrix* bones, uint32_t count) {
-    if (this->m_vkMade) {
-        this->m_vk->bone_palette(this, reinterpret_cast<const float*>(bones), count);
+    if (!this->m_vkMade) {
+        return;
+    }
+
+    this->m_vk->bone_palette(this, reinterpret_cast<const float*>(bones), count);
+
+    ShadowConstants& vs = CGxDevice::s_shadowConstants[1];
+    uint32_t rows = GxBonePaletteRows(vs.constants, bones, count);
+
+    if (rows) {
+        vs.dirtyMin = std::min(vs.dirtyMin, GX_BONE_PALETTE_FIRST_ROW);
+        vs.dirtyMax = std::max(vs.dirtyMax, GX_BONE_PALETTE_FIRST_ROW + rows - 1);
     }
 }
 

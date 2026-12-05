@@ -14,6 +14,8 @@ add_executable(WowdecompTests
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/BeltBuckle.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/BLPFile/BlpPixels.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Gx/Blit.cpp
+    BonePaletteRowsTests.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Gx/GxBonePaletteRows.cpp
 )
 
 target_include_directories(WowdecompTests PRIVATE ${CMAKE_SOURCE_DIR})
