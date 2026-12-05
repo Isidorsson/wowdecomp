@@ -5,6 +5,7 @@
 #if defined(WOWDECOMP_RETAIL_ASSETS)
 
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
+#include "Engine/Source/BlizzardCore/Source/System/Log/Log.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapObj.h"
@@ -18,6 +19,9 @@
 static_assert(sizeof(SMOGroupInfo) == 32, "EmptyGroup reads MOGI's 32-byte record");
 
 namespace {
+
+// Where the retail loader reports (SFile2-Core); DebugLog is compiled out of release builds.
+constexpr const char* LOG_FILE = "Logs/RetailAssets.log";
 
 // Where CascSource serves a FileDataID (RetailDisplays names models the same way).
 constexpr const char* RETAIL_NAME_FORMAT = "retail\\%u.%s";
@@ -90,8 +94,10 @@ void RebuildRoot(CMapObj* mapObj) {
     std::string error;
     if (!ModernWmo::RebuildRoot(file, size, RetailName, out, error)) {
         // Never left to the client's reader, which reads a root by position.
-        DebugLog("ModernWmo: %s left empty: %s\n", mapObj->m_wmoName, error.c_str());
+        Blizzard::Log::Printf(1, LOG_FILE, "ModernWmo: %s left empty: %s\n", mapObj->m_wmoName, error.c_str());
         out = ModernWmo::EmptyRoot();
+    } else {
+        Blizzard::Log::Printf(1, LOG_FILE, "ModernWmo: rebuilt %s\n", mapObj->m_wmoName);
     }
     mapObj->m_pWmoData = Replace(mapObj->m_pWmoData, out);
     mapObj->m_wmoFileSize = static_cast<int32_t>(out.size());
@@ -114,7 +120,8 @@ bool OpenGroup(CMapObj* mapObj, uint32_t index, char* fileName, size_t size, SFi
             return true;
         }
     }
-    DebugLog("ModernWmo: group %u of %s (%s) is not there, left empty\n", index, mapObj->m_wmoName, fileName);
+    Blizzard::Log::Printf(1, LOG_FILE, "ModernWmo: group %u of %s (%s) is not there, left empty\n", index,
+        mapObj->m_wmoName, fileName);
     return false;
 }
 
@@ -145,10 +152,12 @@ void RebuildGroup(CMapObjGroup* group) {
     }
     uint32_t index = 0;
     if (!rebuiltRoot || !IndexOf(mapObj, group, index)) {
-        DebugLog("ModernWmo: a group of %s left as read: %s\n", mapObj->m_wmoName, reason.c_str());
+        Blizzard::Log::Printf(1, LOG_FILE, "ModernWmo: a group of %s left as read: %s\n", mapObj->m_wmoName,
+            reason.c_str());
         return;
     }
-    DebugLog("ModernWmo: group %u of %s left empty: %s\n", index, mapObj->m_wmoName, reason.c_str());
+    Blizzard::Log::Printf(1, LOG_FILE, "ModernWmo: group %u of %s left empty: %s\n", index, mapObj->m_wmoName,
+        reason.c_str());
     GiveFile(group, EmptyGroupFile(mapObj, index));
 }
 
