@@ -13,6 +13,7 @@
 #include "WoW/Source/WorldClient/World.h"
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
+#include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
@@ -479,6 +480,12 @@ static bool ModelRibbonCurveCallback(CVar* var, const char* oldValue, const char
     return true;
 }
 
+// Not in the original client: the depth fade spike (Engine/Source/Model2/M2DepthFade.h).
+static bool ModelDepthFadeCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2DepthFade::SetMode(SStrToInt(value));
+    return true;
+}
+
 // Not in the original client: retail particles of several textures drawn combined (Engine/Source/Model2/M2ParticleLayers.h).
 static bool ModelParticleLayersCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     M2ParticleLayers::SetOn(SStrToInt(value) != 0);
@@ -749,6 +756,8 @@ void CWorldParam::Initialize() {
     M2ParticleLayers::SetOn(modelParticleLayers->m_intValue != 0);
     CVar* modelRibbonCurve = CVar::Register("modelRibbonCurve", "Draw model ribbons as a curve between their edges: 0 off, 1 retail models, 2 every model", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelRibbonCurveCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2RibbonCurve::SetMode(modelRibbonCurve->m_intValue);
+    CVar* modelDepthFade = CVar::Register("modelDepthFade", "Depth fade spike: 0 off, 2 blended model batches draw the scene's depth (Vulkan)", CVAR_FLAGS::CVAR_NONE, "0", ModelDepthFadeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2DepthFade::SetMode(modelDepthFade->m_intValue);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 

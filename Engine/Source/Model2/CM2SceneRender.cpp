@@ -21,6 +21,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
+#include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 
 // STATIC: 0x00A45390
@@ -471,6 +472,8 @@ void CM2SceneRender::DrawBatch() {
     int32_t sharedVertices = this->m_curModel->m_shared->m_data->m_bones.m_count == 1 && (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES);
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+    // Not in the original: the depth fade spike (M2DepthFade.h).
+    M2DepthFade::Override(this->m_curMaterial);
 
     CGxBatch batch;
     batch.m_primType = GxPrim_Triangles;
