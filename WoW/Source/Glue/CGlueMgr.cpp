@@ -1,5 +1,6 @@
 #include "CGlueMgr.h"
 #include "WarcraftXL/Seams.h"
+#include "WoW/Source/Glue/SavedLogins.h"
 #include "WoW/Source/Glue/Types.h"
 #include <cmath>
 #include <cstdarg>
@@ -376,6 +377,7 @@ void CGlueMgr::LoginServerLogin(const char* username, char* password) {
 
     *dst = '\0';
     SStrUpper(CGlueMgr::m_accountName);
+    SavedLogins::OnLoginRequested(CGlueMgr::m_accountName, password);
 
     FrameScript_SignalEvent(GLUE_EVENT_OPEN_STATUS_DIALOG, "%s", "CANCEL");
     ClientServices::Logon(CGlueMgr::m_accountName, password);
@@ -715,6 +717,7 @@ void CGlueMgr::Resume() {
     SI2::RegisterScriptFunctions();
     AccountMsg_RegisterScriptFunctions();
     CGVideoOptions::RegisterScriptFunctions();
+    SavedLogins::RegisterScriptFunctions();
     CGlueMgr::s_scriptFunctionsLoaded = 1;
     FrameScript_CreateEvents(g_glueScriptEvents, sizeof(g_glueScriptEvents) / sizeof(g_glueScriptEvents[0]));
 
@@ -761,6 +764,7 @@ void CGlueMgr::Resume() {
 #endif
 
             FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
+            SavedLogins::RunLoginScreenScript();
             CGlueMgr::InitializeFFX();
 
             ClientServices::SetMessageHandler(SMSG_CHARACTER_RENAME_RESULT, CGlueMgr::OnCharRenameResult, nullptr);
@@ -1154,6 +1158,7 @@ int32_t CGlueMgr::Idle(const void* data, void* param) {
         }
 
         if (CGlueMgr::m_authenticated) {
+            SavedLogins::OnAuthenticated();
             CGlueMgr::m_idleState = IDLE_NONE;
             CGlueMgr::m_showedDisconnect = 0;
             StartAccountLogin();

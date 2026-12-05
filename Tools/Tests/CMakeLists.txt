@@ -5,6 +5,8 @@ add_executable(WowdecompTests
     ItemGeosetsTests.cpp
     BeltBuckleTests.cpp
     ServerItemRecordsTests.cpp
+    SavedLoginListTests.cpp
+    ${CMAKE_SOURCE_DIR}/WoW/Source/Glue/SavedLoginList.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/ItemGeosets.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/BeltBuckle.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/BLPFile/BlpPixels.cpp
