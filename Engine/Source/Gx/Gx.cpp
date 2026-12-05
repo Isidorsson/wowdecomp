@@ -315,6 +315,15 @@ void GxBonePaletteSet(const C34Matrix* bones, uint32_t count) {
 #endif
 }
 
+bool GxDepthFadeSet(const float* rows) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        return static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->DepthFadeSet(rows);
+    }
+#endif
+    return false;
+}
+
 // Not in the original: a vertex range in 32 bits over a 32-bit index buffer, as CGxBatch holds it otherwise.
 void GxDrawIndexRange(CGxBatch* batch, uint32_t minIndex, uint32_t maxIndex) {
     CGxBuf* indices = g_theGxDevicePtr->m_primIndexBuf;

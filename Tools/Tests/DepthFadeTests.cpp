@@ -2,8 +2,8 @@
 #include "Engine/Source/Model2/M2DepthFadeRule.h"
 #include "Tools/Tests/Check.h"
 
-// The depth fade spike's rules: which model batches read the scene's depth, and the row that makes a depth-buffer
-// value a distance again.
+// The depth fade's rules: which model batches fade, how their blend takes it, and the rows the device reads (the
+// depth row makes a depth-buffer value a distance again).
 
 using namespace M2DepthFadeRule;
 
@@ -68,4 +68,96 @@ TEST(depth_fade_row_gives_the_distance_back) {
 TEST(depth_fade_row_of_an_empty_scene_reads_nothing) {
     Row row = DepthRow(C2, D2, 0.0f, 0.0f);
     CHECK(row.z == 0.0f && row.w == 0.0f);
+}
+
+TEST(depth_fade_row_takes_the_viewport_depth_range) {
+    // A viewport drawing into [0.25, 0.75] of the depth buffer: its values are the projection's squeezed there.
+    Row row = DepthRow(C2, D2, 1920.0f, 1080.0f, 0.25f, 0.75f);
+    CHECK(Near(Distance(row, 0.25f + 0.5f * Raw(10.0f)), 10.0f));
+    CHECK(Near(Distance(row, 0.25f + 0.5f * Raw(123.0f)), 123.0f));
+}
+
+namespace {
+
+Batch Fading() {
+    return { MODE_FADE, true, M2PASS_1, GxBlend_Add, false, false, true, true };
+}
+
+}
+
+TEST(depth_fade_fades_blended_batches_of_the_world) {
+    CHECK(Fades(Fading()));
+    Batch b = Fading();
+    b.pass = M2PASS_2;
+    CHECK(Fades(b));
+}
+
+TEST(depth_fade_leaves_the_rest) {
+    Batch b = Fading();
+    b.mode = MODE_OFF;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.mode = MODE_DEBUG;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.vulkan = false;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.pass = M2PASS_0;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.depthOnly = true;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.writesDepth = true;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.worldScene = false;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.modelFades = false;
+    CHECK(!Fades(b));
+    b = Fading();
+    b.gxBlend = GxBlend_Opaque;
+    CHECK(!Fades(b));
+    b.gxBlend = GxBlend_AlphaKey;
+    CHECK(!Fades(b));
+}
+
+TEST(depth_fade_shares_by_blend) {
+    Share s {};
+    CHECK(ShareOf(GxBlend_Alpha, s) && s.alpha == 1.0f && s.colour == 0.0f);
+    CHECK(ShareOf(GxBlend_Add, s) && s.alpha == 1.0f && s.colour == 0.0f);
+    CHECK(ShareOf(GxBlend_Mod, s) && s.colour == 1.0f && s.neutral == 1.0f);
+    CHECK(ShareOf(GxBlend_Mod2x, s) && s.colour == 1.0f && s.neutral == 0.5f);
+    CHECK(ShareOf(GxBlend_NoAlphaAdd, s) && s.colour == 1.0f && s.neutral == 0.0f);
+    CHECK(ShareOf(GxBlend_BlendAdd, s) && s.colour == 1.0f && s.neutral == 0.0f);
+    CHECK(!ShareOf(GxBlend_Opaque, s));
+    CHECK(!ShareOf(GxBlend_AlphaKey, s));
+    CHECK(!ShareOf(GxBlend_ConstantAlpha, s));
+}
+
+TEST(depth_fade_models_by_folder) {
+    CHECK(ModelFades("Spells\\Fire_Blast.m2", MODELS_EFFECTS));
+    CHECK(ModelFades("PARTICLES/Smoke.m2", MODELS_EFFECTS));
+    CHECK(!ModelFades("World\\Generic\\Torch.m2", MODELS_EFFECTS));
+    CHECK(ModelFades("World\\Generic\\Torch.m2", MODELS_WORLD));
+    CHECK(!ModelFades("Creature\\Wolf\\Wolf.m2", MODELS_WORLD));
+    CHECK(!ModelFades("Item\\ObjectComponents\\Head\\Helm.m2", MODELS_WORLD));
+    CHECK(!ModelFades("Spellsword\\A.m2", MODELS_WORLD));
+    CHECK(!ModelFades("Spells", MODELS_WORLD));
+    CHECK(!ModelFades(nullptr, MODELS_WORLD));
+    CHECK(ModelFades("Creature\\Wolf\\Wolf.m2", MODELS_ALL));
+    CHECK(ClampedModels(-1) == MODELS_ALL && ClampedModels(1) == MODELS_WORLD && ClampedModels(7) == MODELS_EFFECTS);
+}
+
+TEST(depth_fade_rows_carry_the_settings_clamped) {
+    Share s { 1.0f, 1.0f, 0.5f };
+    Rows rows = FadeRows(DepthRow(C2, D2, 100.0f, 50.0f), 2.0f, 1.5f, s);
+    CHECK(rows.fade.x == 2.0f && rows.fade.y == 1.5f && rows.fade.z == 1.0f && rows.fade.w == 1.0f);
+    CHECK(rows.neutral.x == 0.5f && rows.neutral.y == 0.5f && rows.neutral.z == 0.5f);
+    CHECK(Near(rows.depth.z, 0.01f) && Near(rows.depth.w, 0.02f));
+    rows = FadeRows(DepthRow(C2, D2, 100.0f, 50.0f), 0.0f, 100.0f, s);
+    CHECK(rows.fade.x == SCALE_MIN && rows.fade.y == EXPONENT_MAX);
+    CHECK(sizeof(Rows) == 3 * 4 * sizeof(float));
 }
