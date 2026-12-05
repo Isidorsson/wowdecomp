@@ -1,4 +1,5 @@
 #include "Engine/Source/Retail/CascSource.h"
+#include "Engine/Source/Model2/M2Rig.h"
 #include <CascLib.h>
 #include <cstdlib>
 #include <fstream>
@@ -396,8 +397,14 @@ bool CascSource::Serve(const std::string& normalized, const Conversion& conversi
     uint32_t id = conversion.fileDataId;
     uint32_t race;
     uint32_t gender;
-    if (HelmRaceForPath(normalized, race, gender) && !HelmFitsUnmoved(race, gender) && !FitHelmToStockHead(model.m2, this->FitFor(race, gender), error)) {
-        return false;
+    if (HelmRaceForPath(normalized, race, gender) && !HelmFitsUnmoved(race, gender)) {
+        HelmFit fit = this->FitFor(race, gender);
+        if (!FitHelmToStockHead(model.m2, fit, error)) {
+            return false;
+        }
+        // A rig the helm carries moves with its points (a model without one is left as it is).
+        const float shift[3] = { fit.shiftX, 0.0f, fit.shiftZ };
+        M2Rig::SetFit(model.m2, fit.scale, shift);
     }
 
     for (const std::string& warning : model.warnings) {

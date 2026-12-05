@@ -22,6 +22,7 @@
 #include "Engine/Source/Model2/M2Cache.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/System.h"
@@ -1665,6 +1666,7 @@ void CWorld::Destroy() {
     }
 
     if (World::s_m2Scene) {
+        M2Physics::SetWorldScene(nullptr);
         World::s_m2Scene->Release();
         World::s_m2Scene = nullptr;
     }
@@ -1700,6 +1702,7 @@ void CWorld::Initialize() {
     CWorld::bShowSimpleDoodads = 0;
     CWorld::bLoadSimpleDoodads = 0;
     World::s_m2Scene = M2CreateScene();
+    M2Physics::SetWorldScene(World::s_m2Scene);
 
     for (uint32_t i = 0; i < 8; i++) {
         World::texVect[i].x = 0.0f;

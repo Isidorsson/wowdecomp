@@ -1,3 +1,4 @@
+#include "Engine/Source/Model2/M2Rig.h"
 #include "Engine/Source/Retail/RetailModel.h"
 #include "Engine/Source/Retail/RetailPhysics.h"
 #include "Tools/Tests/Check.h"
@@ -304,4 +305,53 @@ TEST(ConvertedModelsBakeThePhysicsFileTheyName) {
 
     CHECK(ConvertModel(Md21File(md20, { Chunk("PFID", U32s({ 4242 })) }), sources, model, error));
     CHECK(RotationKey(model.m2, 1, 0, q) && Near(Rotate(q, { -1, 0, 0 }), Swung(30)));
+}
+
+// The client simulates what the bake only poses: the rig rides at the converted model's end (Engine/Source/Model2/M2Rig.h).
+TEST(ConvertedModelsCarryTheirEmbeddedRig) {
+    std::vector<uint8_t> md20 = PlumeModel(1);
+    AddArray(md20, M2At::VERTICES, 1, Vertex(255, 0, 0, 0));
+    std::vector<uint8_t> physics = PlumePhysics({ 30 });
+    ConvertedModel model;
+    std::string error;
+    M2Rig::Carried carried;
+
+    CHECK(ConvertModel(Md21File(md20, { Chunk("PFDC", physics) }), {}, model, error));
+    CHECK(M2Rig::Find(model.m2.data(), model.m2.size(), carried));
+    CHECK(std::vector<uint8_t>(carried.bytes, carried.bytes + carried.size) == physics);
+    CHECK(carried.scale == 1.0f && carried.shift[0] == 0.0f && carried.shift[2] == 0.0f);
+}
+
+TEST(ConvertedModelsCarryThePhysicsFileTheyName) {
+    std::vector<uint8_t> md20 = PlumeModel(1);
+    AddArray(md20, M2At::VERTICES, 1, Vertex(255, 0, 0, 0));
+    Retail::ModelSources sources;
+    sources.read = [](uint32_t, std::vector<uint8_t>& bytes, std::string&) {
+        bytes = PlumePhysics({ 30 });
+        return true;
+    };
+    ConvertedModel model;
+    std::string error;
+    M2Rig::Carried carried;
+
+    CHECK(ConvertModel(Md21File(md20, { Chunk("PFID", U32s({ 4242 })) }), sources, model, error));
+    CHECK(M2Rig::Find(model.m2.data(), model.m2.size(), carried) && carried.size == PlumePhysics({ 30 }).size());
+}
+
+TEST(ConvertedModelsWithoutPhysicsCarryNoRig) {
+    std::vector<uint8_t> md20 = PlumeModel(1);
+    AddArray(md20, M2At::VERTICES, 1, Vertex(255, 0, 0, 0));
+    Retail::ModelSources sources;
+    sources.read = [](uint32_t, std::vector<uint8_t>&, std::string& error) {
+        error = "missing";
+        return false;
+    };
+    ConvertedModel plain;
+    ConvertedModel unread;
+    std::string error;
+    M2Rig::Carried carried;
+
+    CHECK(ConvertModel(Md21File(md20, {}), {}, plain, error) && !M2Rig::Find(plain.m2.data(), plain.m2.size(), carried));
+    CHECK(ConvertModel(Md21File(md20, { Chunk("PFID", U32s({ 4242 })) }), sources, unread, error));
+    CHECK(!M2Rig::Find(unread.m2.data(), unread.m2.size(), carried));
 }

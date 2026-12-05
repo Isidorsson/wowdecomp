@@ -11,6 +11,8 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/World.h"
+#include "Engine/Source/Model2/M2Physics.h"
+#include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
@@ -458,6 +460,17 @@ bool CWorldParam::MaxFarClipCallback(CVar* var, const char* oldValue, const char
     return true;
 }
 
+// Not in the original client: retail models' rigs simulated (Engine/Source/Model2/M2Physics.h) and the wind that blows them.
+static bool ModelPhysicsCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2Physics::SetOn(SStrToInt(value) != 0);
+    return true;
+}
+
+static bool ModelWindCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2Wind::SetOn(SStrToInt(value) != 0);
+    return true;
+}
+
 // Not in the original client: "viewdist <yards>" lifts the cap, sets farclip and lets the
 // fog follow it. "viewdist 0" restores the stock cap and Light.dbc fog.
 static int32_t ConsoleCommand_ViewDist(const char* command, const char* arguments) {
@@ -712,6 +725,12 @@ void CWorldParam::Initialize() {
     CWorldParam::cvar_maxFarClip = CVar::Register("maxFarClip", "Far clip cap in yards, 0 = stock per-map cap", CVAR_FLAGS::CVAR_ARCHIVE, "0", CWorldParam::MaxFarClipCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_fogFollowsFarClip = CVar::Register("fogFollowsFarClip", "End the fog at the far clip instead of the zone fog distance", CVAR_FLAGS::CVAR_ARCHIVE, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     ConsoleCommandRegister("viewdist", ConsoleCommand_ViewDist, CATEGORY_GRAPHICS, "<yards>, 0 = stock");
+    CVar* modelPhysics = CVar::Register("modelPhysics", "Simulate retail models' physics rigs (capes, plumes, chains)", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelPhysicsCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    CVar* modelWind = CVar::Register("modelWind", "Blow retail models' physics rigs with the wind", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelWindCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2Physics::Configure(M2Physics::Current());
+    M2Physics::SetOn(modelPhysics->m_intValue != 0);
+    M2Wind::Configure(M2Wind::Current());
+    M2Wind::SetOn(modelWind->m_intValue != 0);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 
