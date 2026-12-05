@@ -25,7 +25,6 @@ constexpr size_t RETAIL_PARTICLE_SCROLL = PARTICLE_SIZE;
 namespace ParticleAt {
     constexpr size_t FLAGS = 0x04;
     constexpr size_t TEXTURE = 0x16;
-    constexpr size_t BLEND = 0x28;
     constexpr size_t MULTI_TEXTURE_SCALE = 0x2C;      // unused_002C in 3.3.5.
     constexpr size_t GRAVITY = 0x84;
 }
@@ -35,8 +34,6 @@ constexpr uint32_t PARTICLE_FLAGS_MASK = 0xFFFFF;
 constexpr uint32_t PARTICLE_REFRACTION = 0x100000;
 constexpr uint32_t PARTICLE_COMPRESSED_GRAVITY = 0x800000;
 constexpr uint16_t PARTICLE_FIRST_TEXTURE = 0x1F;  // Multi-texture packs three 5-bit indices.
-constexpr uint8_t PARTICLE_BLEND_BLEND_ADD = 7;
-constexpr uint8_t PARTICLE_BLEND_ADD = 4;
 constexpr uint16_t INTERPOLATION_HERMITE = 2;      // Hermite and bezier keys carry two tangents.
 // One step of a packed gravity magnitude (wowdev M2 "compressed particle gravity").
 constexpr float GRAVITY_UNIT = 0.04238648f;
@@ -86,10 +83,7 @@ static void ConvertParticle(std::vector<uint8_t>& records, size_t at, uint32_t i
 
     Put<uint32_t>(records, at + ParticleAt::FLAGS, flags & PARTICLE_FLAGS_MASK);
     Put<uint16_t>(records, at + ParticleAt::MULTI_TEXTURE_SCALE, 0);
-
-    if (records[at + ParticleAt::BLEND] == PARTICLE_BLEND_BLEND_ADD) {
-        records[at + ParticleAt::BLEND] = PARTICLE_BLEND_ADD;
-    }
+    // The blend is kept: retail's blend add (7) is drawn by the client as GxBlend_BlendAdd (M2Model.cpp).
 }
 
 // The fields of a retail record 3.3.5's has no room for, as ParticleLayers.h lays them out.

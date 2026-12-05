@@ -83,9 +83,22 @@ TEST(FlagsAre3_3_5Masked) {
     CHECK(GetU32(model.m2, M2At::FLAGS) == 0x9);
     CHECK(GetU32(model.m2, RecordAt(model.m2, M2At::BONES, 0, 0x58) + 4) == 0x208);
     size_t materials = RecordAt(model.m2, M2At::MATERIALS, 0, 4);
-    CHECK(GetU16(model.m2, materials) == 0x10 && GetU16(model.m2, materials + 2) == 4);
+    CHECK(GetU16(model.m2, materials) == 0x10 && GetU16(model.m2, materials + 2) == 7);
     CHECK(GetU16(model.m2, materials + 4) == 0x1 && GetU16(model.m2, materials + 6) == 2);
     CHECK(GetU32(model.m2, RecordAt(model.m2, M2At::TEXTURES, 0, 0x10)) == 0);
+}
+
+// Retail's blend add (7, One + InvSrcAlpha) is the client's M2BLEND_BLEND_ADD: kept, in the material and in the
+// copies of it the layer blocks keep its blend in (slots 0, 2 and 5 of material 0's block, from 2).
+TEST(BlendAddMaterialsAndTheirCopiesKeepBlendAdd) {
+    std::vector<uint8_t> md20 = NewMd20();
+    AddArray(md20, M2At::MATERIALS, 2, Concat({ Material(0x1, 7), Material(0x1, 2) }));
+    ConvertedModel model;
+
+    CHECK(Convert(Md21File(md20), model));
+    for (size_t index : { size_t(0), size_t(2), size_t(4), size_t(7) }) {
+        CHECK(GetU16(model.m2, RecordAt(model.m2, M2At::MATERIALS, index, 4) + 2) == 7);
+    }
 }
 
 TEST(ModelsWhoseSkeletonIsNotReadAreRefused) {

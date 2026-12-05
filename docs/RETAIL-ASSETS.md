@@ -212,6 +212,11 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 
 - inlines `.anim` files and remaps animation ids past 505 through retail `AnimationData` fallbacks
 - merges shared skeletons (`.skel` files and their parent chain) into the model
+- keeps retail's blend add (blend 7, One + InvSrcAlpha) on materials and emitters: the client draws it as
+  `GxBlend_BlendAdd` (D3D9, D3D9Ex, Vulkan and OpenGL), not alpha-tested and fogged toward black. Earlier converters
+  wrote it as additive (4), which multiplies the colour by its alpha, so glow painted where the alpha is 0 vanished.
+  Not done: a blend-add ribbon is still alpha-tested and fogged toward the fog colour as the client's ribbons are,
+  and a fading model's blend-add particles keep their whole glow (retail scales their colour by the fade)
 - converts particle emitters and cameras, and masks flags to what 3.3.5 knows; an emitter of several textures keeps
   its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than

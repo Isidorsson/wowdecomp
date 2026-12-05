@@ -22,8 +22,6 @@ constexpr uint32_t LEGACY_MAX_TEXTURE_TYPE = 14;
 constexpr uint32_t GLOBAL_FLAGS_MASK = 0x1F;
 constexpr uint32_t BONE_FLAGS_MASK = 0x27F;
 constexpr uint16_t RENDER_FLAGS_MASK = 0x1DF;
-constexpr uint16_t BLEND_BLEND_ADD = 7;
-constexpr uint16_t BLEND_ADD = 4;
 constexpr uint8_t BATCH_HIDDEN_IN_335 = 0x80;
 // Character skin, hair and extra skin, and the Shadowlands layers from 19: a model on a skeleton with one is a player
 // race model, built from character customization tables 3.3.5 has no equivalent for (downport/read/skeletal.rs).
@@ -45,11 +43,8 @@ static bool MaskBonesAndMaterials(std::vector<uint8_t>& m2, std::string& error) 
 
     for (uint32_t i = 0; i < materials.count; i++) {
         size_t at = materials.At(i, MATERIAL_SIZE);
+        // The blend is kept: retail's blend add (7) is the client's M2BLEND_BLEND_ADD.
         Put<uint16_t>(m2, at, Get<uint16_t>(m2, at) & RENDER_FLAGS_MASK);
-
-        if (Get<uint16_t>(m2, at + 2) == BLEND_BLEND_ADD) {
-            Put<uint16_t>(m2, at + 2, BLEND_ADD);
-        }
     }
 
     return true;

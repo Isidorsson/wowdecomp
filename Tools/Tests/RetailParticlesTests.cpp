@@ -78,14 +78,15 @@ TEST(ParticlesBecome476ByteRecords) {
     CHECK(model.warnings.empty());
 }
 
-TEST(ParticleFlagsAndBlendFitTheClient) {
+// Blend 7, retail's blend add, is kept: the client draws it (M2Model.cpp's particle blends, GxBlend_BlendAdd).
+TEST(ParticleFlagsFitTheClientAndBlendAddIsKept) {
     std::vector<uint8_t> md20 = MinimalMd20();
     WithParticles(md20, { RetailParticle(1, 0x400FFFFF, 0, 7), RetailParticle(2, 0, 0, 2) });
     ConvertedModel model;
 
     CHECK(Convert(Md21File(md20), model));
     CHECK(GetU32(model.m2, Particle(model.m2, 0) + 4) == 0xFFFFF);
-    CHECK(model.m2[Particle(model.m2, 0) + 0x28] == 4);
+    CHECK(model.m2[Particle(model.m2, 0) + 0x28] == 7);
     CHECK(model.m2[Particle(model.m2, 1) + 0x28] == 2);
 }
 
