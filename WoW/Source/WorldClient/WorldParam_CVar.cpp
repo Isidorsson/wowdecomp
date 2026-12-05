@@ -12,6 +12,7 @@
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "Engine/Source/Model2/M2Physics.h"
+#include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -471,6 +472,12 @@ static bool ModelWindCallback(CVar* var, const char* oldValue, const char* value
     return true;
 }
 
+// Not in the original client: retail particles of several textures drawn combined (Engine/Source/Model2/M2ParticleLayers.h).
+static bool ModelParticleLayersCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2ParticleLayers::SetOn(SStrToInt(value) != 0);
+    return true;
+}
+
 // Not in the original client: "viewdist <yards>" lifts the cap, sets farclip and lets the
 // fog follow it. "viewdist 0" restores the stock cap and Light.dbc fog.
 static int32_t ConsoleCommand_ViewDist(const char* command, const char* arguments) {
@@ -731,6 +738,8 @@ void CWorldParam::Initialize() {
     M2Physics::SetOn(modelPhysics->m_intValue != 0);
     M2Wind::Configure(M2Wind::Current());
     M2Wind::SetOn(modelWind->m_intValue != 0);
+    CVar* modelParticleLayers = CVar::Register("modelParticleLayers", "Draw retail particles of several textures with all of them", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelParticleLayersCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2ParticleLayers::SetOn(modelParticleLayers->m_intValue != 0);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 

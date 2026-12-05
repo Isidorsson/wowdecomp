@@ -10,6 +10,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxDevice/CGxShader.h"
 #include "Engine/Source/Gx/CGxPool.h"
+#include "Engine/Source/Gx/GxBuiltInShaders.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Os/OsFile.h"
@@ -1698,6 +1699,23 @@ void CGxDevice::IShaderLoad(CGxShader** shaders, EGxShTarget target, const char*
     while (true) {
         char filename[260];
         sprintf(filename, "%s\\%s\\%s.bls", path, s_shaderTargetNames[target][profile], name);
+
+        // Not in the original: a program compiled into the client (GxBuiltInShaders.h) is found before the archives.
+        if (GxShaderCodeFor codeFor = GxFindBuiltInShader(filename)) {
+            for (uint32_t i = 0; i < permutations; i++) {
+                GxShaderCode code = codeFor(i);
+                shaders[i]->m_code.SetCount(code.size);
+
+                if (code.size) {
+                    memcpy(shaders[i]->m_code.m_data, code.data, code.size);
+                }
+
+                shaders[i]->m_loaded = 0;
+                shaders[i]->unused_0034 = 0;
+            }
+
+            return;
+        }
 
         SFileImpl* file;
         SFileOpenFile(filename, &file);

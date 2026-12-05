@@ -11,3 +11,7 @@ target_include_directories(Model2
 
 # ModernM2 (wxl-modern-m2's physics and wind) is C++20; the model sources build as C++20 with it.
 target_compile_features(Model2 PRIVATE cxx_std_20)
+
+# The particle-layer programs (Programs/*.hlsl), compiled by the Windows SDK's fxc into headers M2ParticleLayers.cpp
+# embeds. Without fxc they are left out and particles of several textures draw their first texture.
+include(${CMAKE_SOURCE_DIR}/cmake/M2Programs.cmake)

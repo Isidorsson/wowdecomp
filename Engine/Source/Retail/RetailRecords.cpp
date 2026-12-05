@@ -3,6 +3,7 @@
 #include <cmath>
 #include <set>
 #include "Engine/Source/Retail/RetailModelData.h"
+#include "Engine/Source/Services/ParticleLayers.h"
 
 namespace Retail {
 
@@ -19,6 +20,7 @@ constexpr float DEFAULT_FOV = 0.97f;
 // Retail emitters are the 3.3.5 record plus 16 bytes of texture scroll at the end.
 constexpr size_t RETAIL_PARTICLE_SIZE = 492;
 constexpr size_t PARTICLE_SIZE = 476;
+constexpr size_t RETAIL_PARTICLE_SCROLL = PARTICLE_SIZE;
 
 namespace ParticleAt {
     constexpr size_t FLAGS = 0x04;
@@ -32,7 +34,6 @@ namespace ParticleAt {
 constexpr uint32_t PARTICLE_FLAGS_MASK = 0xFFFFF;
 constexpr uint32_t PARTICLE_REFRACTION = 0x100000;
 constexpr uint32_t PARTICLE_COMPRESSED_GRAVITY = 0x800000;
-constexpr uint32_t PARTICLE_MULTI_TEXTURE = 0x10000000;
 constexpr uint16_t PARTICLE_FIRST_TEXTURE = 0x1F;  // Multi-texture packs three 5-bit indices.
 constexpr uint8_t PARTICLE_BLEND_BLEND_ADD = 7;
 constexpr uint8_t PARTICLE_BLEND_ADD = 4;
@@ -74,9 +75,9 @@ static std::string EmitterName(uint32_t index) {
 static void ConvertParticle(std::vector<uint8_t>& records, size_t at, uint32_t index, std::vector<std::string>& warnings) {
     uint32_t flags = Get<uint32_t>(records, at + ParticleAt::FLAGS);
 
-    if (flags & PARTICLE_MULTI_TEXTURE) {
+    // The other two textures ride in the carried layer records (AppendLayerRecord).
+    if (flags & ParticleLayers::MULTI_TEXTURE) {
         Put<uint16_t>(records, at + ParticleAt::TEXTURE, Get<uint16_t>(records, at + ParticleAt::TEXTURE) & PARTICLE_FIRST_TEXTURE);
-        warnings.push_back(EmitterName(index) + ": multi-texture particles draw their first texture only");
     }
 
     if (flags & PARTICLE_REFRACTION) {
@@ -91,6 +92,17 @@ static void ConvertParticle(std::vector<uint8_t>& records, size_t at, uint32_t i
     }
 }
 
+// The fields of a retail record 3.3.5's has no room for, as ParticleLayers.h lays them out.
+static void AppendLayerRecord(std::vector<uint8_t>& block, const std::vector<uint8_t>& m2, size_t from) {
+    size_t at = block.size();
+    block.resize(at + ParticleLayers::RECORD_SIZE, 0);
+    std::memcpy(block.data() + at + ParticleLayers::RecordAt::FLAGS, m2.data() + from + ParticleAt::FLAGS, 4);
+    std::memcpy(block.data() + at + ParticleLayers::RecordAt::TEXTURE, m2.data() + from + ParticleAt::TEXTURE, 2);
+    std::memcpy(block.data() + at + ParticleLayers::RecordAt::SCALE, m2.data() + from + ParticleAt::MULTI_TEXTURE_SCALE, 2);
+    std::memcpy(block.data() + at + ParticleLayers::RecordAt::SCROLL, m2.data() + from + RETAIL_PARTICLE_SCROLL,
+        ParticleLayers::RecordAt::SCROLL_SIZE);
+}
+
 bool ConvertParticles(std::vector<uint8_t>& m2, std::vector<uint32_t>& compressed, std::vector<std::string>& warnings, std::string& error) {
     Span particles;
     if (!ReadSpan(m2, M2At::PARTICLES, RETAIL_PARTICLE_SIZE, "particle emitters", particles, error)) {
@@ -102,10 +114,17 @@ bool ConvertParticles(std::vector<uint8_t>& m2, std::vector<uint32_t>& compresse
     }
 
     std::vector<uint8_t> converted(particles.count * PARTICLE_SIZE, 0);
+    std::vector<uint8_t> layers(ParticleLayers::MAGIC, ParticleLayers::MAGIC + sizeof(ParticleLayers::MAGIC));
+    layers.resize(ParticleLayers::HEADER_SIZE, 0);
+    Put<uint32_t>(layers, sizeof(ParticleLayers::MAGIC), particles.count);
+    bool anyLayers = false;
 
     for (uint32_t i = 0; i < particles.count; i++) {
+        size_t from = particles.At(i, RETAIL_PARTICLE_SIZE);
         size_t to = i * PARTICLE_SIZE;
-        std::memcpy(converted.data() + to, m2.data() + particles.At(i, RETAIL_PARTICLE_SIZE), PARTICLE_SIZE);
+        std::memcpy(converted.data() + to, m2.data() + from, PARTICLE_SIZE);
+        AppendLayerRecord(layers, m2, from);
+        anyLayers = anyLayers || (Get<uint32_t>(m2, from + ParticleAt::FLAGS) & ParticleLayers::MULTI_TEXTURE);
 
         if (Get<uint32_t>(converted, to + ParticleAt::FLAGS) & PARTICLE_COMPRESSED_GRAVITY) {
             compressed.push_back(i);
@@ -114,6 +133,10 @@ bool ConvertParticles(std::vector<uint8_t>& m2, std::vector<uint32_t>& compresse
         ConvertParticle(converted, to, i, warnings);
     }
 
+    // Straight after the records, where the client looks for them (ParticleLayers::FindRecords).
+    if (anyLayers) {
+        converted.insert(converted.end(), layers.begin(), layers.end());
+    }
     Put<uint32_t>(m2, M2At::PARTICLES + 4, AppendAligned(m2, converted));
     return true;
 }

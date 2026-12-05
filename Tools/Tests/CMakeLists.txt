@@ -16,6 +16,8 @@ add_executable(WowdecompTests
     ${CMAKE_SOURCE_DIR}/Engine/Source/Gx/Blit.cpp
     BonePaletteRowsTests.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Gx/GxBonePaletteRows.cpp
+    ParticleLayersTests.cpp
+    ${CMAKE_SOURCE_DIR}/Engine/Source/Services/ParticleLayers.cpp
 )
 
 target_include_directories(WowdecompTests PRIVATE ${CMAKE_SOURCE_DIR})

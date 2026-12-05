@@ -20,6 +20,7 @@
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CImVector.h"
 #include "WarcraftXL/Seams.h"
+#include "Engine/Source/Model2/M2ParticleLayers.h"
 
 // STATIC: 0x00A45390
 const CM2SceneRender::FOG_MODE s_fogModes[M2BLEND_COUNT] = { CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_WHITE, CM2SceneRender::FOG_GRAY, CM2SceneRender::FOG_BLACK };
@@ -889,6 +890,10 @@ uint32_t CM2SceneRender::DrawParticle(uint32_t index, M2Element* elements, uint3
     this->m_curMaterial = &material;
     this->m_prevMaterial = nullptr;
 
+    if (this->DrawLayeredParticle(emitter)) {
+        return 0;
+    }
+
     if (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_BATCH_PARTICLES) {
         return this->DrawBatchedParticle(index, elements, indices, count);
     }
@@ -917,6 +922,48 @@ uint32_t CM2SceneRender::DrawParticle(uint32_t index, M2Element* elements, uint3
     world.m_mtx[world.m_level] = s_identity;
 
     return 0;
+}
+
+bool CM2SceneRender::DrawLayeredParticle(CParticleEmitter2* emitter) {
+    ParticleLayers::Layers layers;
+    CTexture* textures[ParticleLayers::LAYERS];
+    if (!M2ParticleLayers::Find(this->m_curModel, emitter, layers, textures)) {
+        return false;
+    }
+
+    CShaderEffect* effect = M2ParticleLayers::Effect();
+    CGxTex* first = TextureGetGxTex(emitter->m_texture, 0, nullptr);
+    CGxTex* second = TextureGetGxTex(textures[0], 0, nullptr);
+    CGxTex* third = TextureGetGxTex(textures[1], 0, nullptr);
+    if (!effect || !first || !second || !third) {
+        return false;
+    }
+
+    // Not confirmed: the layers scroll past their edge, so they repeat.
+    GxTexSetWrap(second, GxTex_Wrap, GxTex_Wrap);
+    GxTexSetWrap(third, GxTex_Wrap, GxTex_Wrap);
+    g_theGxDevicePtr->RsSet(GxRs_Texture0, first);
+    g_theGxDevicePtr->RsSet(GxRs_Texture1, second);
+    g_theGxDevicePtr->RsSet(GxRs_Texture2, third);
+    effect->SetCurrent();
+    this->SetupLighting();
+    this->SetupMaterial();
+    this->SetupBillboardView(*reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0));
+    g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, M2ParticleLayers::COMBINE_REGISTER, layers.combine, 1);
+
+    CParticleEmitter2::s_layeredBuild = { &layers, M2ParticleLayers::PARTICLE_NORMAL_REGISTER };
+    emitter->Render(this->m_curModel->m_frameOfReference, nullptr, 1);
+    CParticleEmitter2::s_layeredBuild = {};
+
+    g_theGxDevicePtr->XformSetView(s_identity);
+    CGxMatrixStack& world = g_theGxDevicePtr->m_xforms[GxXform_World];
+    world.m_dirty = 1;
+    world.m_flags[world.m_level] &= ~CGxMatrixStack::F_Identity;
+    world.m_mtx[world.m_level] = s_identity;
+
+    g_theGxDevicePtr->RsSet(GxRs_Texture1, nullptr);
+    g_theGxDevicePtr->RsSet(GxRs_Texture2, nullptr);
+    return true;
 }
 
 // VERIFY: fdd10672 auto

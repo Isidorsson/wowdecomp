@@ -16,6 +16,7 @@
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Services/GfxSingletonManager.h"
+#include "Engine/Source/Services/ParticleLayers.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -39,6 +40,35 @@ static float s_stepRound = 0.5f;
 
 // STATIC: 0x00B2D540
 static C3Vector s_particleNormal(0.0f, 0.0f, 1.0f);
+
+CParticleEmitter2::LayeredBuild CParticleEmitter2::s_layeredBuild;
+// The layers of the vertices being built, set only while RenderParticles builds them in format PNCT2.
+static const ParticleLayers::Layers* s_buildingLayers = nullptr;
+
+// Not in the original: the layers' coordinates of the written vertices BuildVertex just made for the particle (from
+// where before points), its second texture's in TEXCOORD1 and its third's in the normal, a quad at a time.
+static void WriteLayerCoords(const ParticleLayers::Layers& layers, const CParticle2& particle, const CParticleEmitter2::ParticleVertex& before,
+    uint32_t written) {
+    uint32_t secondFromFirst = GxVertexAttribOffset(GxVBF_PNCT2, GxVA_TexCoord1) - GxVertexAttribOffset(GxVBF_PNCT2, GxVA_TexCoord0);
+    float offset[ParticleLayers::LAYERS][2];
+    ParticleLayers::Offsets(layers, particle.m_randomSeed, particle.m_age, offset);
+
+    for (uint32_t first = 0; first < written; first += ParticleLayers::Quad::MOST) {
+        ParticleLayers::Quad quad = {};
+        quad.vertices = std::min(written - first, ParticleLayers::Quad::MOST);
+        for (uint32_t v = 0; v < quad.vertices; v++) {
+            std::memcpy(quad.uv[v], before.m_texCoord + (first + v) * before.m_texCoordStride, sizeof(quad.uv[v]));
+        }
+
+        ParticleLayers::Coords(layers, offset, quad);
+
+        for (uint32_t v = 0; v < quad.vertices; v++) {
+            float third[3] = { quad.third[v][0], quad.third[v][1], 0.0f };
+            std::memcpy(before.m_texCoord + (first + v) * before.m_texCoordStride + secondFromFirst, quad.second[v], sizeof(quad.second[v]));
+            std::memcpy(before.m_normal + (first + v) * before.m_normalStride, third, sizeof(third));
+        }
+    }
+}
 
 // STATIC: 0x00B2D550
 static C44Matrix s_particleXform(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -2303,6 +2333,17 @@ void CParticleEmitter2::SyncAllocation(uint32_t count) {
 void CParticleEmitter2::BuildParticleVertices(ParticleVertex& vertex, uint32_t count, const C44Matrix& transform) {
     uint32_t i = 0;
 
+    // Not in the original: while an emitter of several textures is built, each particle's layer coordinates too.
+    auto build = [&](const CParticle2& particle) {
+        if (!s_buildingLayers) {
+            this->BuildVertex(particle, vertex);
+            return;
+        }
+        ParticleVertex before = vertex;
+        this->BuildVertex(particle, vertex);
+        WriteLayerCoords(*s_buildingLayers, particle, before, vertex.m_count - before.m_count);
+    };
+
     if (this->m_flags & CParticleEmitter2::RUNTIME_FLAGS::SORT_PARTICLES) {
         for (; i < this->m_liveList.Count(); i++) {
             uint32_t index = this->m_liveList[i];
@@ -2313,13 +2354,13 @@ void CParticleEmitter2::BuildParticleVertices(ParticleVertex& vertex, uint32_t c
 
         for (uint32_t j = count; j; j--) {
             CSortableParticleRecord record = CParticleEmitter2::s_pq.Pop();
-            this->BuildVertex(*record.m_particle, vertex);
+            build(*record.m_particle);
         }
     } else {
         for (; i < count; i++) {
             uint32_t index = this->m_liveList[i];
             CParticle2* particle = this->m_params.m_particleType ? static_cast<CParticle2*>(&this->m_particleModels[index]) : &this->m_particles[index];
-            this->BuildVertex(*particle, vertex);
+            build(*particle);
         }
     }
 
@@ -2365,7 +2406,12 @@ void CParticleEmitter2::RenderParticles(const C44Matrix* frameOfReference, void*
         count = this->m_liveList.Count();
     }
 
+    bool layered = CParticleEmitter2::s_layeredBuild.layers && !buffer;
     EGxVertexBufferFormat format = (this->m_params.m_material.m_flags & CParticleMat::FLAGS::LIT) ? GxVBF_PNCT : GxVBF_PCT;
+
+    if (layered) {
+        format = GxVBF_PNCT2;
+    }
 
     if (!buffer) {
         buf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, GxVertexSize(format), count * this->m_vertsPerParticle);
@@ -2375,7 +2421,21 @@ void CParticleEmitter2::RenderParticles(const C44Matrix* frameOfReference, void*
     ParticleVertex vertex;
     vertex.m_count = 0;
     this->FillOutParticleVertex(buffer, format, &vertex);
+
+    if (layered) {
+        // Every vertex's normal lands in the buffer, where the third layer's coordinates then go.
+        vertex.m_normal = static_cast<uint8_t*>(buffer) + GxVertexAttribOffset(format, GxVA_Normal);
+        vertex.m_normalStride = GxVertexSize(format);
+    }
+
+    s_buildingLayers = layered ? CParticleEmitter2::s_layeredBuild.layers : nullptr;
     this->BuildParticleVertices(vertex, count, view.AffineInverse());
+    s_buildingLayers = nullptr;
+
+    if (layered) {
+        float normal[4] = { s_particleNormal.x, s_particleNormal.y, s_particleNormal.z, 0.0f };
+        g_theGxDevicePtr->ShaderConstantsSet(GxSh_Vertex, CParticleEmitter2::s_layeredBuild.normalRegister, normal, 1);
+    }
 
     if (buf) {
         g_theGxDevicePtr->BufUnlock(buf, 0);

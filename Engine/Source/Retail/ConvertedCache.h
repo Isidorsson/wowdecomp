@@ -10,7 +10,7 @@
 namespace Retail {
 
 // Bumped by hand whenever the converter's output changes. Dev builds also mix in a hash of the converter's sources.
-constexpr uint32_t CONVERTER_VERSION = 2;
+constexpr uint32_t CONVERTER_VERSION = 3;
 
 constexpr uint64_t CONVERTED_CACHE_LIMIT = 512ull * 1024 * 1024;
 

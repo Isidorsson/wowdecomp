@@ -1,5 +1,6 @@
 #include <cmath>
 #include "Engine/Source/Retail/RetailModel.h"
+#include "Engine/Source/Services/ParticleLayers.h"
 #include "Tools/Tests/Check.h"
 #include "Tools/Tests/M2Builder.h"
 
@@ -97,7 +98,60 @@ TEST(MultiTextureEmittersKeepTheirFirstTexture) {
     CHECK(Convert(Md21File(md20), model));
     CHECK(GetU16(model.m2, Particle(model.m2, 0) + 0x16) == 3);
     CHECK(GetU32(model.m2, Particle(model.m2, 0) + 4) == 0x10);
-    CHECK(model.warnings.size() == 1 && model.warnings[0].find("multi-texture") != std::string::npos);
+}
+
+// The carried layer records after the converted emitters, or null.
+static const uint8_t* LayerRecords(const ConvertedModel& model) {
+    uint32_t count = GetU32(model.m2, M2At::PARTICLES);
+    const uint8_t* after = model.m2.data() + Particle(model.m2, 0) + count * PARTICLE_SIZE;
+    return ParticleLayers::FindRecords(after, model.m2.data() + model.m2.size(), count);
+}
+
+TEST(MultiTextureEmittersCarryTheirLayers) {
+    std::vector<uint8_t> md20 = MinimalMd20();
+    std::vector<uint8_t> multi = RetailParticle(1, MULTI_TEXTURE | 0x40000010, uint16_t(3 | (5 << 5) | (6 << 10)));
+    for (size_t i = 0; i < 16; i++) {
+        multi[476 + i] = uint8_t(i + 1);
+    }
+    WithParticles(md20, { RetailParticle(2, 0x20, 4), multi });
+    ConvertedModel model;
+
+    CHECK(Convert(Md21File(md20), model));
+    const uint8_t* records = LayerRecords(model);
+    CHECK(records != nullptr);
+    if (!records) {
+        return;
+    }
+
+    // One record an emitter, in order: retail's flags, texture field, scale and scroll as they were.
+    const uint8_t* plain = records;
+    const uint8_t* carried = records + ParticleLayers::RECORD_SIZE;
+    uint32_t flags;
+    std::memcpy(&flags, plain, 4);
+    CHECK(flags == 0x20);
+    std::memcpy(&flags, carried, 4);
+    CHECK(flags == (MULTI_TEXTURE | 0x40000010));
+    uint16_t texture;
+    std::memcpy(&texture, carried + ParticleLayers::RecordAt::TEXTURE, 2);
+    CHECK(texture == (3 | (5 << 5) | (6 << 10)));
+    CHECK(carried[ParticleLayers::RecordAt::SCALE] == 0x11 && carried[ParticleLayers::RecordAt::SCALE + 1] == 0x11);
+    CHECK(carried[ParticleLayers::RecordAt::SCROLL] == 1 && carried[ParticleLayers::RecordAt::SCROLL + 15] == 16);
+
+    ParticleLayers::Layers layers;
+    CHECK(ParticleLayers::Decode(carried, layers) && layers.textures[0] == 5 && layers.textures[1] == 6);
+    CHECK(!ParticleLayers::Decode(plain, layers));
+    // The client's record keeps the first texture; the others are carried, so nothing is lost and nothing warned.
+    CHECK(GetU16(model.m2, Particle(model.m2, 1) + 0x16) == 3);
+    CHECK(model.warnings.empty());
+}
+
+TEST(EmittersOfOneTextureCarryNoLayers) {
+    std::vector<uint8_t> md20 = MinimalMd20();
+    WithParticles(md20, { RetailParticle(1, 0x10), RetailParticle(2, 0x20) });
+    ConvertedModel model;
+
+    CHECK(Convert(Md21File(md20), model));
+    CHECK(LayerRecords(model) == nullptr);
 }
 
 TEST(RefractionAndParticleModelChunksAreWarned) {

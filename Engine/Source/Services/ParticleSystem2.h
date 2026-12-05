@@ -23,6 +23,9 @@ class CRange;
 class CTexture;
 struct CGxBuf;
 struct CGxPool;
+namespace ParticleLayers {
+struct Layers;
+}
 
 class CParticle2 {
     public:
@@ -182,6 +185,15 @@ class CParticleEmitter2 {
     static CSortableParticleQueue s_pq;
     static float s_rndTable[CParticleEmitter2::RND_TABLE_SIZE];
     static float s_viewDist;
+
+    // Not in the original: set around the draw of an emitter of several textures (Engine/Source/Model2/M2ParticleLayers.h).
+    // While layers is set, RenderParticles builds its own buffer in format PNCT2, the second texture's coordinates in
+    // TEXCOORD1 and the third's in the normal, and sets the particles' normal at the vertex constant normalRegister.
+    struct LayeredBuild {
+        const ParticleLayers::Layers* layers = nullptr;
+        uint32_t normalRegister = 0;
+    };
+    static LayeredBuild s_layeredBuild;
 
     static void Destroy();
     static void Init();

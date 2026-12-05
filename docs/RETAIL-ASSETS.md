@@ -212,7 +212,8 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 
 - inlines `.anim` files and remaps animation ids past 505 through retail `AnimationData` fallbacks
 - merges shared skeletons (`.skel` files and their parent chain) into the model
-- converts particle emitters and cameras, and masks flags to what 3.3.5 knows
+- converts particle emitters and cameras, and masks flags to what 3.3.5 knows; an emitter of several textures keeps
+  its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than
   materials (one shader combines them), and the client draws a pass per texture with the material of the same slot,
   so the Voidwing Dragonhawk's ribbons drew their flat grey 8x8 helper texture as large grey quads
@@ -243,6 +244,26 @@ blows the area's row up to 3 times as hard at full intensity. The weather id is 
 retail's table. Until the tables are read, or when they cannot be (no install, another layout), the built-in breeze
 (row 1's numbers) blows everywhere. What it did goes to `Logs/M2Physics.log` (each rig once, the tables read, each row
 change, a minute's numbers).
+
+### Particles of several textures
+
+A retail emitter flagged multi-texture (0x10000000) names three textures, 5 bits each, and combines them. The converter
+writes, straight after the converted emitter records, a `PLY1` block (`Engine/Source/Services/ParticleLayers.h`): the
+emitter count, then 24 bytes an emitter with retail's flags, texture field, layer scales (0x2C) and the 16 bytes of
+scroll that end the retail record. The client draws such an emitter with built-in vs_3_0 and ps_3_0 programs
+(`Engine/Source/Model2/M2ParticleLayers*`, `Programs/ParticleLayers*.hlsl`, ported from WarcraftXL-Extensions'
+wxl-modern-m2): the first texture as before, the second and third at stages 1 and 2, multiplied in as retail's
+`particle_3colortex_3alphatex` does. Each particle's layers sit at its quad's corner times the layer's scale, offset by a
+drift per second drawn from its seed. `modelParticleLayers 0` draws the first texture only. Each model's first such
+emitter is logged to `Logs/M2Particles.log` with its numbers.
+
+Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available):
+
+- the scale is fixed point with 5 fraction bits; the scroll is fixed point 6.9 with a sign bit, a drift per second of
+  mid + range * (-1..1) drawn per particle
+- flag 0x40000000 makes the third texture colour too (colour factor x4) and 0x20000000 makes the alpha's factor x4
+- the second and third textures repeat past their edge: the client sets them to wrap, which stays on the texture, so
+  another emitter drawing one of them as its own clamped texture would draw it wrapped
 
 ### Map objects (WMO)
 
