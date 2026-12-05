@@ -145,6 +145,21 @@ function RowText.Icon(row, d, lookup)
     return icon(row, d or {}, lookup or {})
 end
 
+-- Each row's icon path and retail FileDataID, worked out once (the grid paints from them), and the retail icons of the
+-- page without repeats: the prefetch reads them off the main thread before the rows set them.
+function RowText.PageIcons(rows, lookup)
+    local fdids, seen = {}, {}
+    for _, row in ipairs(rows) do
+        row.iconPath, row.iconFdid = RowText.Icon(row, row.d, lookup)
+        local fdid = row.iconFdid
+        if fdid and not seen[fdid] then
+            seen[fdid] = true
+            fdids[#fdids + 1] = fdid
+        end
+    end
+    return fdids
+end
+
 -- The cell texts and colours of a row for these columns, computed once (scrolling and exports reuse them).
 function RB.CellsOf(row, columns)
     if row.cells and row.cellColumns == columns then

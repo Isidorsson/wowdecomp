@@ -348,24 +348,6 @@ h.describe("Row under the cursor", function()
     end)
 end)
 
-h.describe("Hover delay", function()
-    h.it("a first hover waits, so sweeping the list does not flash previews", function()
-        h.assertEq(Layout.HoverDelay(100, false, nil), Layout.HOVER_DELAY)
-    end)
-
-    h.it("moving on from a shown preview swaps it almost at once", function()
-        h.assertEq(Layout.HoverDelay(100, true, nil), Layout.HOVER_WARM_DELAY)
-    end)
-
-    h.it("stays quick just after the preview hid (row to row passes through a leave)", function()
-        h.assertEq(Layout.HoverDelay(100.3, false, 100), Layout.HOVER_WARM_DELAY)
-    end)
-
-    h.it("cools down again a while after the preview hid", function()
-        h.assertEq(Layout.HoverDelay(101, false, 100), Layout.HOVER_DELAY)
-    end)
-end)
-
 h.describe("Model box", function()
     h.it("a wide box gets a model box of the shape at the box's height, centred by the caller", function()
         h.assertEq({ Layout.ModelBox(532, 262, Layout.PLAYER_ASPECT) }, { 262 * Layout.PLAYER_ASPECT, 262 })
@@ -441,5 +423,28 @@ h.describe("Key owner hint", function()
     h.it("an owner with no hint falls back to the game's", function()
         h.assertEq(Layout.KeyHint("nobody", "browse", HINTS), "game")
         h.assertEq(Layout.KeyHint("nobody", "build", HINTS), "gameBuild")
+    end)
+end)
+
+h.describe("Preview model gate", function()
+    h.it("loads a display the prefetch has prepared", function()
+        h.assertEq(Layout.ModelGate("ready", 0), "load")
+    end)
+
+    h.it("waits while the prefetch prepares it", function()
+        h.assertEq(Layout.ModelGate("pending", 1), "wait")
+    end)
+
+    h.it("asks again for a display whose prefetch was replaced", function()
+        h.assertEq(Layout.ModelGate("idle", 1), "request")
+    end)
+
+    h.it("loads anyway once it has waited too long", function()
+        h.assertEq(Layout.ModelGate("pending", Layout.PREFETCH_WAIT_MAX), "load")
+        h.assertEq(Layout.ModelGate("idle", Layout.PREFETCH_WAIT_MAX), "load")
+    end)
+
+    h.it("loads at once without a prefetch (an older client)", function()
+        h.assertEq(Layout.ModelGate(nil, 0), "load")
     end)
 end)

@@ -141,6 +141,22 @@ h.describe("Row icons", function()
     end)
 end)
 
+h.describe("Page icons", function()
+    h.it("works out each row's icon once and lists the retail ones for the prefetch", function()
+        local set, item, creature = Row(F.Set()), Row(F.Item()), Row(F.Creature(1))
+        local lookup = { itemIcon = function(id) return id == 16963 and 133073 or nil end }
+        h.assertEq(RowText.PageIcons({ set, item, creature }, lookup), { 133073, 135349 })
+        h.assertEq({ set.iconPath, set.iconFdid }, { "retail\\133073.blp", 133073 })
+        h.assertEq(creature.iconPath, "Interface\\Icons\\INV_Misc_Head_Human_01")
+        h.assertEq(creature.iconFdid, nil)
+    end)
+
+    h.it("lists an icon several rows share once", function()
+        local a, b = Row(F.Item()), Row(F.Item())
+        h.assertEq(RowText.PageIcons({ a, b }, NO_LOOKUP), { 135349 })
+    end)
+end)
+
 h.describe("Export cells", function()
     local columns = {
         { key = "name", label = "Name", cell = function(row) return row.name end },

@@ -248,15 +248,48 @@ function RB.TryOnAll(list)
     WearAll(list)
 end
 
--- The inspector preview follows the focused row after a pause (arrowing through rows loads one model at the end).
+-- The creature display a preview of d builds (worn kinds build none) and its prefetch state; no state without the
+-- client's prefetch.
+local function PrefetchState(d)
+    local display = not WornByPlayer(d) and RB.ActionDisplay(d)
+    if not display or type(RetailPrefetchState) ~= "function" then
+        return nil, display
+    end
+    return RetailPrefetchState(display), display
+end
+
+-- Whether a preview of d may build its model now (Layout.ModelGate), asking for the prefetch again when another
+-- selection replaced it and mayRequest.
+local function Gate(d, since, mayRequest)
+    local state, display = PrefetchState(d)
+    local gate = Layout.ModelGate(state, GetTime() - since)
+    if gate == "request" and mayRequest then
+        RetailPrefetch("display", display)
+    end
+    return gate == "load", display
+end
+
+-- The inspector preview follows the focused row after a pause (arrowing through rows loads one model at the end);
+-- now skips the pause. Either way a creature display is built once the prefetch has prepared it.
 function RB.SchedulePreview(now)
-    if now then
-        RB.previewAt = nil
-        RB.Preview(RB.details)
-        if RB.details then RB.RememberViewed(RB.details.kind, RB.details.id, RB.details.name) end
+    RB.previewSince = GetTime()
+    RB.previewAt = RB.previewSince + (now and 0 or PREVIEW_DELAY)
+end
+
+local function PreviewWhenPrepared()
+    local d = RB.details
+    local ready, display = true, nil
+    if d then
+        ready, display = Gate(d, RB.previewSince, true)
+    end
+    RB.previewWaiting = not ready
+    if not ready then
+        caption:SetText("Preparing display " .. display .. "...")
         return
     end
-    RB.previewAt = GetTime() + PREVIEW_DELAY
+    RB.previewAt = nil
+    RB.Preview(d)
+    if d then RB.RememberViewed(d.kind, d.id, d.name) end
 end
 
 -- Hover preview: one shared model on an opaque card.
@@ -274,54 +307,67 @@ local hoverCaption = RB.CreateText(hover, "RetailBrowserLabelFont", "CENTER")
 hoverCaption:SetPoint("BOTTOMLEFT", 4, 4)
 hoverCaption:SetPoint("BOTTOMRIGHT", -4, 4)
 
+-- The inspector's preview goes first: while it waits for its display, a hover asks for no prefetch, as that would
+-- replace the inspector's.
 function RB.HoverRow(row)
     local entry = RB.rows[row.index]
     RB.hoverRow, RB.hoverEntry = row, entry
-    local now = GetTime()
-    RB.hoverAt = entry and now + Layout.HoverDelay(now, hover:IsShown(), RB.hoverHiddenAt)
-    if entry then
+    RB.hoverSince = GetTime()
+    RB.hoverAt = entry and RB.hoverSince + Layout.HOVER_DELAY
+    if entry and not RB.previewWaiting then
         RB.Prefetch(entry.kind, entry.id)
     end
 end
 
 function RB.HoverEnd()
     RB.hoverRow, RB.hoverEntry, RB.hoverAt = nil, nil, nil
-    if hover:IsShown() then
-        RB.hoverHiddenAt = GetTime()
-    end
     hover:Hide()
 end
 
-local function ShowHover()
-    local row, entry = RB.hoverRow, RB.hoverEntry
-    local d = entry and (entry.d or RB.DetailsOf(entry.kind, entry.id))
-    if not d or not row:IsVisible() then
-        return
-    end
+local function PlaceHover(row)
     local scale = row:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local x = GetCursorPosition() / UIParent:GetEffectiveScale()
     hover:ClearAllPoints()
     hover:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x + 24, row:GetBottom() * scale - 60)
     hover:SetClampedToScreen(true)
     hover:Show()
+end
+
+-- The card shows at once; its model once the display is prepared (until then the card says so, empty). True when done.
+local function ShowHover()
+    local row, entry = RB.hoverRow, RB.hoverEntry
+    local d = entry and (entry.d or RB.DetailsOf(entry.kind, entry.id))
+    if not d or not row:IsVisible() then
+        return true
+    end
+    local ready, display = Gate(d, RB.hoverSince, not RB.previewWaiting)
+    if not ready then
+        if not hover:IsShown() then
+            PlaceHover(row)
+            hoverModel:ClearModel()
+            hoverCaption:SetText("Preparing display " .. display .. "...")
+        end
+        return false
+    end
+    PlaceHover(row)
     local list = RB.PickList(d)
     local text = ShowOn(hoverModel, d, list[1])
     hoverModel:SetFacing(0)
     hoverCaption:SetText(text or "")
+    return true
 end
 
 local timer = CreateFrame("Frame", nil, RB.frame)
 timer:SetScript("OnUpdate", function()
     local now = GetTime()
     if RB.previewAt and now >= RB.previewAt then
-        RB.SchedulePreview(true)
+        PreviewWhenPrepared()
     end
     if RB.hoverAt and now >= RB.hoverAt then
         if RB.scrolledAt and now - RB.scrolledAt < SCROLL_QUIET then
             RB.hoverAt = now + SCROLL_QUIET
-        else
+        elseif ShowHover() then
             RB.hoverAt = nil
-            ShowHover()
         end
     end
 end)

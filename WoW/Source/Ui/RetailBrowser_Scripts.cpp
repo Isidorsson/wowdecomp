@@ -315,8 +315,30 @@ static int32_t Script_RetailPrefetch(lua_State* L) {
     return 0;
 }
 
+// RetailPrefetchState(displayId): "ready" once the prefetch has prepared the display (or it needs none: an installed
+// display), "pending" while it is the prefetch's latest request, else "idle" (CascSource::PrefetchState).
+static int32_t Script_RetailPrefetchState(lua_State* L) {
+    uint32_t id = lua_isnumber(L, 1) ? static_cast<uint32_t>(lua_tonumber(L, 1)) : 0;
+    const char* state = "ready";
+    if (id && !DrawsInstalledCreatureDisplay(id)) {
+        switch (Retail::CascSource::Instance().PrefetchState(id)) {
+            case Retail::PrefetchSchedule::State::Pending:
+                state = "pending";
+                break;
+            case Retail::PrefetchSchedule::State::Idle:
+                state = "idle";
+                break;
+            default:
+                break;
+        }
+    }
+    lua_pushstring(L, state);
+    return 1;
+}
+
 static void RegisterPrefetch() {
     FrameScript_RegisterFunction("RetailPrefetch", Script_RetailPrefetch);
+    FrameScript_RegisterFunction("RetailPrefetchState", Script_RetailPrefetchState);
 }
 
 // RetailAssetsProblem(): why retail files are not loading, or nil (CascSource::Problem). Registered without a working

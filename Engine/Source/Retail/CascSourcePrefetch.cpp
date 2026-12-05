@@ -94,8 +94,14 @@ void CascSource::PrefetchLoop() {
             lock.unlock();
             this->PrefetchDisplay(due.key, due.generation);
             lock.lock();
+            this->m_prefetchSchedule.Finished(due.generation);
         }
     }
+}
+
+PrefetchSchedule::State CascSource::PrefetchState(uint32_t displayId) {
+    std::lock_guard<std::mutex> lock(this->m_prefetchMutex);
+    return this->m_prefetchSchedule.StateOf(displayId);
 }
 
 bool CascSource::PrefetchCurrent(uint64_t generation) {

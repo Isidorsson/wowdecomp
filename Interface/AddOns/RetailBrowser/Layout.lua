@@ -249,15 +249,21 @@ function Layout.FactGrid(count, width, gap, minColumn)
     return { columns = columns, width = columnWidth, places = places, rows = math.ceil(count / columns) }
 end
 
--- The row-hover preview: a first hover waits, so sweeping the list does not flash previews; once one has shown (or
--- hid within HOVER_WARM_WINDOW, as moving between rows passes through a leave) the next one swaps almost at once.
+-- The row-hover preview shows once the mouse has rested on a row this long, every time: a model load costs the main
+-- thread (an item worn, a display built), so sweeping the list must load none of the rows it passes.
 Layout.HOVER_DELAY = 0.2
-Layout.HOVER_WARM_DELAY = 0.05
-local HOVER_WARM_WINDOW = 0.5
 
-function Layout.HoverDelay(now, shown, hiddenAt)
-    local warm = shown or (hiddenAt ~= nil and now - hiddenAt < HOVER_WARM_WINDOW)
-    return warm and Layout.HOVER_WARM_DELAY or Layout.HOVER_DELAY
+-- A preview loads a creature display only once the prefetch (RetailPrefetchState: "ready", "pending" or "idle") has
+-- prepared it, so the main thread reads it from the caches instead of converting it: "load", "wait", or "request" it
+-- again (another selection replaced it). After PREFETCH_WAIT_MAX seconds it loads anyway; without a prefetch (nil
+-- state) at once.
+Layout.PREFETCH_WAIT_MAX = 5
+
+function Layout.ModelGate(state, waited)
+    if state == nil or state == "ready" or waited >= Layout.PREFETCH_WAIT_MAX then
+        return "load"
+    end
+    return state == "pending" and "wait" or "request"
 end
 
 -- A preview model's box: a fixed shape (width over height), as tall as the preview allows. A model with a camera (the

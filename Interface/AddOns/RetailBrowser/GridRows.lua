@@ -22,7 +22,7 @@ local BOX = "Interface\\Buttons\\UI-CheckBox-Up"
 local TICK = "Interface\\Buttons\\UI-CheckBox-Check"
 
 -- Icons the kind's rows borrow: a set's first piece, a mount's spell (when the client knows it).
-local ICON_LOOKUP = {
+RB.ICON_LOOKUP = {
     itemIcon = function(itemId)
         local d = RB.DetailsOf("item", itemId)
         return d and d.icon
@@ -178,7 +178,9 @@ local function Prepare(entry)
     end
     local text = RB.state.source == "search" and RowText.Of or RowText.SavedOf
     entry.rowText = text(entry, entry.d)
-    entry.iconPath, entry.iconFdid = RowText.Icon(entry, entry.d, ICON_LOOKUP)
+    if entry.iconPath == nil then
+        entry.iconPath, entry.iconFdid = RowText.Icon(entry, entry.d, RB.ICON_LOOKUP)
+    end
 end
 
 -- An icon the prefetch (RetailIconPending, wd-casc-io) is still reading is left blank and set once it is read, so a

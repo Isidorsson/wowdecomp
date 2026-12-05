@@ -68,17 +68,14 @@ local function RunSearch()
     RB.ShowResult(result)
 end
 
--- Each row's RetailDetails (cached) for its cells, and the icons for the prefetch other branches add.
+-- Each row's RetailDetails (cached) for its cells, and every retail icon the page shows for the prefetch (a set's or
+-- a mount's icon is borrowed, not on its search row): an icon read on the main thread costs tens of milliseconds.
 local function AttachDetails(rows, kind)
-    local icons = {}
     for _, row in ipairs(rows) do
         row.kind = row.kind or kind
         row.d = RB.DetailsOf(row.kind, row.id)
-        if row.icon and row.icon > 0 then
-            icons[#icons + 1] = row.icon
-        end
     end
-    RB.PrefetchIcons(icons)
+    RB.PrefetchIcons(RB.RowText.PageIcons(rows, RB.ICON_LOOKUP))
 end
 
 function RB.ShowResult(result)

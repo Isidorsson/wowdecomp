@@ -172,6 +172,7 @@ function RB.PickDisplay(index)
     local d = RB.details
     if d and RB.Pick(d, index) then
         RB.RefreshInspector()
+        RB.Prefetch(d.kind, d.id)
         RB.SchedulePreview(true)
         RB.ScheduleBuild()
     end

@@ -122,6 +122,9 @@ class CascSource {
     // models converted and textures read into the caches. The worker only fills caches; an older request stops at
     // its next step. Main thread: the installed bodies the plan names are read here, from the client's archives.
     void Prefetch(uint32_t displayId);
+    // Whether the worker has prepared displayId (ready), is preparing or about to (pending), or neither (idle): a
+    // preview loads it once ready, so its model is read from the caches instead of converted on the main thread.
+    PrefetchSchedule::State PrefetchState(uint32_t displayId);
 
     // The retail races (ChrRaces with their body displays), read on first use; null as NpcTables is.
     const RetailRaces* Races();
