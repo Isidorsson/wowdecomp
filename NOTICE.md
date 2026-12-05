@@ -23,3 +23,12 @@ Code written for this fork and owned outright is published elsewhere under its o
 - [WarcraftXL/sdk](https://github.com/WarcraftXL/sdk) -- the mod contract, MIT.
 
 Third-party components vendored under `ThirdParty/` keep the licenses they shipped with.
+
+## Ported from WarcraftXL-Extensions
+
+Files ported from [WarcraftXL-Extensions](https://github.com/WarcraftXL-Extensions) keep its GPL-3.0-or-later
+license and say so in an SPDX line at their top:
+
+| Files | Ported from |
+| --- | --- |
+| `WoW/Source/WorldClient/ModernWmo.*`, `WoW/Source/WorldClient/ModernWmoLoad.*`, `Tools/Tests/ModernWmoTests.cpp` | wxl-modern-wmo, branch `dev`, commit `ba6c6d9b` |

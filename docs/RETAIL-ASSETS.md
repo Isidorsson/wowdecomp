@@ -224,6 +224,32 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 
 On a survey of 1,376 retail creature models, 5 skins are still refused, all of them a multi-texture shader case.
 
+### Map objects (WMO)
+
+A later client's map object (`retail/<FileDataID>.wmo`, or any `.wmo` that is not in the 3.3.5 layout) is rebuilt
+when it loads (`WoW/Source/WorldClient/ModernWmo*`, ported from WarcraftXL-Extensions' wxl-modern-wmo), so the client's
+own loader and renderer draw it unchanged:
+
+- the root's tables are written in the client's order; textures, doodads and the skybox named by FileDataID become
+  `retail/<id>.blp`, `.m2` (served and converted like any retail model) and so on; shaders past the client's seven
+  draw with their stock family
+- groups open by the root's GFID FileDataIDs; a group file that is not there, or one the client cannot draw (no BSP
+  tree, more than 65,536 vertices, a face material past 255), is left empty rather than ending the client
+- group faces (MPY2) and 32-bit indices (MOVX) are narrowed, batches naming their material by the wide id get it back
+  with a box, per-vertex streams are cut or padded to the vertex count, flags whose chunk is missing are cleared, and a
+  liquid that does not fit its chunk is left out
+
+Files the client reads today read as its own and are left as they are: checked on stock files and on 125,000
+in the local patch folders, where everything flagged was a LOD group (which 3.3.5 never opens) or a later client's
+group copied in as is (MOBS, MDAL), which the loader now rebuilds. A group in the client's order is read whatever
+size its MOGP gives itself, as the client reads it. A rebuilt root's groups open under the root's own name first
+("_000.wmo" beside it in a patch), then by GFID.
+`ModernWmoTests` checks this on real files: set `WOWDECOMP_WMO_CORPUS` to a folder of retail `.wmo` files
+(`<FileDataID>.wmo`) and `WOWDECOMP_WMO_CLIENT_CORPUS` to a folder of 3.3.5 ones.
+
+Not ported: retail LOD groups, occlusion and batch culling, custom shader programs and four-layer materials, map
+lights, decals, and ground types a later face carries past its low byte (MPY2).
+
 ## Caches and performance
 
 Both caches live in `<cache>/<product>-<build key>/` (`<product>-local` without a key), so each build has its own:
@@ -269,7 +295,8 @@ first.
   default mesh instead, the bare shin for boots, with one log line per model and mesh.
 - Warped bakes can show thin slivers right at the hairline, where very thin installed triangles do not line up exactly
   with the bake's hairline.
-- Game objects, spell visuals and hood models are not served.
+- Game objects, spell visuals and hood models are not served. Map objects are served when something names them
+  (`retail/<id>.wmo`); retail map tiles (ADT) that would place them are not yet.
 - Players need a retail install or the CDN. A server pack is planned for players without either: an offline tool that
   converts the display ids a server uses into patch MPQs plus matching client and server DBC rows, so players need no
   CASC, network or runtime conversion. It does not exist yet.

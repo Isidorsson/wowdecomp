@@ -7,6 +7,8 @@ add_executable(WowdecompTests
     ServerItemRecordsTests.cpp
     SavedLoginListTests.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Source/Glue/SavedLoginList.cpp
+    ModernWmoTests.cpp
+    ${CMAKE_SOURCE_DIR}/WoW/Source/WorldClient/ModernWmo.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/ItemGeosets.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/BeltBuckle.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/BLPFile/BlpPixels.cpp

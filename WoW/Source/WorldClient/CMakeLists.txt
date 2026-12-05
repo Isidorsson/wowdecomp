@@ -8,3 +8,7 @@ target_include_directories(WorldClient
     PUBLIC
         ${CMAKE_SOURCE_DIR}
 )
+
+if (TARGET RetailAssets)
+    target_link_libraries(WorldClient PRIVATE RetailAssets)
+endif ()

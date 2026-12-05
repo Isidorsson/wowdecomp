@@ -14,6 +14,10 @@
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WarcraftXL/Seams.h"
 
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+#include "WoW/Source/WorldClient/ModernWmoLoad.h"
+#endif
+
 // STATIC: 0x00ADFC4C
 TSList<CMapObj, TSGetExplicitLink<CMapObj> > CMapObj::s_asyncLoadQueue = TSExplicitList<CMapObj, offsetof(CMapObj, m_asyncLoadLink)>();
 
@@ -60,6 +64,10 @@ void CMapObj::Load() {
     if (wxl::seam::Listening(WXL_EV_MapObjectLoad)) {
         wxl::seam::MapObj::Load::Before(this);
     }
+
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    ModernWmoLoad::RebuildRoot(this);
+#endif
 
     SIffChunk* chunk = reinterpret_cast<SIffChunk*>(static_cast<uint8_t*>(this->m_pWmoData) + 12);
     this->m_header = reinterpret_cast<SMOHeader*>(&chunk->m_data);
@@ -509,6 +517,10 @@ void CMapObjGroup::Create() {
         wxl::seam::MapObj::CreateGroup::Before(this);
     }
 
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    ModernWmoLoad::RebuildGroup(this);
+#endif
+
     SMOGroupHeader* header = reinterpret_cast<SMOGroupHeader*>(static_cast<uint8_t*>(this->m_filePtr) + 20);
     this->m_parent->m_mapObjGroupList.LinkToTail(this);
 
@@ -548,6 +560,10 @@ void CMapObjGroup::Create() {
     if (mapObj->m_header->m_flags & SMOHeader::FLAGS::NO_VERTEX_ATTENUATION) {
         this->m_unkLoadedFlag |= CMapObjGroup::RUNTIME_FLAGS::TRANS_VERTEX_ATTENUATION_HANDLED;
     }
+
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    ModernWmoLoad::SkipAttenuationWithoutColours(this);
+#endif
 
     if (!SStrCmp(this->m_groupName, "antiportal", STORM_MAX_STR)) {
         this->HandleAntiportal();
@@ -622,7 +638,14 @@ void CMapObj::ReadGroup(uint32_t index, bool preLoad) {
     strcat(fileName, ".wmo");
 
     SFileImpl* file = nullptr;
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    if (!ModernWmoLoad::OpenGroup(this, index, fileName, sizeof(fileName), &file)) {
+        ModernWmoLoad::CreateEmptyGroup(this, index);
+        return;
+    }
+#else
     CMap::SafeOpen(fileName, &file);
+#endif
 
     group->m_fileSize = SFileGetFileSize(file, nullptr);
     group->m_filePtr = SMemAlloc(group->m_fileSize, __FILE__, __LINE__, 0);
