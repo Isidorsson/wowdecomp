@@ -106,6 +106,30 @@ h.describe("Sort choices", function()
     end)
 end)
 
+h.describe("The search's sort", function()
+    local byName = { key = "name", code = 0, descending = false }
+
+    h.it("no text and no sort lists the newest ids first", function()
+        h.assertEq(FM.SearchSort(nil, ""), { key = "id", code = RB.SORT.id, descending = true })
+        h.assertEq(FM.SearchSort(nil, "   "), { key = "id", code = RB.SORT.id, descending = true })
+    end)
+
+    h.it("text without a sort keeps the text ranking", function()
+        h.assertEq(FM.SearchSort(nil, "storm"), nil)
+    end)
+
+    h.it("a chosen sort wins, with or without text", function()
+        h.assertEq(FM.SearchSort(byName, ""), byName)
+        h.assertEq(FM.SearchSort(byName, "storm"), byName)
+    end)
+
+    h.it("only the implicit order is the newest first", function()
+        h.assertEq(FM.IsNewestFirst(nil, ""), true)
+        h.assertEq(FM.IsNewestFirst(nil, "storm"), false)
+        h.assertEq(FM.IsNewestFirst(byName, ""), false)
+    end)
+end)
+
 h.describe("Filter cells flow", function()
     h.it("fills a row left to right, then wraps", function()
         local flow = Layout.FlowCells({ 100, 100, 100 }, 250, 10)

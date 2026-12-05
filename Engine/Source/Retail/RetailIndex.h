@@ -220,9 +220,10 @@ class RetailIndex {
     void SetBudget(StatBudget budget) { this->m_budget = std::move(budget); }
     const StatBudget& Budget() const { return this->m_budget; }
 
-    // Exact name or id first, then prefix, then substring; ties by name, then id. No text and no filter finds nothing;
-    // a filter alone lists everything it passes. Only the page's rows are built; the ranking of the last search is
-    // kept, so turning its pages only slices it.
+    // Exact name or id first, then prefix, then substring; ties by name, then id. No text, no filter and no sort finds
+    // nothing; a filter or a sort alone lists everything it passes (the browser opens on every entry, newest id
+    // first). Only the page's rows are built; the ranking of the last search is kept, so turning its pages only
+    // slices it.
     SearchPage Search(BrowseKind kind, std::string_view text, const BrowseFilters& filters, uint32_t page) const;
     // Every match, ranked as Search ranks them.
     std::vector<SearchRow> SearchAll(BrowseKind kind, std::string_view text, const BrowseFilters& filters) const;

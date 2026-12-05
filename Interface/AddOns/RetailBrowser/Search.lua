@@ -36,15 +36,16 @@ function RB.Search(now)
     RB.searchAt = GetTime() + (now and 0 or RB.SEARCH_DELAY)
 end
 
--- The RetailSearch filter table: the cells' filters and the sort.
+-- The RetailSearch filter table: the cells' filters and the sort (FilterModel.SearchSort: newest first without text).
 function RB.SearchFilters()
     local state, filters = RB.state, {}
     for key, value in pairs(state.filters) do
         filters[key] = value
     end
-    if state.sort and type(state.sort.code) == "number" then
-        filters.sort = state.sort.code
-        filters.descending = state.sort.descending and 1 or 0
+    local sort = RB.FilterModel.SearchSort(state.sort, state.text)
+    if sort and type(sort.code) == "number" then
+        filters.sort = sort.code
+        filters.descending = sort.descending and 1 or 0
     end
     return filters
 end
@@ -86,12 +87,12 @@ function RB.ShowResult(result)
     AttachDetails(result.rows, RB.state.kind)
     RB.lastPageMs = debugprofilestop() - started
     RB.SetRows(result.rows)
-    if result.total > 0 then
-        local first = (result.page - 1) * PAGE_SIZE + 1
-        RB.SetPageText(RB.PageText(first, first + #result.rows - 1, result.total, result.page, result.pages))
-    else
-        RB.SetPageText(RB.state.text == "" and not next(RB.state.filters) and "Type a name or id, or set a filter" or "No matches")
+    local first = (result.page - 1) * PAGE_SIZE + 1
+    local text = RB.PageText(first, first + #result.rows - 1, result.total, result.page, result.pages)
+    if result.total > 0 and RB.FilterModel.IsNewestFirst(RB.state.sort, RB.state.text) then
+        text = "Newest first: " .. text
     end
+    RB.SetPageText(text)
 end
 
 function RB.TurnPage(step)

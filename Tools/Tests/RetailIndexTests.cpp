@@ -172,11 +172,24 @@ TEST(BrowserSearchFindsNumbersById) {
     CHECK(index.Search(BrowseKind::Creature, "999", {}, 0).rows.empty());
 }
 
-TEST(BrowserSearchWithoutTextOrFilterFindsNothing) {
+TEST(BrowserSearchWithoutTextFilterOrSortFindsNothing) {
     BrowserFixture fixture = MakeBrowserFixture();
     Retail::RetailIndex index = BuildFixtureIndex(fixture);
     CHECK(index.Search(BrowseKind::Creature, "", {}, 0).total == 0);
     CHECK(index.Search(BrowseKind::Item, "   ", {}, 0).rows.empty());
+}
+
+// The browser opens on every entry, newest id first: a sort alone lists the whole kind.
+TEST(BrowserSearchWithASortAloneListsEverything) {
+    BrowserFixture fixture = MakeBrowserFixture();
+    Retail::RetailIndex index = BuildFixtureIndex(fixture);
+    Retail::BrowseFilters newest;
+    newest.sort = static_cast<int32_t>(Retail::SortColumn::Id);
+    newest.descending = 1;
+    Retail::SearchPage page = index.Search(BrowseKind::Item, "", newest, 0);
+    CHECK(page.total == 5 && IdsOf(page) == std::vector<uint32_t>({ 124914, 124913, 19019, 12940, 12939 }));
+    std::vector<Retail::SearchRow> all = index.SearchAll(BrowseKind::Item, "", newest);
+    CHECK(all.size() == 5 && all[0].id == 124914 && all[4].id == 12939);
 }
 
 TEST(BrowserSearchPagesByFifty) {

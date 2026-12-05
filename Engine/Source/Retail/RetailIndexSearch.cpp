@@ -219,6 +219,11 @@ bool RetailIndex::RankOf(const Keys& keys, const std::string& query, bool numeri
     return matched;
 }
 
+// No text, no filter and no sort finds nothing; any of them lists what passes.
+static bool FindsSomething(const std::string& query, const BrowseFilters& filters) {
+    return !query.empty() || filters.Any() || filters.sort >= 0;
+}
+
 static bool ParseNumber(const std::string& text, uint32_t& number) {
     if (text.empty() || text.size() > 10 || !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; })) {
         return false;
@@ -230,7 +235,7 @@ static bool ParseNumber(const std::string& text, uint32_t& number) {
 
 std::vector<SearchRow> RetailIndex::SearchAll(BrowseKind kind, std::string_view text, const BrowseFilters& filters) const {
     std::string query = NormalizeSearchText(text);
-    if (query.empty() && !filters.Any()) {
+    if (!FindsSomething(query, filters)) {
         return {};
     }
     std::vector<std::pair<uint64_t, uint32_t>> ranked = this->Rank(kind, query, filters);
@@ -278,7 +283,7 @@ SearchPage RetailIndex::Search(BrowseKind kind, std::string_view text, const Bro
     SearchPage result;
     result.page = page;
     std::string query = NormalizeSearchText(text);
-    if (query.empty() && !filters.Any()) {
+    if (!FindsSomething(query, filters)) {
         return result;
     }
     std::lock_guard<std::mutex> lock(this->m_searchCache.lock);

@@ -1,6 +1,6 @@
 -- The filter text and sort rules behind the Filters panel, pure so Tests/ can run them: a range cell's text (200-,
 -- -300, 100-200, >=5, >5, <=5, <5, =5 or 5), an exact cell's number, a chip's label, and the sort menu's choices
--- (each sortable column ascending and descending; a value is "key:asc" or "key:desc").
+-- (each sortable column ascending and descending; a value is "key:asc" or "key:desc"), and the sort a search sends.
 
 local RB = RetailBrowser
 
@@ -93,6 +93,23 @@ function FilterModel.SortText(columns, sort)
         end
     end
     return DEFAULT_ORDER
+end
+
+-- The sort a search sends: the chosen one; without one, the newest ids first while there is no text (what the browser
+-- opens on), else the text ranking (nil).
+function FilterModel.SearchSort(sort, text)
+    if sort then
+        return sort
+    end
+    if Trim(text) == "" then
+        return { key = "id", code = RB.SORT.id, descending = true }
+    end
+    return nil
+end
+
+-- True when the list shows the implicit newest-first order, not one the user chose.
+function FilterModel.IsNewestFirst(sort, text)
+    return sort == nil and Trim(text) == ""
 end
 
 FilterModel.DEFAULT_ORDER = DEFAULT_ORDER

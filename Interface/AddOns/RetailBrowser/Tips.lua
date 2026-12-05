@@ -24,7 +24,7 @@ RB.TIPS = {
     tab_history = { "History", "The last 200 entries you looked at.", key = "F9" },
     chip = { "Active filter", "Click to clear this filter." },
     filtersToggle = { "Filters", "Opens or folds the filter panel: the sort, and a cell per column. Active filters stay as chips while it is folded." },
-    sort = { "Sort", "Orders the whole index by a column, up or down (Default order is the search's ranking)." },
+    sort = { "Sort", "Orders the whole index by a column, up or down (Default order: the newest ids first, or the search's ranking once you type)." },
     clearFilters = { "Clear filters", "Clears every column filter and the search text." },
     prevPage = { "Previous page", "Results come 50 a page; turning pages only slices the ranking.", key = "[" },
     nextPage = { "Next page", "Results come 50 a page; turning pages only slices the ranking.", key = "]" },
