@@ -1,4 +1,5 @@
 #include "Engine/Source/Retail/RetailModel.h"
+#include "Engine/Source/Model2/M2Rig.h"
 #include "Engine/Source/Retail/RetailAnimation.h"
 #include "Engine/Source/Retail/RetailBoneWindows.h"
 #include "Engine/Source/Retail/RetailModelData.h"
@@ -374,16 +375,17 @@ static bool ConvertForViews(std::vector<uint8_t>& m2, const std::vector<uint32_t
     return AppendBoneWindows(m2, chosen.plan, error) && CopyFirstUvSet(m2, chosen.originals, warnings, error) && ReportEffects(m2, chosen.originals, warnings, error);
 }
 
-// The physics the model embeds (PFDC) or names (PFID), baked into the rest pose of its bones. A physics file that is
-// not read leaves them in their bind pose, with a warning.
+// The physics the model embeds (PFDC) or names (PFID), baked into the rest pose of its bones and kept in physics for
+// the client to simulate. A physics file that is not read leaves them in their bind pose, with a warning.
 static bool BakePhysics(std::vector<uint8_t>& m2, std::map<std::string, std::vector<uint8_t>>& chunks, const FileReader& read,
-    std::vector<std::string>& warnings, std::string& error) {
-    std::vector<uint8_t> physics = chunks["PFDC"];
+    std::vector<uint8_t>& physics, std::vector<std::string>& warnings, std::string& error) {
+    physics = chunks["PFDC"];
     std::vector<uint32_t> pfid = U32s(chunks["PFID"]);
     if (physics.empty() && !pfid.empty() && pfid[0]) {
         std::string readError = "no reader";
         if (!read || !read(pfid[0], physics, readError)) {
             warnings.push_back("physics file " + std::to_string(pfid[0]) + " was not read (" + readError + "), so its bones keep their bind pose");
+            physics.clear();
             return true;
         }
     }
@@ -396,6 +398,7 @@ bool ConvertModel(const std::vector<uint8_t>& file, const ModelSources& sources,
     std::vector<uint8_t> m2;
     std::vector<uint32_t> compressedGravity;
     ConvertedModel converted;
+    std::vector<uint8_t> physics;
 
     if (!ConvertGeometry(chunks, m2, &sources, &converted, error) || !ConvertCameras(m2, error) || !ConvertParticles(m2, compressedGravity, converted.warnings, error)
         || !ConvertRibbons(m2, converted.warnings, error)) {
@@ -410,7 +413,7 @@ bool ConvertModel(const std::vector<uint8_t>& file, const ModelSources& sources,
         || !InlineAnimations(m2, afid, sources.read, skeleton, converted.warnings, error)
         || (skeleton.fileDataId && !ApplyParentEvents(m2, chunks["PEDC"], skeleton, converted.warnings, error))
         || !DecodeParticleGravity(m2, compressedGravity, error) || !EmbedAliases(m2, error) || !RemapSequences(m2, sources.fallbacks, converted.remapped, error)
-        || !BakePhysics(m2, chunks, sources.read, converted.warnings, error)) {
+        || !BakePhysics(m2, chunks, sources.read, physics, converted.warnings, error)) {
         return false;
     }
 
@@ -432,6 +435,10 @@ bool ConvertModel(const std::vector<uint8_t>& file, const ModelSources& sources,
 
     Put<uint32_t>(m2, M2At::VERSION, LEGACY_VERSION);
     Put<uint32_t>(m2, M2At::FLAGS, Get<uint32_t>(m2, M2At::FLAGS) & GLOBAL_FLAGS_MASK);
+    // Last: the rig's footer is found from the file's end.
+    if (!physics.empty()) {
+        M2Rig::Append(m2, physics);
+    }
 
     converted.m2 = std::move(m2);
     model = std::move(converted);

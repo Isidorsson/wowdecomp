@@ -224,6 +224,19 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 
 On a survey of 1,376 retail creature models, 5 skins are still refused, all of them a multi-texture shader case.
 
+### Physics (capes, plumes, chains)
+
+A retail model with physics (a PFDC chunk, or the `.phys` file its PFID names) has its moving bones baked into the
+pose gravity settles them in, and carries the rig itself at the end of the converted file (`Engine/Source/Model2/M2Rig.h`:
+the rig's bytes, then a footer with its size, a fit and `RIG1`). The 3.3.5 loader never reads past the data its header
+points to. A helm fitted onto a 3.3.5 head records the fit, so its rig moves with it.
+
+The client simulates the rig each frame (`Engine/Source/Model2/M2Physics*`, ported from WarcraftXL-Extensions'
+wxl-modern-m2): the bodies after the model's own animation, written back to their bones and the bones below them, kept
+apart and off the wearer's legs, and pushed by a breeze (`M2Wind`) in the world scene. Models past 100 yards or past 64
+a frame keep their animated pose. `modelPhysics 0` leaves every model in its baked pose; `modelWind 0` stills the air.
+What it did goes to `Logs/M2Physics.log` (each rig once, a minute's numbers).
+
 ### Map objects (WMO)
 
 A later client's map object (`retail/<FileDataID>.wmo`, or any `.wmo` that is not in the 3.3.5 layout) is rebuilt

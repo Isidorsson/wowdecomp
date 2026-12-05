@@ -13,6 +13,7 @@
 #include <alloca.h>
 #endif
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Base/ObjectAlloc.h"
 #include "Engine/Source/Base/SIMD.h"
@@ -5617,6 +5618,9 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             boneMatrix.d3 = 1.0f;
         }
     }
+
+    // Its bones done: the bodies of a retail rig simulated and written back over them.
+    M2Physics::Animate(this);
 
     wxl::seam::M2::AnimateMT::After(this, view, &diffuse, &emissive, parentEffectiveAlpha, parentAlpha);
 

@@ -18,6 +18,7 @@
 #include "Engine/Source/Model2/M2Cache.h"
 #include "Engine/Source/Model2/M2Limits.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
@@ -1809,6 +1810,9 @@ int32_t CM2Shared::FinishLoading() {
         return 1;
     }
 
+    // Before M2Init and Initialize, which may move the data: the rig a converted model carries ends its file.
+    M2Physics::Load(this);
+
     if (!M2Init(reinterpret_cast<uint8_t*>(this->m_data), this->m_fileSize, *this->m_data)) {
         DebugLog("Corrupt model data: %s", this->m_fileName);
         return 0;
@@ -1929,6 +1933,7 @@ void CM2Shared::CancelAllDeferredSequences() {
 // VERIFY: 7f65a462 manual
 // OFFSET: 0x0083D5B0
 CM2Shared::~CM2Shared() {
+    M2Physics::Forget(this);
     this->CancelAllDeferredSequences();
 
     int32_t pending = 0;

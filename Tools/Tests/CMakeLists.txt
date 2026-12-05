@@ -7,6 +7,7 @@ add_executable(WowdecompTests
     ServerItemRecordsTests.cpp
     SavedLoginListTests.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Source/Glue/SavedLoginList.cpp
+    M2RigTests.cpp
     ModernWmoTests.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Source/WorldClient/ModernWmo.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Common/ComponentCore/ItemGeosets.cpp
@@ -90,6 +91,29 @@ if (TARGET casc_static)
 endif ()
 
 add_test(NAME wowdecomp-tests COMMAND WowdecompTests)
+
+# wxl-modern-m2's model physics and wind field (Engine/Source/Model2/ModernM2), with its own tests as they come:
+# each a program of its own, made-up rigs and rows without arguments (a folder of retail models adds the corpus).
+set(MODERN_M2_DIR ${CMAKE_SOURCE_DIR}/Engine/Source/Model2/ModernM2)
+set(MODERN_M2_SOLVER
+    ${MODERN_M2_DIR}/format/phys/Rig.cpp
+    ${MODERN_M2_DIR}/physics/Solver.cpp
+    ${MODERN_M2_DIR}/physics/SolverContacts.cpp
+    ${MODERN_M2_DIR}/physics/SolverJoints.cpp
+    ${MODERN_M2_DIR}/physics/SolverMath.cpp
+    ${MODERN_M2_DIR}/physics/SolverShapes.cpp
+    ${MODERN_M2_DIR}/physics/SolverStep.cpp
+)
+add_executable(ModernM2PhysTests ModernM2/PhysTest.cpp ${MODERN_M2_DIR}/format/phys/Rig.cpp)
+add_executable(ModernM2SolverTests ModernM2/PhysicsSolverTest.cpp ${MODERN_M2_SOLVER})
+add_executable(ModernM2WindFieldTests ModernM2/WindFieldTest.cpp ${MODERN_M2_DIR}/wind/Field.cpp)
+# The client's side of it: a carried rig fitted as its helm was (Engine/Source/Model2/M2RigFit.cpp).
+add_executable(M2RigFitTests TestMain.cpp M2RigFitTests.cpp ${MODERN_M2_DIR}/format/phys/Rig.cpp ${CMAKE_SOURCE_DIR}/Engine/Source/Model2/M2RigFit.cpp)
+foreach (test ModernM2PhysTests ModernM2SolverTests ModernM2WindFieldTests M2RigFitTests)
+    target_include_directories(${test} PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_features(${test} PRIVATE cxx_std_20)
+    add_test(NAME ${test} COMMAND ${test})
+endforeach ()
 
 # The real ConsoleBase sources around their stubs: the CVar seams shadowed, Storm's memory and the OS answered here.
 add_executable(ConsoleBaseTests
