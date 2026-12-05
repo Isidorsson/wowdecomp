@@ -8,10 +8,16 @@
 //   indices), int8 scale[2] (retail's multiTexScale), then retail's 16 bytes of scroll (multiTexScrollMid[2],
 //   multiTexScrollRange[2], each a (u, v) pair of uint16).
 // * What a record says (Decode), and each particle's layer coordinates (Offsets, Coords).
+// * A ribbon's textures. The converter cuts a retail ribbon's textures to one a material (Retail/RetailRecords.cpp) and,
+//   when a ribbon of three or more had fewer materials, moves the ribbon records to the end of the file with a block
+//   after them: RIBBON_MAGIC, uint32 count, then one RIBBON_RECORD_SIZE record a ribbon: uint16 retail's texture count,
+//   then its first three texture indices (NO_TEXTURE past the count). A ribbon of three draws the three in one pass
+//   on its one coordinate set, multiplied as retail's gpuribbon program does (RIBBON_COMBINE).
 //
 // Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available): the scale is
 // fixed point of 5 fraction bits; the scroll values are fixed point 6.9 with a sign bit, a drift per second of
-// mid + range * (-1..1) drawn per particle; THIRD_COLOURS and MODULATE_X4 are the combine's two bits.
+// mid + range * (-1..1) drawn per particle; THIRD_COLOURS and MODULATE_X4 are the combine's two bits. A ribbon's three
+// textures read its one coordinate set unchanged (retail scales and offsets each by a row of its own, made on the CPU).
 
 #ifndef ENGINE_SOURCE_SERVICES_PARTICLELAYERS_H
 #define ENGINE_SOURCE_SERVICES_PARTICLELAYERS_H
@@ -39,6 +45,14 @@ constexpr uint32_t THIRD_COLOURS = 0x40000000;
 
 constexpr uint32_t LAYERS = 2;  // the second and third textures
 
+constexpr char RIBBON_MAGIC[4] = { 'R', 'B', 'N', '1' };
+constexpr size_t RIBBON_RECORD_SIZE = 8;  // uint16 texture count, uint16 textures[3]
+constexpr uint16_t NO_TEXTURE = 0xFFFF;
+constexpr uint32_t RIBBON_TEXTURES = 3;   // retail's ribbon combine takes three
+// gpuribbon's (not confirmed: upstream's reading of its permutations 2 and 3): the three textures' colours multiplied,
+// x4; their alphas too, x4.
+constexpr float RIBBON_COMBINE[4] = { 4.0f, 4.0f, 1.0f, 0.0f };
+
 // What an emitter of several textures draws with.
 struct Layers {
     uint16_t textures[LAYERS];     // the model's texture indices of the second and third textures
@@ -63,6 +77,13 @@ const uint8_t* FindRecords(const uint8_t* after, const uint8_t* end, uint32_t co
 
 // What record says; false when its emitter is not one of several textures.
 bool Decode(const uint8_t* record, Layers& out);
+
+// The first ribbon record of the block that starts at after (the end of a model's count ribbon records), as FindRecords.
+const uint8_t* FindRibbonRecords(const uint8_t* after, const uint8_t* end, uint32_t count);
+
+// A ribbon record's second and third textures, for a ribbon the model now lists kept textures of; false when it had
+// fewer than three, or keeps them all (it was not cut: its own passes draw them).
+bool DecodeRibbon(const uint8_t* record, uint32_t kept, uint16_t (&textures)[LAYERS]);
 
 // Each layer's offset (u, v) in [0, 1) for a particle of the seed and age (seconds).
 void Offsets(const Layers& layers, uint32_t seed, float age, float (&offset)[LAYERS][2]);

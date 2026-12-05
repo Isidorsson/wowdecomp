@@ -26,6 +26,17 @@ float Scroll(uint16_t value) {
     return (value & SCROLL_SIGN ? -1.0f : 1.0f) * static_cast<float>(value & ~SCROLL_SIGN) / SCROLL_ONE;
 }
 
+// The first record of a block of magic and count records of size, as FindRecords.
+const uint8_t* FindBlock(const uint8_t* after, const uint8_t* end, const char (&magic)[4], uint32_t count, size_t size) {
+    if (!after || !end || end < after || static_cast<size_t>(end - after) < HEADER_SIZE || std::memcmp(after, magic, sizeof(magic)) != 0 ||
+        Read<uint32_t>(after + sizeof(magic)) != count) {
+        return nullptr;
+    }
+
+    const uint8_t* records = after + HEADER_SIZE;
+    return static_cast<size_t>(end - records) / size >= count ? records : nullptr;
+}
+
 // A number in [0, 1) drawn from a particle's seed and a draw number.
 float Draw01(uint32_t seed, uint32_t n) {
     uint32_t h = seed * 0x9E3779B1u + n * 0x85EBCA77u;
@@ -40,13 +51,22 @@ float Draw01(uint32_t seed, uint32_t n) {
 }
 
 const uint8_t* FindRecords(const uint8_t* after, const uint8_t* end, uint32_t count) {
-    if (!after || !end || end < after || static_cast<size_t>(end - after) < HEADER_SIZE ||
-        std::memcmp(after, MAGIC, sizeof(MAGIC)) != 0 || Read<uint32_t>(after + sizeof(MAGIC)) != count) {
-        return nullptr;
+    return FindBlock(after, end, MAGIC, count, RECORD_SIZE);
+}
+
+const uint8_t* FindRibbonRecords(const uint8_t* after, const uint8_t* end, uint32_t count) {
+    return FindBlock(after, end, RIBBON_MAGIC, count, RIBBON_RECORD_SIZE);
+}
+
+bool DecodeRibbon(const uint8_t* record, uint32_t kept, uint16_t (&textures)[LAYERS]) {
+    if (!record || Read<uint16_t>(record) < RIBBON_TEXTURES || kept >= Read<uint16_t>(record)) {
+        return false;
     }
 
-    const uint8_t* records = after + HEADER_SIZE;
-    return static_cast<size_t>(end - records) / RECORD_SIZE >= count ? records : nullptr;
+    for (uint32_t k = 0; k < LAYERS; k++) {
+        textures[k] = Read<uint16_t>(record + 2 * (k + 2));
+    }
+    return true;
 }
 
 bool Decode(const uint8_t* record, Layers& out) {

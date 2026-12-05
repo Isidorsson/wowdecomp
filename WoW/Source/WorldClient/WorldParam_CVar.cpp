@@ -738,7 +738,7 @@ void CWorldParam::Initialize() {
     M2Physics::SetOn(modelPhysics->m_intValue != 0);
     M2Wind::Configure(M2Wind::Current());
     M2Wind::SetOn(modelWind->m_intValue != 0);
-    CVar* modelParticleLayers = CVar::Register("modelParticleLayers", "Draw retail particles of several textures with all of them", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelParticleLayersCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    CVar* modelParticleLayers = CVar::Register("modelParticleLayers", "Draw retail particles and ribbons of several textures with all of them", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelParticleLayersCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2ParticleLayers::SetOn(modelParticleLayers->m_intValue != 0);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);

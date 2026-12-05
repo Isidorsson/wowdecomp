@@ -216,7 +216,8 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
   its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than
   materials (one shader combines them), and the client draws a pass per texture with the material of the same slot,
-  so the Voidwing Dragonhawk's ribbons drew their flat grey 8x8 helper texture as large grey quads
+  so the Voidwing Dragonhawk's ribbons drew their flat grey 8x8 helper texture as large grey quads; a ribbon of three
+  or more keeps the others in a carried block and draws them combined (see below)
 - shades batches through a fixed combiner table, maps the 36 retail shader effects to 3.3.5 ones, draws extra effect
   textures as overlay passes, and copies UV1 into UV2 where a batch samples UV1 twice
 - splits submeshes wider than their view's bone palette into pieces
@@ -257,11 +258,20 @@ wxl-modern-m2): the first texture as before, the second and third at stages 1 an
 drift per second drawn from its seed. `modelParticleLayers 0` draws the first texture only. Each model's first such
 emitter is logged to `Logs/M2Particles.log` with its numbers.
 
+A retail ribbon of three or more textures and fewer materials is drawn the same way. The converter moves the ribbon
+records to the end of the file with an `RBN1` block after them: each ribbon's retail texture count and its first three
+textures. The client draws such a ribbon in one pass, its second and third textures at stages 1 and 2, the three
+multiplied as retail's `gpuribbon` does (colour and alpha x4). `modelParticleLayers 0` draws its first texture alone.
+
 Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available):
 
 - the scale is fixed point with 5 fraction bits; the scroll is fixed point 6.9 with a sign bit, a drift per second of
   mid + range * (-1..1) drawn per particle
 - flag 0x40000000 makes the third texture colour too (colour factor x4) and 0x20000000 makes the alpha's factor x4
+- a ribbon's three textures are combined colour x4 and alpha x4 (retail's `gpuribbon`, permutations 2 and 3, as upstream
+  read it)
+- a ribbon's three textures read its one coordinate set unchanged (retail scales and offsets each by a row of its own,
+  made on the CPU)
 - the second and third textures repeat past their edge: the client sets them to wrap, which stays on the texture, so
   another emitter drawing one of them as its own clamped texture would draw it wrapped
 

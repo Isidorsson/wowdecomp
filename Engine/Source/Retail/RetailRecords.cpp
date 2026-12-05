@@ -158,11 +158,28 @@ static std::string RibbonCut(uint32_t index, const std::vector<uint8_t>& m2, con
     return "ribbon emitter " + std::to_string(index) + ": " + drawn + "; textures " + TextureList(m2, textures, kept, textures.count) + " have no material";
 }
 
+// A ribbon's carried record (ParticleLayers.h): retail's texture count, then its first three textures.
+static void AppendRibbonRecord(std::vector<uint8_t>& block, const std::vector<uint8_t>& m2, const Span& textures) {
+    size_t at = block.size();
+    block.resize(at + ParticleLayers::RIBBON_RECORD_SIZE, 0);
+    Put<uint16_t>(block, at, static_cast<uint16_t>(std::min<uint32_t>(textures.count, UINT16_MAX)));
+
+    for (uint32_t k = 0; k < ParticleLayers::RIBBON_TEXTURES; k++) {
+        uint16_t texture = k < textures.count ? Get<uint16_t>(m2, textures.At(k, 2)) : ParticleLayers::NO_TEXTURE;
+        Put<uint16_t>(block, at + 2 * (k + 1), texture);
+    }
+}
+
 bool ConvertRibbons(std::vector<uint8_t>& m2, std::vector<std::string>& warnings, std::string& error) {
     Span ribbons;
     if (!ReadSpan(m2, M2At::RIBBONS, RIBBON_SIZE, "ribbon emitters", ribbons, error)) {
         return false;
     }
+
+    std::vector<uint8_t> carried(ParticleLayers::RIBBON_MAGIC, ParticleLayers::RIBBON_MAGIC + sizeof(ParticleLayers::RIBBON_MAGIC));
+    carried.resize(ParticleLayers::HEADER_SIZE, 0);
+    Put<uint32_t>(carried, sizeof(ParticleLayers::RIBBON_MAGIC), ribbons.count);
+    bool anyCarried = false;
 
     for (uint32_t i = 0; i < ribbons.count; i++) {
         size_t at = ribbons.At(i, RIBBON_SIZE);
@@ -172,10 +189,24 @@ bool ConvertRibbons(std::vector<uint8_t>& m2, std::vector<std::string>& warnings
             return false;
         }
 
+        AppendRibbonRecord(carried, m2, textures);
+
         if (textures.count > materials.count) {
-            warnings.push_back(RibbonCut(i, m2, textures, materials.count));
+            // Three or more are drawn in one pass from the carried record; fewer draw what has a material.
+            bool drawnCombined = textures.count >= ParticleLayers::RIBBON_TEXTURES && materials.count;
+            anyCarried = anyCarried || drawnCombined;
+            if (!drawnCombined) {
+                warnings.push_back(RibbonCut(i, m2, textures, materials.count));
+            }
             Put<uint32_t>(m2, at + RIBBON_TEXTURES, materials.count);
         }
+    }
+
+    // The records move to the end, the carried ones straight after them (ParticleLayers::FindRibbonRecords).
+    if (anyCarried) {
+        std::vector<uint8_t> records(m2.begin() + ribbons.offset, m2.begin() + ribbons.offset + ribbons.count * RIBBON_SIZE);
+        records.insert(records.end(), carried.begin(), carried.end());
+        Put<uint32_t>(m2, M2At::RIBBONS + 4, AppendAligned(m2, records));
     }
 
     return true;

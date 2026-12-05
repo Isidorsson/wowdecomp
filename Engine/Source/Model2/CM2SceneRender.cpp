@@ -723,13 +723,38 @@ void CM2SceneRender::DrawRibbon() {
     DebugLog("Ribbon: model=%s index=%d", this->m_curModel->m_shared->m_fileNameWithoutPath, this->m_curElement->m_index);
 
     this->m_curMaterial = &this->m_data->m_materials[this->m_data->m_ribbons[this->m_curElement->m_index].m_materialIndices[0]];
-    this->m_particleUnlitEffect->SetCurrent();
+
+    // Not in the original: a ribbon of three textures, the three in one pass (M2ParticleLayers.h).
+    CTexture* layers[ParticleLayers::LAYERS];
+    CShaderEffect* layered = M2ParticleLayers::FindRibbon(this->m_curModel, this->m_curElement->m_index, layers) ? M2ParticleLayers::RibbonEffect() : nullptr;
+    CGxTex* second = layered ? TextureGetGxTex(layers[0], 0, nullptr) : nullptr;
+    CGxTex* third = layered ? TextureGetGxTex(layers[1], 0, nullptr) : nullptr;
+    if (!second || !third) {
+        layered = nullptr;
+    }
+
+    (layered ? layered : this->m_particleUnlitEffect)->SetCurrent();
     this->SetupTextures();
     this->SetupLighting();
     this->SetupMaterial();
     this->SetupBillboardView(C3Vector(0.0f, 0.0f, 0.0f));
     CShaderEffect::SetTexMtx_Identity(0);
+
+    if (layered) {
+        // Not confirmed: the layers repeat past their edge.
+        GxTexSetWrap(second, GxTex_Wrap, GxTex_Wrap);
+        GxTexSetWrap(third, GxTex_Wrap, GxTex_Wrap);
+        g_theGxDevicePtr->RsSet(GxRs_Texture1, second);
+        g_theGxDevicePtr->RsSet(GxRs_Texture2, third);
+        g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, M2ParticleLayers::COMBINE_REGISTER, ParticleLayers::RIBBON_COMBINE, 1);
+    }
+
     this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index]->Render(this->m_curModel->m_frameOfReference);
+
+    if (layered) {
+        g_theGxDevicePtr->RsSet(GxRs_Texture1, nullptr);
+        g_theGxDevicePtr->RsSet(GxRs_Texture2, nullptr);
+    }
     g_theGxDevicePtr->XformSetView(s_identity);
 
     CGxMatrixStack& world = g_theGxDevicePtr->m_xforms[GxXform_World];

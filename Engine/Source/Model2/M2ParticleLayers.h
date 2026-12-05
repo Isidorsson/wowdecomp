@@ -2,7 +2,7 @@
 // Particles of several textures, drawn with their textures combined as retail combines them, ported from
 // wxl-modern-m2 render/MultiTexture.cpp (dev d63e6d52). The converter carries each retail emitter's second and third
 // textures after the model's emitter records (Engine/Source/Services/ParticleLayers.h); CM2SceneRender::DrawParticle
-// draws an emitter that has them with this effect. The programs (Programs/ParticleLayers*.hlsl) are compiled into the
+// draws an emitter that has them with this effect, and CM2SceneRender::DrawRibbon a ribbon of three textures in one pass. The programs (Programs/ParticleLayers*.hlsl) are compiled into the
 // client and found by the shader loader as Shaders\Vertex\vs_3_0\M2ParticleLayers.bls and
 // Shaders\Pixel\ps_3_0\M2ParticleLayers.bls (Engine/Source/Gx/GxBuiltInShaders.h). The CVar modelParticleLayers
 // turns it off: each emitter then draws its first texture, as before.
@@ -31,9 +31,14 @@ constexpr uint32_t PARTICLE_NORMAL_REGISTER = 241;
 bool Find(const CM2Model* model, const CParticleEmitter2* emitter, ParticleLayers::Layers& layers,
     CTexture* (&textures)[ParticleLayers::LAYERS]);
 
-// The effect, made at its first need; null when the client carries no programs (no fxc at build), shaders are off, or
-// the device does not load vs_3_0 and ps_3_0 programs (each logged once).
+// The model's ribbon's second and third textures; false when it is off or the ribbon carries none (fewer than three,
+// or a texture not the model's).
+bool FindRibbon(const CM2Model* model, uint32_t index, CTexture* (&textures)[ParticleLayers::LAYERS]);
+
+// The particles' and the ribbons' effects, made at their first need; null when the client carries no programs (no fxc
+// at build), shaders are off, or the device does not load vs_3_0 and ps_3_0 programs (each logged once).
 CShaderEffect* Effect();
+CShaderEffect* RibbonEffect();
 
 void SetOn(bool on);
 

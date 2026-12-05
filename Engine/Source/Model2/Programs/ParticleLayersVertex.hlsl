@@ -10,6 +10,7 @@
 // Particles take no bone influences and receive no shadow, so every such permutation is its plain one.
 // The vertices are format PNCT2: the second texture's coordinates in TEXCOORD1, the third's in the normal (the
 // particles' normal is the same for every vertex of a draw and comes as the constant ParticleNormal instead).
+//   RIBBON  1: a ribbon's (format PCT, unlit): its three textures read its one coordinate set
 
 float4 Projection[4] : register(c2);
 float4 TextureRows[4] : register(c6);
@@ -29,10 +30,14 @@ float4 ParticleNormal : register(c241);
 struct VertexIn
 {
     float4 position : POSITION;
+#if !RIBBON
     float3 layer2 : NORMAL;
+#endif
     float4 color : COLOR0;
     float2 uv0 : TEXCOORD0;
+#if !RIBBON
     float2 uv1 : TEXCOORD1;
+#endif
 };
 
 struct VertexOut
@@ -75,7 +80,12 @@ VertexOut main(VertexIn input)
 
     float3 coords0 = float3(input.uv0, 1.0);
     o.t0 = float2(dot(TextureRows[0].xyw, coords0), dot(TextureRows[1].xyw, coords0));
+#if RIBBON
+    o.t1 = o.t0;
+    o.t2 = o.t0;
+#else
     o.t1 = input.uv1;
     o.t2 = input.layer2.xy;
+#endif
     return o;
 }

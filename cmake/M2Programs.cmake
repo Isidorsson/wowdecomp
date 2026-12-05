@@ -32,6 +32,7 @@ m2_program(kParticleLayersUnlit vs_3_0 ParticleLayersVertex.hlsl LIT=0 LIGHTS=0)
 foreach (lights 0 1 2 3 4)
     m2_program(kParticleLayersLit${lights} vs_3_0 ParticleLayersVertex.hlsl LIT=1 LIGHTS=${lights})
 endforeach ()
+m2_program(kRibbonLayers vs_3_0 ParticleLayersVertex.hlsl LIT=0 LIGHTS=0 RIBBON=1)
 m2_program(kParticleLayersPixel ps_3_0 ParticleLayersPixel.hlsl ALPHATEST=0)
 m2_program(kParticleLayersPixelAlphaTest ps_3_0 ParticleLayersPixel.hlsl ALPHATEST=1)
 

@@ -149,3 +149,40 @@ TEST(particle_layer_coords_of_a_flat_quad_take_its_offset) {
     CHECK(Near(quad.second[1][0], 0.25f) && Near(quad.second[1][1], 0.5f));
     CHECK(Near(quad.third[0][0], 0.125f));
 }
+
+static std::vector<uint8_t> RibbonBlock(const std::vector<std::vector<uint16_t>>& ribbons) {
+    std::vector<uint8_t> block(RIBBON_MAGIC, RIBBON_MAGIC + 4);
+    block.resize(HEADER_SIZE);
+    uint32_t count = static_cast<uint32_t>(ribbons.size());
+    std::memcpy(block.data() + 4, &count, 4);
+    for (const std::vector<uint16_t>& fields : ribbons) {
+        size_t at = block.size();
+        block.resize(at + RIBBON_RECORD_SIZE);
+        std::memcpy(block.data() + at, fields.data(), RIBBON_RECORD_SIZE);
+    }
+    return block;
+}
+
+TEST(ribbon_layers_are_found_after_the_records) {
+    std::vector<uint8_t> block = RibbonBlock({ { 3, 6, 7, 8 } });
+    const uint8_t* end = block.data() + block.size();
+
+    CHECK(FindRibbonRecords(block.data(), end, 1) == block.data() + HEADER_SIZE);
+    CHECK(FindRibbonRecords(block.data(), end, 2) == nullptr);
+    CHECK(FindRibbonRecords(block.data(), end - 1, 1) == nullptr);
+    // A particle block is not a ribbon block.
+    std::vector<uint8_t> particles = Block(1, Record(MULTI_TEXTURE, TEXTURES_3_5_6, 32, 32, NO_SCROLL));
+    CHECK(FindRibbonRecords(particles.data(), particles.data() + particles.size(), 1) == nullptr);
+}
+
+TEST(ribbon_layers_decode_the_second_and_third_textures) {
+    std::vector<uint8_t> block = RibbonBlock({ { 4, 6, 7, 8 }, { 2, 1, 2, NO_TEXTURE } });
+    const uint8_t* records = block.data() + HEADER_SIZE;
+    uint16_t textures[LAYERS] = {};
+
+    // Kept to its first by the converter, the ribbon draws the others combined; kept whole, it draws its own passes.
+    CHECK(DecodeRibbon(records, 1, textures) && textures[0] == 7 && textures[1] == 8);
+    CHECK(!DecodeRibbon(records, 4, textures));
+    CHECK(!DecodeRibbon(records + RIBBON_RECORD_SIZE, 1, textures));
+    CHECK(!DecodeRibbon(nullptr, 1, textures));
+}
