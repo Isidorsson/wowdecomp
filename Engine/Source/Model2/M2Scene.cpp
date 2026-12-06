@@ -8,6 +8,7 @@
 #include "Engine/Source/Base/ObjectAlloc.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Model2/M2Cache.h"
+#include "Engine/Source/Model2/M2InstanceLights.h"
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -198,6 +199,17 @@ void CM2Scene::SetProjectTextureCallback(void (*callback)(const CAaBox&, const C
     this->m_projectTextureParam = param;
 }
 
+// Not in the original: HashDoodadElement's step, a value's bits mixed in by 19.
+static uint32_t MixDoodadHash(uint32_t hash, float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return 19 * hash + bits;
+}
+
+static uint32_t MixDoodadHash(uint32_t hash, const C3Vector& value) {
+    return MixDoodadHash(MixDoodadHash(MixDoodadHash(hash, value.x), value.y), value.z);
+}
+
 // VERIFY: 48d6ecf1 manual
 // OFFSET: 0x0081CC50
 static uint32_t __stdcall HashDoodadElement(const M2Element* element) {
@@ -205,18 +217,26 @@ static uint32_t __stdcall HashDoodadElement(const M2Element* element) {
     const CM2Lighting* lighting = model->m_currentLighting;
     uint32_t colorIndex = element->m_batch->m_colorIndex;
 
-    const uint32_t* light = reinterpret_cast<const uint32_t*>(lighting);
-    uint32_t hash = light[23] + 19 * (light[22] + 19 * (light[21] + 19 * (light[26] + 19 * (light[25] + 19 * (19 * (light[48] + 19 * (light[47] + 19 * (19 * (light[43] + 19 * (light[42] + 19 * (element->m_index + 19 * static_cast<uint32_t>(reinterpret_cast<uintptr_t>(model->m_shared))))) + light[46]))) + light[24])))));
+    // Not in the original: the fields are read by name. The original read CM2Lighting as 32-bit words at their x86
+    // offsets; on x64 those land partly on the diffuse sum, the light distances and the light count, and miss the fog
+    // colour, so elements SortDoodad finds equal could hash apart and not form a run.
+    uint32_t hash = element->m_index + 19 * static_cast<uint32_t>(reinterpret_cast<uintptr_t>(model->m_shared));
+    hash = MixDoodadHash(hash, lighting->m_fogStart);
+    hash = MixDoodadHash(hash, lighting->m_fogEnd);
+    hash = MixDoodadHash(hash, lighting->m_fogColor);
+    hash = MixDoodadHash(hash, lighting->m_sunDiffuse);
+    hash = MixDoodadHash(hash, lighting->m_sunAmbient);
 
     if (colorIndex < model->m_shared->m_data->m_colors.m_count) {
-        const uint32_t* color = reinterpret_cast<const uint32_t*>(&model->m_colors[colorIndex].m_colorTrack.m_currentValue);
-        hash = color[2] + 19 * (color[1] + 19 * (19 * hash + color[0]));
+        hash = MixDoodadHash(hash, model->m_colors[colorIndex].m_colorTrack.m_currentValue);
     }
 
-    const uint32_t* diffuse = reinterpret_cast<const uint32_t*>(&model->m_diffuseColor);
-    const uint32_t* emissive = reinterpret_cast<const uint32_t*>(&model->m_emissiveColor);
+    hash = MixDoodadHash(hash, model->m_diffuseColor);
+    hash = MixDoodadHash(hash, model->m_emissiveColor);
+    hash = MixDoodadHash(hash, model->unk_01B8);
 
-    return reinterpret_cast<const uint32_t*>(&model->unk_01B8)[0] + 19 * (emissive[2] + 19 * (emissive[1] + 19 * (19 * (diffuse[2] + 19 * (diffuse[1] + 19 * (19 * hash + diffuse[0]))) + emissive[0])));
+    // Not in the original: the point lights, which SortDoodad compares too (M2InstanceLights.h).
+    return hash + M2InstanceLights::Hash(M2InstanceLights::KeyOf(*lighting));
 }
 
 // VERIFY: 3a0615ca auto
@@ -980,6 +1000,14 @@ int32_t CM2Scene::SortDoodad(uint32_t a, uint32_t b, const void* param) {
 
         if (result > 0) {
             return 1;
+        }
+
+        // Not in the original: a run is lit once, by its first model's lighting, so its models must share the point
+        // lights, sun direction, shadow flags and fog switch as well (M2InstanceLights.h).
+        result = M2InstanceLights::Compare(M2InstanceLights::KeyOf(*lightingA), M2InstanceLights::KeyOf(*lightingB));
+
+        if (result) {
+            return result;
         }
     }
 
