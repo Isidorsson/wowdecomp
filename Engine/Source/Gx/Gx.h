@@ -131,6 +131,9 @@ void GxShaderConstantsSet(EGxShTarget target, uint32_t index, const float* const
 // Not in the original: the bones the next skinned draws read (C34Matrix each), on a device whose
 // caps hold a bone palette (CGxCaps::BonePalette), in the place of the vertex registers from c31.
 void GxBonePaletteSet(const C34Matrix* bones, uint32_t count);
+// Not in the original: the depth fade of the draws after it (wxl_gx_vk_backend::depth_fade: three rows of 4 floats,
+// M2DepthFadeRule::Rows), or null for none. False when the device has none: only the Vulkan one does.
+bool GxDepthFadeSet(const float* rows);
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);

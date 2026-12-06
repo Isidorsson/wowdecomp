@@ -916,6 +916,16 @@ void CGxDeviceVk::Draw32(CGxBatch32* batch, int32_t count) {
     }
 }
 
+bool CGxDeviceVk::DepthFadeSet(const float* rows) {
+    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, depth_fade) + sizeof(this->m_vk->depth_fade) ||
+        !this->m_vk->depth_fade) {
+        return false;
+    }
+
+    this->m_vk->depth_fade(this, rows);
+    return true;
+}
+
 // The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers
 // takes the same rows, marked to be sent, as D3D9's take the bones.
 void CGxDeviceVk::BonePaletteSet(const C34Matrix* bones, uint32_t count) {

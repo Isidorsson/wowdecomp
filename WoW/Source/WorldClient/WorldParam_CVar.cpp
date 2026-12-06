@@ -13,6 +13,7 @@
 #include "WoW/Source/WorldClient/World.h"
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
+#include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
@@ -479,6 +480,27 @@ static bool ModelRibbonCurveCallback(CVar* var, const char* oldValue, const char
     return true;
 }
 
+// Not in the original client: the depth fade spike (Engine/Source/Model2/M2DepthFade.h).
+static bool ModelDepthFadeCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2DepthFade::SetMode(SStrToInt(value));
+    return true;
+}
+
+static bool ModelDepthFadeScaleCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2DepthFade::SetScale(SStrToFloat(value));
+    return true;
+}
+
+static bool ModelDepthFadeExponentCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2DepthFade::SetExponent(SStrToFloat(value));
+    return true;
+}
+
+static bool ModelDepthFadeModelsCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2DepthFade::SetModels(SStrToInt(value));
+    return true;
+}
+
 // Not in the original client: retail particles of several textures drawn combined (Engine/Source/Model2/M2ParticleLayers.h).
 static bool ModelParticleLayersCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     M2ParticleLayers::SetOn(SStrToInt(value) != 0);
@@ -749,6 +771,14 @@ void CWorldParam::Initialize() {
     M2ParticleLayers::SetOn(modelParticleLayers->m_intValue != 0);
     CVar* modelRibbonCurve = CVar::Register("modelRibbonCurve", "Draw model ribbons as a curve between their edges: 0 off, 1 retail models, 2 every model", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelRibbonCurveCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2RibbonCurve::SetMode(modelRibbonCurve->m_intValue);
+    CVar* modelDepthFade = CVar::Register("modelDepthFade", "Fade blended model batches where they near the world behind them (Vulkan): 0 off, 1 on, 2 draw the depth they read", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2DepthFade::SetMode(modelDepthFade->m_intValue);
+    CVar* modelDepthFadeScale = CVar::Register("modelDepthFadeScale", "The depth fade: one over the yards a model batch fades over (0.1 to 10)", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeScaleCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2DepthFade::SetScale(modelDepthFadeScale->m_floatValue);
+    CVar* modelDepthFadeExponent = CVar::Register("modelDepthFadeExponent", "The depth fade: the curve of the fade (0.25 to 4)", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeExponentCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2DepthFade::SetExponent(modelDepthFadeExponent->m_floatValue);
+    CVar* modelDepthFadeModels = CVar::Register("modelDepthFadeModels", "The depth fade's models: 0 all, 1 spells, particles and world, 2 spells and particles", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeModelsCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2DepthFade::SetModels(modelDepthFadeModels->m_intValue);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 

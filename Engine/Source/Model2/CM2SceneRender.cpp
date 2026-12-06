@@ -21,6 +21,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
+#include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 
 // STATIC: 0x00A45390
@@ -471,6 +472,8 @@ void CM2SceneRender::DrawBatch() {
     int32_t sharedVertices = this->m_curModel->m_shared->m_data->m_bones.m_count == 1 && (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES);
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+    // Not in the original: the depth fade (M2DepthFade.h).
+    const bool faded = M2DepthFade::Begin(this);
 
     CGxBatch batch;
     batch.m_primType = GxPrim_Triangles;
@@ -493,6 +496,10 @@ void CM2SceneRender::DrawBatch() {
         restore.m_mtx[restore.m_level] = s_identity;
     } else {
         GxDrawIndexRange(&batch, 0, this->m_curSkinSection->m_vertexCount - 1);
+    }
+
+    if (faded) {
+        M2DepthFade::End();
     }
 
     if (wxl::seam::Listening(WXL_EV_ModelBatchDrawn)) {
@@ -753,7 +760,12 @@ void CM2SceneRender::DrawRibbon() {
     // Not in the original: the ribbon drawn as a curve between its edges (M2RibbonCurve.h).
     CRibbonEmitter::s_curveSteps = M2RibbonCurve::StepsFor(this->m_curModel);
     CRibbonEmitter::s_curvePoints = 0;
+    // Not in the original: the depth fade (M2DepthFade.h).
+    const bool faded = M2DepthFade::Begin(this);
     this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index]->Render(this->m_curModel->m_frameOfReference);
+    if (faded) {
+        M2DepthFade::End();
+    }
     CRibbonEmitter::s_curveSteps = 0;
     M2RibbonCurve::Drawn(this->m_curModel, this->m_curElement->m_index, CRibbonEmitter::s_curveEdges, CRibbonEmitter::s_curvePoints);
 
@@ -779,7 +791,12 @@ void CM2SceneRender::RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* b
     effect->SetCurrent();
     this->SetupLighting();
     this->SetupMaterial();
+    // Not in the original: the depth fade (M2DepthFade.h).
+    const bool faded = M2DepthFade::Begin(this);
     CParticleEmitter2::RenderParticleVertices(buf, format, vertexCount, indexCount);
+    if (faded) {
+        M2DepthFade::End();
+    }
 }
 
 // VERIFY: 1504273d manual
@@ -944,7 +961,12 @@ uint32_t CM2SceneRender::DrawParticle(uint32_t index, M2Element* elements, uint3
     this->SetupLighting();
     this->SetupMaterial();
     this->SetupBillboardView(*reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0));
+    // Not in the original: the depth fade (M2DepthFade.h).
+    const bool faded = M2DepthFade::Begin(this);
     emitter->Render(this->m_curModel->m_frameOfReference, nullptr, 1);
+    if (faded) {
+        M2DepthFade::End();
+    }
     g_theGxDevicePtr->XformSetView(s_identity);
 
     CGxMatrixStack& world = g_theGxDevicePtr->m_xforms[GxXform_World];
@@ -983,7 +1005,12 @@ bool CM2SceneRender::DrawLayeredParticle(CParticleEmitter2* emitter) {
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, M2ParticleLayers::COMBINE_REGISTER, layers.combine, 1);
 
     CParticleEmitter2::s_layeredBuild = { &layers, M2ParticleLayers::PARTICLE_NORMAL_REGISTER };
+    // The depth fade (M2DepthFade.h).
+    const bool faded = M2DepthFade::Begin(this);
     emitter->Render(this->m_curModel->m_frameOfReference, nullptr, 1);
+    if (faded) {
+        M2DepthFade::End();
+    }
     CParticleEmitter2::s_layeredBuild = {};
 
     g_theGxDevicePtr->XformSetView(s_identity);
