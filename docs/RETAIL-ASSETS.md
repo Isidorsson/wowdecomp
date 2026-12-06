@@ -215,9 +215,13 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 - keeps retail's blend add (blend 7, One + InvSrcAlpha) on materials and emitters: the client draws it as
   `GxBlend_BlendAdd` (D3D9, D3D9Ex, Vulkan and OpenGL), not alpha-tested and fogged toward black. Earlier converters
   wrote it as additive (4), which multiplies the colour by its alpha, so glow painted where the alpha is 0 vanished.
-  Blend-add ribbons are not alpha-tested either, and fog toward black when the ribbon's first material is blend add
-  (the client takes a ribbon's fog colour from its first material). A fading model's blend-add particles have their
-  colour scaled by the fade as well as their alpha (`ParticleFade.h`), as retail's do
+  Blend-add ribbons are not alpha-tested either (`CGxDevice::s_alphaRef` has an entry per blend). A ribbon fogs
+  toward black when its first material is blend add: the client takes a ribbon's fog colour from its first material,
+  so a later blend-add material of a ribbon whose first is not keeps that one's fog. A fading model's blend-add
+  particles draw with `GxBlend_BlendAddFaded` (blend factor + InvSrcAlpha, the fade as the device's blend factor), so
+  their colour fades with the model (`ParticleFade.h`; retail's shader scales it by a fade not confirmed to be the
+  model's); a device without a blend factor keeps the whole glow. The Vulkan device's blend table lives in WarcraftXL
+  core (`src/gx/vk/pipelines/Pipelines.cpp`)
 - converts particle emitters and cameras, and masks flags to what 3.3.5 knows; an emitter of several textures keeps
   its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than

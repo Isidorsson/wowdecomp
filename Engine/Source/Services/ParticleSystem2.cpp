@@ -16,7 +16,6 @@
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Services/GfxSingletonManager.h"
-#include "Engine/Source/Services/ParticleFade.h"
 #include "Engine/Source/Services/ParticleLayers.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
@@ -1588,9 +1587,6 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
     } else {
         this->InterpolateAllTracks(particle, &color, &scale, &headCell, &tailCell);
     }
-
-    // Not in the original: blend add draws the colour unscaled by the alpha, so a fading model's fade scales it too.
-    color = ParticleFade::Apply(color, this->m_params.m_material.m_blendMode, this->m_alphaScale);
 
     float spin;
     float spinRate;

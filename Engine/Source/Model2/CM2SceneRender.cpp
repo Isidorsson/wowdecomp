@@ -23,6 +23,7 @@
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
+#include "Engine/Source/Services/ParticleFade.h"
 
 // STATIC: 0x00A45390
 const CM2SceneRender::FOG_MODE s_fogModes[M2BLEND_COUNT] = { CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_WHITE, CM2SceneRender::FOG_GRAY, CM2SceneRender::FOG_BLACK };
@@ -32,6 +33,15 @@ static C44Matrix s_identity;
 
 // Not in the original: the bones a draw hands the bone palette (GxBonePaletteSet).
 static C34Matrix s_paletteBones[256];
+
+// Not in the original: after a particle draw's SetupMaterial, a fading model's blend-add particles (ParticleFade.h).
+static void SetupParticleFade(const CParticleEmitter2* emitter) {
+    const ParticleFade::State state = ParticleFade::StateFor(emitter->m_params.m_material.m_blendMode, emitter->m_alphaScale, g_theGxDevicePtr->Caps().m_blendFactor != 0);
+    if (state.blend == GxBlend_BlendAddFaded) {
+        g_theGxDevicePtr->RsSet(GxRs_BlendFactor, state.factor);
+        GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(state.blend));
+    }
+}
 
 // VERIFY: 6a3520ef manual
 // OFFSET: 0x0081F330
@@ -791,6 +801,7 @@ void CM2SceneRender::RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* b
     effect->SetCurrent();
     this->SetupLighting();
     this->SetupMaterial();
+    SetupParticleFade(emitter);
     // Not in the original: the depth fade (M2DepthFade.h).
     const bool faded = M2DepthFade::Begin(this);
     CParticleEmitter2::RenderParticleVertices(buf, format, vertexCount, indexCount);
@@ -852,6 +863,11 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
         uint32_t otherIndices = otherLive * otherEmitter->m_indicesPerParticle;
 
         if (otherEmitter->m_params.m_material.m_blendMode != materialBlend) {
+            break;
+        }
+
+        // Not in the original: one blend factor per draw (ParticleFade.h).
+        if (!ParticleFade::SameDraw(materialBlend, emitter->m_alphaScale, otherEmitter->m_alphaScale)) {
             break;
         }
 
@@ -960,6 +976,7 @@ uint32_t CM2SceneRender::DrawParticle(uint32_t index, M2Element* elements, uint3
     effect->SetCurrent();
     this->SetupLighting();
     this->SetupMaterial();
+    SetupParticleFade(emitter);
     this->SetupBillboardView(*reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0));
     // Not in the original: the depth fade (M2DepthFade.h).
     const bool faded = M2DepthFade::Begin(this);
@@ -1001,6 +1018,7 @@ bool CM2SceneRender::DrawLayeredParticle(CParticleEmitter2* emitter) {
     effect->SetCurrent();
     this->SetupLighting();
     this->SetupMaterial();
+    SetupParticleFade(emitter);
     this->SetupBillboardView(*reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0));
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, M2ParticleLayers::COMBINE_REGISTER, layers.combine, 1);
 

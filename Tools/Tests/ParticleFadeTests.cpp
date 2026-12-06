@@ -1,46 +1,45 @@
 #include "Engine/Source/Services/ParticleFade.h"
 #include "Tools/Tests/Check.h"
 
-// A fading model's particles: blend add draws the colour unscaled by the alpha, so the fade scales the colour too.
+// A fading model's blend-add particles: their draw takes the faded blend, the fade as the device's blend factor.
 
-static bool Same(const CImVector& a, const CImVector& b) {
-    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+TEST(particle_fade_takes_the_faded_blend_under_a_fade) {
+    ParticleFade::State state = ParticleFade::StateFor(GxBlend_BlendAdd, 0.5f, true);
+
+    CHECK(state.blend == GxBlend_BlendAddFaded);
+    CHECK(state.factor == 0.5f);
 }
 
-static const CImVector GLOW(200, 100, 50, 128);  // b, g, r, a
+TEST(particle_fade_keeps_blend_add_at_full_alpha) {
+    ParticleFade::State state = ParticleFade::StateFor(GxBlend_BlendAdd, 1.0f, true);
 
-TEST(particle_fade_halves_a_blend_add_colour_at_half_alpha) {
-    CImVector faded = ParticleFade::Apply(GLOW, GxBlend_BlendAdd, 0.5f);
-
-    CHECK(faded.b == 100 && faded.g == 50 && faded.r == 25);
+    CHECK(state.blend == GxBlend_BlendAdd);
+    CHECK(ParticleFade::StateFor(GxBlend_BlendAdd, 2.0f, true).blend == GxBlend_BlendAdd);
 }
 
-TEST(particle_fade_keeps_the_alpha_byte) {
-    CHECK(ParticleFade::Apply(GLOW, GxBlend_BlendAdd, 0.5f).a == GLOW.a);
+TEST(particle_fade_clamps_a_negative_fade_to_no_colour) {
+    ParticleFade::State state = ParticleFade::StateFor(GxBlend_BlendAdd, -1.0f, true);
+
+    CHECK(state.blend == GxBlend_BlendAddFaded);
+    CHECK(state.factor == 0.0f);
 }
 
-TEST(particle_fade_at_full_alpha_keeps_the_colour) {
-    CHECK(Same(ParticleFade::Apply(GLOW, GxBlend_BlendAdd, 1.0f), GLOW));
-    CHECK(Same(ParticleFade::Apply(CImVector(255, 255, 255, 255), GxBlend_BlendAdd, 1.0f), CImVector(255, 255, 255, 255)));
-}
-
-TEST(particle_fade_at_no_alpha_is_black) {
-    CImVector faded = ParticleFade::Apply(GLOW, GxBlend_BlendAdd, 0.0f);
-
-    CHECK(faded.r == 0 && faded.g == 0 && faded.b == 0);
-}
-
-TEST(particle_fade_clamps_the_scale) {
-    CHECK(Same(ParticleFade::Apply(GLOW, GxBlend_BlendAdd, 2.0f), GLOW));
-    CImVector below = ParticleFade::Apply(GLOW, GxBlend_BlendAdd, -1.0f);
-    CHECK(below.r == 0 && below.g == 0 && below.b == 0);
+TEST(particle_fade_keeps_blend_add_without_a_blend_factor) {
+    CHECK(ParticleFade::StateFor(GxBlend_BlendAdd, 0.5f, false).blend == GxBlend_BlendAdd);
 }
 
 TEST(particle_fade_leaves_other_blends_alone) {
     const uint32_t blends[] = { GxBlend_Opaque, GxBlend_AlphaKey, GxBlend_Alpha, GxBlend_Add, GxBlend_Mod, GxBlend_Mod2x, GxBlend_NoAlphaAdd };
 
     for (uint32_t blend : blends) {
-        CHECK(Same(ParticleFade::Apply(GLOW, blend, 0.5f), GLOW));
-        CHECK(Same(ParticleFade::Apply(GLOW, blend, 0.0f), GLOW));
+        CHECK(ParticleFade::StateFor(blend, 0.5f, true).blend == blend);
+        CHECK(ParticleFade::StateFor(blend, 0.0f, true).blend == blend);
     }
+}
+
+TEST(particle_fade_batches_blend_add_emitters_of_one_fade_only) {
+    CHECK(ParticleFade::SameDraw(GxBlend_BlendAdd, 0.5f, 0.5f));
+    CHECK(!ParticleFade::SameDraw(GxBlend_BlendAdd, 0.5f, 1.0f));
+    CHECK(ParticleFade::SameDraw(GxBlend_BlendAdd, 1.0f, 3.0f));
+    CHECK(ParticleFade::SameDraw(GxBlend_Add, 0.5f, 1.0f));
 }
