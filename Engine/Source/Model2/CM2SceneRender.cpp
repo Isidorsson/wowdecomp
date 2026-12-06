@@ -23,6 +23,7 @@
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
+#include "Engine/Source/Model2/M2TextureStages.h"
 
 // STATIC: 0x00A45390
 const CM2SceneRender::FOG_MODE s_fogModes[M2BLEND_COUNT] = { CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_LIGHTING_COLOR, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_BLACK, CM2SceneRender::FOG_WHITE, CM2SceneRender::FOG_GRAY, CM2SceneRender::FOG_BLACK };
@@ -82,7 +83,8 @@ void CM2SceneRender::SetupTextures() {
     }
 
     M2Batch* batch = this->m_curBatch;
-    uint32_t count = batch->m_textureCount;
+    // Not in the original: a batch of three textures or more sets its first two stages only (M2TextureStages.h).
+    uint32_t count = M2TextureStages::Bound(batch->m_textureCount, CShaderEffect::s_enableShaders != 0);
     int32_t envSecond;
 
     if (!CShaderEffect::s_enableShaders) {
