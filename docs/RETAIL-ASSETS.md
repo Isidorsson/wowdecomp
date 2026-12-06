@@ -215,8 +215,9 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 - keeps retail's blend add (blend 7, One + InvSrcAlpha) on materials and emitters: the client draws it as
   `GxBlend_BlendAdd` (D3D9, D3D9Ex, Vulkan and OpenGL), not alpha-tested and fogged toward black. Earlier converters
   wrote it as additive (4), which multiplies the colour by its alpha, so glow painted where the alpha is 0 vanished.
-  Not done: a blend-add ribbon is still alpha-tested and fogged toward the fog colour as the client's ribbons are,
-  and a fading model's blend-add particles keep their whole glow (retail scales their colour by the fade)
+  Blend-add ribbons are not alpha-tested either, and fog toward black when the ribbon's first material is blend add
+  (the client takes a ribbon's fog colour from its first material). A fading model's blend-add particles have their
+  colour scaled by the fade as well as their alpha (`ParticleFade.h`), as retail's do
 - converts particle emitters and cameras, and masks flags to what 3.3.5 knows; an emitter of several textures keeps
   its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than

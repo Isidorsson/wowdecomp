@@ -566,7 +566,15 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
         g_theGxDevicePtr->RsSet(GxRs_DepthWrite, static_cast<int32_t>(material.m_depthWrite));
         g_theGxDevicePtr->RsSet(GxRs_Culling, static_cast<int32_t>(material.m_cull));
         g_theGxDevicePtr->RsSet(GxRs_BlendingMode, static_cast<int32_t>(material.m_blendMode));
-        CShaderEffect::SetAlphaRefDefault();
+
+        // Not in the original: blend add (M2 blend 7) adds colour where alpha is 0 too, so it is not alpha-tested, as
+        // CM2SceneRender::SetupMaterial does for its materials. CGxDevice::s_alphaRef has no entry for it. Its fog is
+        // black already: DrawRibbon's SetupLighting takes the fog colour from the ribbon's first material.
+        if (material.m_blendMode == GxBlend_BlendAdd) {
+            CShaderEffect::SetAlphaRef(0.0f);
+        } else {
+            CShaderEffect::SetAlphaRefDefault();
+        }
 
         CGxTex* gxTex = TextureGetGxTex(this->m_textures.m_data[i], 0, nullptr);
 
