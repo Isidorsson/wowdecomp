@@ -2,6 +2,7 @@
 #include "Engine/Source/Model2/M2Rig.h"
 #include "Engine/Source/Retail/RetailAnimation.h"
 #include "Engine/Source/Retail/RetailBoneWindows.h"
+#include "Engine/Source/Retail/RetailEdgeFade.h"
 #include "Engine/Source/Retail/RetailModelData.h"
 #include "Engine/Source/Retail/RetailPhysics.h"
 #include "Engine/Source/Retail/RetailRecords.h"
@@ -297,8 +298,10 @@ static bool ConvertBatch(std::vector<uint8_t>& skin, size_t batch, const Shading
     return true;
 }
 
-// The rest of a view's skin once split and laid out: its influences, batches and bone palette.
-static bool FinishSkin(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, uint32_t view, uint32_t views, std::string& error) {
+// The rest of a view's skin once split and laid out: its influences, batches and bone palette. origins, when given,
+// holds a value per batch and follows the batches through the shading (ShadeBatches).
+static bool FinishSkin(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, uint32_t view, uint32_t views, std::vector<uint32_t>* origins,
+    std::string& error) {
     Span sections;
     Span batches;
     ShadingTables tables;
@@ -319,7 +322,7 @@ static bool FinishSkin(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m
         }
     }
 
-    if (!ShadeBatches(skin, tables, error)) {
+    if (!ShadeBatches(skin, tables, origins, error)) {
         return false;
     }
 
@@ -331,22 +334,38 @@ static bool IsSkin(const std::vector<uint8_t>& skin) {
     return skin.size() >= SkinAt::HEADER && std::memcmp(skin.data(), "SKIN", 4) == 0;
 }
 
-// Every kept view's skin as ConvertSkin converts it from the same originals. A view that does not convert keeps none,
-// so its read converts it again and reports why.
-static void ConvertViews(const std::vector<uint8_t>& m2, const ViewSkins& chosen, ConvertedModel& converted) {
+// The model's EDGF chunk, and the fades of each kept view's batches (M2EdgeFade.h).
+struct ModelEdgeFades {
+    std::vector<uint8_t> edgf;
+    std::vector<std::vector<M2EdgeFade::Entry>> views;
+};
+
+// Every kept view's skin as ConvertSkin converts it from the same originals, and its batches' fades. A view that does
+// not convert keeps none, so its read converts it again and reports why. Each batch's original batch is followed
+// through the split and the shading to give it its fade.
+static void ConvertViews(const std::vector<uint8_t>& m2, const ViewSkins& chosen, ConvertedModel& converted, ModelEdgeFades& fades) {
     uint32_t views = static_cast<uint32_t>(chosen.originals.size());
     for (uint32_t view = 0; view < views; view++) {
-        std::vector<uint8_t> skin = chosen.originals[view];
+        const std::vector<uint8_t>& original = chosen.originals[view];
+        std::vector<uint8_t> skin = original;
+        std::vector<M2EdgeFade::Fade> originFades;
+        std::vector<uint32_t> origins;
         std::string error;
-        bool done = SplitSections(skin, m2, chosen.plan, view, error) && IsSkin(chosen.originals[view]) && FinishSkin(skin, m2, view, views, error);
+        bool done = IsSkin(original) && ResolveEdgeFades(original, fades.edgf, originFades, error);
+        for (uint32_t b = 0; done && b < originFades.size(); b++) {
+            origins.push_back(b);
+        }
+        done = done && SplitSections(skin, m2, chosen.plan, view, &origins, error) && FinishSkin(skin, m2, view, views, &origins, error);
         converted.skinBytes.push_back(done ? std::move(skin) : std::vector<uint8_t>());
+        fades.views.push_back(done ? ViewFades(origins, originFades) : std::vector<M2EdgeFade::Entry>());
     }
 }
 
 // What the model needs from the original skin of every view it keeps (ChooseViews): the view count, the bone
 // windows, the UV1 copy, the effect report and the converted skins. Nothing is split or copied unless every view was
 // read: the windows of a view follow every earlier view's, and any view may read UV2.
-static bool ConvertForViews(std::vector<uint8_t>& m2, const std::vector<uint32_t>& sfid, const FileReader& read, ConvertedModel& converted, std::string& error) {
+static bool ConvertForViews(std::vector<uint8_t>& m2, const std::vector<uint32_t>& sfid, const FileReader& read, ConvertedModel& converted,
+    ModelEdgeFades& fades, std::string& error) {
     ViewSkins chosen;
     std::string readError;
     bool chose = ChooseViews(m2, sfid, read, chosen, readError);
@@ -366,7 +385,7 @@ static bool ConvertForViews(std::vector<uint8_t>& m2, const std::vector<uint32_t
     }
 
     ReportBoneWindows(m2, chosen.originals, chosen.plan, warnings);
-    ConvertViews(m2, chosen, converted);
+    ConvertViews(m2, chosen, converted, fades);
     return AppendBoneWindows(m2, chosen.plan, error) && CopyFirstUvSet(m2, chosen.originals, warnings, error) && ReportEffects(m2, chosen.originals, warnings, error);
 }
 
@@ -424,12 +443,16 @@ bool ConvertModel(const std::vector<uint8_t>& file, const ModelSources& sources,
         return Fail(error, "SFID lists " + std::to_string(sfid.size()) + " skins for " + std::to_string(views) + " views");
     }
 
-    if (!ConvertForViews(m2, sfid, sources.read, converted, error)) {
+    ModelEdgeFades fades;
+    fades.edgf = chunks["EDGF"];
+    if (!ConvertForViews(m2, sfid, sources.read, converted, fades, error)) {
         return false;
     }
 
     Put<uint32_t>(m2, M2At::VERSION, LEGACY_VERSION);
     Put<uint32_t>(m2, M2At::FLAGS, Get<uint32_t>(m2, M2At::FLAGS) & GLOBAL_FLAGS_MASK);
+    // After every array appended to the model: the fades' footer is found from the rig's start or the file's end.
+    M2EdgeFade::Append(m2, fades.views);
     // Last: the rig's footer is found from the file's end.
     if (!physics.empty()) {
         M2Rig::Append(m2, physics);
@@ -475,8 +498,8 @@ bool ConvertSkin(const SkinInput& input, std::vector<uint8_t>& out, std::string&
     }
 
     std::vector<uint8_t> converted = chosen.originals.empty() ? input.skin : chosen.originals[view];
-    if (!PlanBoneWindows(m2, chosen.originals, chosen.plan, error) || !SplitSections(converted, m2, chosen.plan, view, error)
-        || !FinishSkin(converted, m2, view, views, error)) {
+    if (!PlanBoneWindows(m2, chosen.originals, chosen.plan, error) || !SplitSections(converted, m2, chosen.plan, view, nullptr, error)
+        || !FinishSkin(converted, m2, view, views, nullptr, error)) {
         return false;
     }
 

@@ -210,13 +210,17 @@ static bool AppendPasses(std::vector<uint8_t>& out, std::vector<uint8_t> base, c
     return true;
 }
 
-bool ShadeBatches(std::vector<uint8_t>& skin, const ShadingTables& tables, std::string& error) {
+bool ShadeBatches(std::vector<uint8_t>& skin, const ShadingTables& tables, std::vector<uint32_t>* origins, std::string& error) {
     Span batches;
     if (!ReadSpan(skin, SkinAt::BATCHES, BATCH_SIZE, "batches", batches, error)) {
         return false;
     }
+    if (origins && origins->size() != batches.count) {
+        return Fail(error, "the batches' origins do not match the batches");
+    }
 
     std::vector<uint8_t> out;
+    std::vector<uint32_t> madeFrom;
     for (uint32_t i = 0; i < batches.count; i++) {
         std::vector<uint8_t> record(skin.begin() + batches.At(i, BATCH_SIZE), skin.begin() + batches.At(i, BATCH_SIZE) + BATCH_SIZE);
         uint16_t declared = Get<uint16_t>(record, 0x0E);
@@ -228,8 +232,15 @@ bool ShadeBatches(std::vector<uint8_t>& skin, const ShadingTables& tables, std::
         } else if (!AppendPasses(out, record, *base.effect, declared, tables, error)) {
             return false;
         }
+
+        if (origins) {
+            madeFrom.resize(out.size() / BATCH_SIZE, (*origins)[i]);
+        }
     }
 
+    if (origins) {
+        *origins = std::move(madeFrom);
+    }
     Put<uint32_t>(skin, SkinAt::BATCHES, static_cast<uint32_t>(out.size() / BATCH_SIZE));
     Put<uint32_t>(skin, SkinAt::BATCHES + 4, AppendAligned(skin, out));
     return true;

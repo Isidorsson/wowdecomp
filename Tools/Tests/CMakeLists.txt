@@ -50,6 +50,7 @@ if (TARGET RetailCore)
         RetailSecondUvTests.cpp
         RetailOverlayTests.cpp
         RetailBoneWindowsTests.cpp
+        RetailEdgeFadeTests.cpp
         RetailPhysicsTests.cpp
         RetailWideSkinTests.cpp
         ModelSkinsTests.cpp

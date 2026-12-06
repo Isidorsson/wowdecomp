@@ -55,8 +55,10 @@ bool PlanBoneWindows(const std::vector<uint8_t>& m2, const std::vector<std::vect
 bool AppendBoneWindows(std::vector<uint8_t>& m2, const BoneWindowPlan& plan, std::string& error);
 
 // The skin of view with one submesh per piece, each with its own vertex and index range and the vertices it
-// shares with other pieces copied, and the batches of a split submesh repeated per piece.
-bool SplitSections(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, const BoneWindowPlan& plan, uint32_t view, std::string& error);
+// shares with other pieces copied, and the batches of a split submesh repeated per piece. origins, when given, holds a
+// value per batch and gets one per batch of the split skin, each its batch's.
+bool SplitSections(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, const BoneWindowPlan& plan, uint32_t view, std::vector<uint32_t>* origins,
+    std::string& error);
 
 // One warning per split view, as the downporter reports it. skins are the original retail skins of every view.
 void ReportBoneWindows(const std::vector<uint8_t>& m2, const std::vector<std::vector<uint8_t>>& skins, const BoneWindowPlan& plan, std::vector<std::string>& warnings);
