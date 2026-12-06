@@ -717,10 +717,10 @@ void CM2Shared::SubstituteSimpleShaders() {
                 }
 
                 uint16_t coord = this->m_data->m_textureCoordCombos[batch->m_textureCoordComboIndex + j];
-                ops[j] = op;
 
-                if (coord > 2) {
-                    ops[j] = op | M2COMBINER_ENVMAP;
+                // Not in the original: the shader packs two ops; a batch of three textures wrote its third past them.
+                if (j < 2) {
+                    ops[j] = coord > 2 ? op | M2COMBINER_ENVMAP : op;
                 }
 
                 if (coord == 1 && j + 1 == batch->m_textureCount) {
