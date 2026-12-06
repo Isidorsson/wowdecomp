@@ -5,6 +5,7 @@
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Services/RibbonBlend.h"
 #include "Engine/Source/Services/RibbonCurve.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
@@ -21,6 +22,7 @@ static int32_t s_ribbonRenderEnable = 1;
 uint32_t CRibbonEmitter::s_curveSteps = 0;
 uint32_t CRibbonEmitter::s_curveEdges = 0;
 uint32_t CRibbonEmitter::s_curvePoints = 0;
+bool CRibbonEmitter::s_retail = false;
 
 // Not in the original: a curved draw's vertices and its indices (0, 1, 2, ...), grown as needed.
 static std::vector<CGxVertexPCT> s_curveVertices;
@@ -545,6 +547,8 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
         g_theGxDevicePtr->RsPush();
 
         const CRibbonMat& material = this->m_materials.m_data[i];
+        const CTexture* texture = this->m_textures.m_data[i];
+        const RibbonBlend::Draw draw = RibbonBlend::For(material.m_blendMode, material.m_depthWrite, texture ? texture->m_alphaBits : 0, s_retail);
         C4Vector emissive;
 
         if (material.m_lit) {
@@ -563,9 +567,9 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
         CShaderEffect::SetFogEnabled(material.m_fogged);
         CShaderEffect::SetLightingEnabled(material.m_lit);
         g_theGxDevicePtr->RsSet(GxRs_DepthTest, static_cast<int32_t>(material.m_depthTest));
-        g_theGxDevicePtr->RsSet(GxRs_DepthWrite, static_cast<int32_t>(material.m_depthWrite));
+        g_theGxDevicePtr->RsSet(GxRs_DepthWrite, static_cast<int32_t>(draw.depthWrite));
         g_theGxDevicePtr->RsSet(GxRs_Culling, static_cast<int32_t>(material.m_cull));
-        g_theGxDevicePtr->RsSet(GxRs_BlendingMode, static_cast<int32_t>(material.m_blendMode));
+        g_theGxDevicePtr->RsSet(GxRs_BlendingMode, static_cast<int32_t>(draw.blend));
         CShaderEffect::SetAlphaRefDefault();
 
         CGxTex* gxTex = TextureGetGxTex(this->m_textures.m_data[i], 0, nullptr);

@@ -47,6 +47,9 @@ class CRibbonEmitter {
     // Not in the original: the edges and the curve's points of the last Render, points 0 when it drew chords.
     static uint32_t s_curveEdges;
     static uint32_t s_curvePoints;
+    // Not in the original: whether the ribbon drawn is a retail model's (RibbonBlend.h). Set around a draw by
+    // CM2SceneRender::DrawRibbon.
+    static bool s_retail;
 
     /* 0000 */ int32_t m_refCount;
     /* 0004 */ TSGrowableArray<float> m_edges; // Ring of edge ages in seconds; newly interpolated ages can be negative.

@@ -281,6 +281,10 @@ coordinates read linearly between the two edges. It passes through every edge th
 emitter keeps changes. `modelRibbonCurve 0` draws the chords, `2` curves every model's ribbons. Each model's first
 curved ribbon is logged to `Logs/M2Particles.log`.
 
+A retail model's ribbon of an opaque material (blend 0) whose texture has an alpha channel is drawn additive (SrcAlpha
++ One) without writing depth (`Engine/Source/Services/RibbonBlend.h`). The client draws a ribbon's blend 0 opaque with
+its alpha ignored, so such a ribbon was a solid band with black edges where its texture is clear.
+
 Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available):
 
 - the scale is fixed point with 5 fraction bits; the scroll is fixed point 6.9 with a sign bit, a drift per second of
@@ -292,6 +296,8 @@ Not confirmed, taken from upstream's reading of the fields' names (retail's code
   made on the CPU)
 - a ribbon's curve: retail makes its cubics and step count on its CPU; the tangents over the edges' ages and the 4
   steps are upstream's choice. The curve can reach slightly past the bounds the emitter keeps for culling
+- an opaque ribbon with an alpha texture drawn additive: retail may blend it otherwise; it keeps the fog colour of
+  blend 0 and is drawn among the opaque batches
 - the second and third textures repeat past their edge: the client sets them to wrap, which stays on the texture, so
   another emitter drawing one of them as its own clamped texture would draw it wrapped
 

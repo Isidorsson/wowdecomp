@@ -19,6 +19,9 @@ enum Mode : int32_t {
     MODE_EVERY = 2,
 };
 
+// Whether the model is a converted retail model (retail\<file data id>.m2).
+bool IsRetail(const CM2Model* model);
+
 // The steps the model's ribbon cuts each segment into, 0 for the client's chords.
 uint32_t StepsFor(const CM2Model* model);
 

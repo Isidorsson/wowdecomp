@@ -33,11 +33,15 @@ bool IsRetail(const char* fileName) {
 
 }
 
+bool IsRetail(const CM2Model* model) {
+    return model && model->m_shared && IsRetail(model->m_shared->m_fileName);
+}
+
 uint32_t StepsFor(const CM2Model* model) {
     if (s_mode == MODE_CHORDS || !model || !model->m_shared) {
         return 0;
     }
-    return s_mode == MODE_EVERY || IsRetail(model->m_shared->m_fileName) ? RibbonCurve::STEPS : 0;
+    return s_mode == MODE_EVERY || IsRetail(model) ? RibbonCurve::STEPS : 0;
 }
 
 void Drawn(const CM2Model* model, uint32_t index, uint32_t edges, uint32_t points) {

@@ -770,6 +770,8 @@ void CM2SceneRender::DrawRibbon() {
     // Not in the original: the ribbon drawn as a curve between its edges (M2RibbonCurve.h).
     CRibbonEmitter::s_curveSteps = M2RibbonCurve::StepsFor(this->m_curModel);
     CRibbonEmitter::s_curvePoints = 0;
+    // Not in the original: retail ribbons of an opaque material and an alpha texture drawn additive (RibbonBlend.h).
+    CRibbonEmitter::s_retail = M2RibbonCurve::IsRetail(this->m_curModel);
     // Not in the original: the depth fade (M2DepthFade.h).
     const bool faded = M2DepthFade::Begin(this);
     this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index]->Render(this->m_curModel->m_frameOfReference);
@@ -777,6 +779,7 @@ void CM2SceneRender::DrawRibbon() {
         M2DepthFade::End();
     }
     CRibbonEmitter::s_curveSteps = 0;
+    CRibbonEmitter::s_retail = false;
     M2RibbonCurve::Drawn(this->m_curModel, this->m_curElement->m_index, CRibbonEmitter::s_curveEdges, CRibbonEmitter::s_curvePoints);
 
     if (layered) {

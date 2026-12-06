@@ -19,6 +19,7 @@ add_executable(WowdecompTests
     ParticleLayersTests.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Services/ParticleLayers.cpp
     ParticleFadeTests.cpp
+    RibbonBlendTests.cpp
     RibbonCurveTests.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Services/RibbonCurve.cpp
     DepthFadeTests.cpp
