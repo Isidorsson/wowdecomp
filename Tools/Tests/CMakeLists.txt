@@ -25,6 +25,7 @@ add_executable(WowdecompTests
     DepthFadeTests.cpp
     TextureStagesTests.cpp
     InstanceLightsTests.cpp
+    GroundConformTests.cpp
 )
 
 target_include_directories(WowdecompTests PRIVATE ${CMAKE_SOURCE_DIR})

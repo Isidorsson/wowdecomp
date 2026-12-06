@@ -89,14 +89,16 @@ void DrawDebug(const M2Material* material, bool vulkan) {
 
 }
 
-bool Begin(const CM2SceneRender* render) {
+bool Begin(const CM2SceneRender* render, bool conformed) {
     if (s_mode == M2DepthFadeRule::MODE_OFF || !CShaderEffect::s_enableShaders || !render || !render->m_curMaterial) {
         return false;
     }
     const M2Material* material = render->m_curMaterial;
     const bool vulkan = g_theGxDevicePtr->m_api == GxApi_Vulkan;
     if (s_mode == M2DepthFadeRule::MODE_DEBUG) {
-        DrawDebug(material, vulkan);
+        if (!conformed) {
+            DrawDebug(material, vulkan);
+        }
         return false;
     }
 
@@ -108,6 +110,7 @@ bool Begin(const CM2SceneRender* render) {
     batch.depthOnly = (render->m_curElement->m_flags & M2Element::FLAGS::DEPTH_ONLY) != 0;
     batch.writesDepth = !(material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE);
     batch.worldScene = s_worldScene && render->m_scene == s_worldScene;
+    batch.conformed = conformed;
     // The path's folder is looked at last, for the batches that pass the rest.
     batch.modelFades = true;
     if (!M2DepthFadeRule::Fades(batch) || !M2DepthFadeRule::ModelFades(render->m_curModel->m_shared->m_fileName, s_models)) {

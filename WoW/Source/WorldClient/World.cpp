@@ -21,6 +21,7 @@
 #include "Engine/Source/Gxu/GxuScene.h"
 #include "Engine/Source/Model2/M2Cache.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
+#include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Physics.h"
@@ -1682,8 +1683,9 @@ void CWorld::Destroy() {
 
     if (World::s_m2Scene) {
         M2Physics::SetWorldScene(nullptr);
-        // Not in the original: the depth fade's world scene (M2DepthFade.h).
+        // Not in the original: the depth fade's and the ground conform's world scene (M2DepthFade.h, M2GroundConform.h).
         M2DepthFade::SetWorldScene(nullptr);
+        M2GroundConform::SetWorldScene(nullptr);
         World::s_m2Scene->Release();
         World::s_m2Scene = nullptr;
     }
@@ -1720,8 +1722,9 @@ void CWorld::Initialize() {
     CWorld::bLoadSimpleDoodads = 0;
     World::s_m2Scene = M2CreateScene();
     M2Physics::SetWorldScene(World::s_m2Scene);
-    // Not in the original: the depth fade's world scene (M2DepthFade.h).
+    // Not in the original: the depth fade's and the ground conform's world scene (M2DepthFade.h, M2GroundConform.h).
     M2DepthFade::SetWorldScene(World::s_m2Scene);
+    M2GroundConform::SetWorldScene(World::s_m2Scene);
     M2Wind::SetWeatherReader(ReadWindWeather);
 #if defined(WOWDECOMP_RETAIL_ASSETS)
     M2Wind::LoadTablesWith([](std::string& error) -> std::shared_ptr<const M2Wind::Tables> {

@@ -21,8 +21,9 @@ class CM2SceneRender;
 namespace M2DepthFade {
 
 // Before a model batch's, ribbon's or particles' draw in CM2SceneRender, after their shader effect is set: the fade
-// set, or their pixel program swapped for the depth debug's. True when End must follow the draw.
-bool Begin(const CM2SceneRender* render);
+// set, or their pixel program swapped for the depth debug's. True when End must follow the draw. A batch laid on the
+// ground (M2GroundConform.h) is @p conformed and does not fade.
+bool Begin(const CM2SceneRender* render, bool conformed = false);
 
 // After the draw: the fade cleared.
 void End();
