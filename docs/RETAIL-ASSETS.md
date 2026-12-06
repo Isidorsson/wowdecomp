@@ -215,8 +215,13 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 - keeps retail's blend add (blend 7, One + InvSrcAlpha) on materials and emitters: the client draws it as
   `GxBlend_BlendAdd` (D3D9, D3D9Ex, Vulkan and OpenGL), not alpha-tested and fogged toward black. Earlier converters
   wrote it as additive (4), which multiplies the colour by its alpha, so glow painted where the alpha is 0 vanished.
-  Not done: a blend-add ribbon is still alpha-tested and fogged toward the fog colour as the client's ribbons are,
-  and a fading model's blend-add particles keep their whole glow (retail scales their colour by the fade)
+  Blend-add ribbons are not alpha-tested either (`CGxDevice::s_alphaRef` has an entry per blend). A ribbon fogs
+  toward black when its first material is blend add: the client takes a ribbon's fog colour from its first material,
+  so a later blend-add material of a ribbon whose first is not keeps that one's fog. A fading model's blend-add
+  particles draw with `GxBlend_BlendAddFaded` (blend factor + InvSrcAlpha, the fade as the device's blend factor), so
+  their colour fades with the model (`ParticleFade.h`; retail's shader scales it by a fade not confirmed to be the
+  model's); a device without a blend factor keeps the whole glow. The Vulkan device's blend table lives in WarcraftXL
+  core (`src/gx/vk/pipelines/Pipelines.cpp`)
 - converts particle emitters and cameras, and masks flags to what 3.3.5 knows; an emitter of several textures keeps
   its first in the 3.3.5 record, and the fields the record has no room for ride after the records (see below)
 - cuts each ribbon emitter's textures to the ones it has a material for: retail ribbons list more textures than
@@ -276,6 +281,10 @@ coordinates read linearly between the two edges. It passes through every edge th
 emitter keeps changes. `modelRibbonCurve 0` draws the chords, `2` curves every model's ribbons. Each model's first
 curved ribbon is logged to `Logs/M2Particles.log`.
 
+A retail model's ribbon of an opaque material (blend 0) whose texture has an alpha channel is drawn additive (SrcAlpha
++ One) without writing depth (`Engine/Source/Services/RibbonBlend.h`). The client draws a ribbon's blend 0 opaque with
+its alpha ignored, so such a ribbon was a solid band with black edges where its texture is clear.
+
 Not confirmed, taken from upstream's reading of the fields' names (retail's code is not available):
 
 - the scale is fixed point with 5 fraction bits; the scroll is fixed point 6.9 with a sign bit, a drift per second of
@@ -287,6 +296,8 @@ Not confirmed, taken from upstream's reading of the fields' names (retail's code
   made on the CPU)
 - a ribbon's curve: retail makes its cubics and step count on its CPU; the tangents over the edges' ages and the 4
   steps are upstream's choice. The curve can reach slightly past the bounds the emitter keeps for culling
+- an opaque ribbon with an alpha texture drawn additive: retail may blend it otherwise; it keeps the fog colour of
+  blend 0 and is drawn among the opaque batches
 - the second and third textures repeat past their edge: the client sets them to wrap, which stays on the texture, so
   another emitter drawing one of them as its own clamped texture would draw it wrapped
 

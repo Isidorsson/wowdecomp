@@ -42,7 +42,9 @@ enum EGxBlend {
     GxBlend_ConstantAlpha = 11,
     // WarcraftXL: premultiplied "blend add" (src * 1 + dst * (1 - srcAlpha)), modern M2 blend mode 7.
     GxBlend_BlendAdd = 12,
-    GxBlends_Last = 13,
+    // WarcraftXL: blend add with its colour scaled by the blend factor (GxRs_BlendFactor), a fading model's particles.
+    GxBlend_BlendAddFaded = 13,
+    GxBlends_Last = 14,
 };
 
 enum EGxCmp : int32_t {

@@ -58,8 +58,8 @@ static const char* s_computeShaderTargetNames[4] = { "none", "cs_5_0", "cs_cuda"
 // STATIC: 0x00AD8890
 static const char** s_shaderTargetNames[GxShTargets_Last] = { CGxDevice::s_vertexShaderTargetNames, s_hullShaderTargetNames, s_domainShaderTargetNames, s_geometryShaderTargetNames, CGxDevice::s_pixelShaderTargetNames, s_computeShaderTargetNames };
 
-// STATIC: 0x00AD8B7C
-uint32_t CGxDevice::s_alphaRef[12] = { 0, 224, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0 };
+// STATIC: 0x00AD8B7C (WarcraftXL: an entry per blend, 0 for blend add, which adds colour where its alpha is 0 too)
+uint32_t CGxDevice::s_alphaRef[GxBlends_Last] = { 0, 224, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 };
 
 // STATIC: 0x00AD8BAC
 int32_t s_streamVertexPoolSize = 0x2C0000;
