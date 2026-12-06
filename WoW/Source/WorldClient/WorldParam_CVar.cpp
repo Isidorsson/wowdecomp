@@ -14,6 +14,7 @@
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
+#include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2Wind.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
@@ -501,6 +502,27 @@ static bool ModelDepthFadeModelsCallback(CVar* var, const char* oldValue, const 
     return true;
 }
 
+// Not in the original client: flat spell effects laid on the ground's relief (Engine/Source/Model2/M2GroundConform.h).
+static bool ModelGroundConformCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2GroundConform::SetOn(SStrToInt(value) != 0);
+    return true;
+}
+
+static bool ModelGroundConformFlatnessCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2GroundConform::SetFlatness(SStrToFloat(value));
+    return true;
+}
+
+static bool ModelGroundConformReachCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2GroundConform::SetReach(SStrToFloat(value));
+    return true;
+}
+
+static bool ModelGroundConformResolutionCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2GroundConform::SetResolution(SStrToInt(value));
+    return true;
+}
+
 // Not in the original client: retail particles of several textures drawn combined (Engine/Source/Model2/M2ParticleLayers.h).
 static bool ModelParticleLayersCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     M2ParticleLayers::SetOn(SStrToInt(value) != 0);
@@ -779,6 +801,14 @@ void CWorldParam::Initialize() {
     M2DepthFade::SetExponent(modelDepthFadeExponent->m_floatValue);
     CVar* modelDepthFadeModels = CVar::Register("modelDepthFadeModels", "The depth fade's models: 0 all, 1 spells, particles and world, 2 spells and particles", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeModelsCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2DepthFade::SetModels(modelDepthFadeModels->m_intValue);
+    CVar* modelGroundConform = CVar::Register("modelGroundConform", "Lay flat spell effects on the ground's relief (Vulkan, experimental): 0 off, 1 on", CVAR_FLAGS::CVAR_ARCHIVE, "0", ModelGroundConformCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2GroundConform::SetOn(modelGroundConform->m_intValue != 0);
+    CVar* modelGroundConformFlatness = CVar::Register("modelGroundConformFlatness", "The ground conform: a spell model's height over its width to count as flat (0.005 to 0.5)", CVAR_FLAGS::CVAR_ARCHIVE, "0.05", ModelGroundConformFlatnessCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2GroundConform::SetFlatness(modelGroundConformFlatness->m_floatValue);
+    CVar* modelGroundConformReach = CVar::Register("modelGroundConformReach", "The ground conform: yards under a flat effect the ground is looked for (0.5 to 20)", CVAR_FLAGS::CVAR_ARCHIVE, "2.5", ModelGroundConformReachCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2GroundConform::SetReach(modelGroundConformReach->m_floatValue);
+    CVar* modelGroundConformResolution = CVar::Register("modelGroundConformResolution", "The ground conform: the side of its offscreen target in pixels (128 to 2048)", CVAR_FLAGS::CVAR_ARCHIVE, "512", ModelGroundConformResolutionCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2GroundConform::SetResolution(modelGroundConformResolution->m_intValue);
 
     AddConsoleDeviceDefaultCallback(CWorldParam::SetDefaults);
 

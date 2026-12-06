@@ -36,6 +36,8 @@ m2_program(kRibbonLayers vs_3_0 ParticleLayersVertex.hlsl LIT=0 LIGHTS=0 RIBBON=
 m2_program(kParticleLayersPixel ps_3_0 ParticleLayersPixel.hlsl ALPHATEST=0)
 m2_program(kParticleLayersPixelAlphaTest ps_3_0 ParticleLayersPixel.hlsl ALPHATEST=1)
 m2_program(kDepthDebugPixel ps_3_0 DepthDebugPixel.hlsl)
+m2_program(kGroundConformVertex vs_3_0 GroundConformVertex.hlsl)
+m2_program(kGroundConformPixel ps_3_0 GroundConformPixel.hlsl)
 
 get_property(M2_PROGRAM_HEADERS GLOBAL PROPERTY M2_PROGRAM_HEADERS)
 target_sources(Model2 PRIVATE ${M2_PROGRAM_HEADERS})

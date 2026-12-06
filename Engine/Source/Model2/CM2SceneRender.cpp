@@ -22,6 +22,7 @@
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
+#include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2TextureStages.h"
 
@@ -474,8 +475,10 @@ void CM2SceneRender::DrawBatch() {
     int32_t sharedVertices = this->m_curModel->m_shared->m_data->m_bones.m_count == 1 && (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES);
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+    // Not in the original: a flat spell sheet laid on the ground draws offscreen first (M2GroundConform.h).
+    const bool conformed = M2GroundConform::Begin(this);
     // Not in the original: the depth fade (M2DepthFade.h).
-    const bool faded = M2DepthFade::Begin(this);
+    const bool faded = M2DepthFade::Begin(this, conformed);
 
     CGxBatch batch;
     batch.m_primType = GxPrim_Triangles;
@@ -502,6 +505,17 @@ void CM2SceneRender::DrawBatch() {
 
     if (faded) {
         M2DepthFade::End();
+    }
+
+    if (conformed) {
+        M2GroundConform::End();
+        // The composite pass drew from its own vertex pointers, and the next batch only rebinds when its model changes.
+        if (this->m_curElement->m_flags & M2Element::FLAGS::OPTIMIZED) {
+            this->m_curModel->SetIndices();
+        } else {
+            this->m_curShared->SetIndices();
+        }
+        this->m_curShared->SetVertices(0);
     }
 
     if (wxl::seam::Listening(WXL_EV_ModelBatchDrawn)) {
