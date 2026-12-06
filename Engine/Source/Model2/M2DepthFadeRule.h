@@ -109,12 +109,14 @@ struct Batch {
     bool writesDepth; // a batch writing depth would read the depth it changes
     bool worldScene; // the world's models, not the interface's
     bool modelFades; // ModelFades for its path
+    // Laid on the ground (M2GroundConform.h): it would fade by its small height over the ground it now follows.
+    bool conformed = false;
 };
 
 inline bool Fades(const Batch& batch) {
     Share share;
     return batch.mode == MODE_FADE && batch.vulkan && batch.pass != M2PASS_0 && !batch.depthOnly && !batch.writesDepth &&
-           batch.worldScene && batch.modelFades && ShareOf(batch.gxBlend, share);
+           batch.worldScene && batch.modelFades && !batch.conformed && ShareOf(batch.gxBlend, share);
 }
 
 // A pixel register: a depth-buffer value's distance is x / (raw - y); zw one over the scene's size, for vPos.

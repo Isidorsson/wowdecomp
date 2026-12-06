@@ -118,6 +118,9 @@ TEST(depth_fade_leaves_the_rest) {
     b.modelFades = false;
     CHECK(!Fades(b));
     b = Fading();
+    b.conformed = true;
+    CHECK(!Fades(b));
+    b = Fading();
     b.gxBlend = GxBlend_Opaque;
     CHECK(!Fades(b));
     b.gxBlend = GxBlend_AlphaKey;

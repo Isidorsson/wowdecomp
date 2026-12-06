@@ -22,6 +22,7 @@ add_executable(WowdecompTests
     ${CMAKE_SOURCE_DIR}/Engine/Source/Services/RibbonCurve.cpp
     DepthFadeTests.cpp
     TextureStagesTests.cpp
+    GroundConformTests.cpp
 )
 
 target_include_directories(WowdecompTests PRIVATE ${CMAKE_SOURCE_DIR})
