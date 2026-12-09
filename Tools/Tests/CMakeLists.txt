@@ -23,6 +23,7 @@ add_executable(WowdecompTests
     RibbonCurveTests.cpp
     ${CMAKE_SOURCE_DIR}/Engine/Source/Services/RibbonCurve.cpp
     DepthFadeTests.cpp
+    EdgeFadeTests.cpp
     TextureStagesTests.cpp
     InstanceLightsTests.cpp
     GroundConformTests.cpp

@@ -22,6 +22,7 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
+#include "Engine/Source/Model2/M2EdgeFadeDraw.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/ShaderEffect/ShaderEffectManager.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -36,6 +37,9 @@ static const uint32_t s_skinProfileBoneCounts[4] = { 256, 64, 53, 21 };
 
 // Not in the original: the indices an instanced buffer of 32-bit indices holds at most.
 static const uint32_t s_wideIndexBudget = 0x100000;
+
+// The most bones a skin profile may draw with on this device (defined beside CM2Shared::Initialize).
+static uint32_t SkinProfileMaxBones(const CM2Cache* cache);
 
 // STATIC: 0x00AF59D8
 static uint32_t s_sequenceIndex = 0xFFFFFFFF;
@@ -1242,6 +1246,9 @@ int32_t CM2Shared::InitializeSkinProfile() {
         for (uint32_t i = 0; i < this->m_skinData->m_batches.m_count; i++) {
             this->m_effects[i] = this->GetEffect(&this->m_skinData->m_batches[i]);
         }
+
+        // Not in the original: a converted retail model's edge-fade batches (M2EdgeFadeDraw.h).
+        M2EdgeFadeDraw::SubstituteEffects(this, this->GetSkinProfileIndex(SkinProfileMaxBones(this->m_cache)));
     }
 
     if (!(this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_GPU_SHADERS)) {
@@ -1720,16 +1727,12 @@ uint32_t CM2Shared::GetSkinProfileIndex(uint32_t maxBones) {
     return 0xFFFFFFFF;
 }
 
-// VERIFY: 38f10509 manual
-// OFFSET: 0x0083CC80
-int32_t CM2Shared::Initialize() {
-    if (wxl::seam::Listening(WXL_EV_ModelParsed)) {
-        wxl::seam::M2Shared::Initialize::Before(this);
-    }
-
+// Part of CM2Shared::Initialize: the most bones a skin profile may draw with on this device. Not in the original as a
+// function: the edge fade (M2EdgeFadeDraw.h) takes the profile Initialize chose from it too.
+static uint32_t SkinProfileMaxBones(const CM2Cache* cache) {
     uint32_t maxBones = 256;
 
-    if (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_GPU_SHADERS) {
+    if (cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_GPU_SHADERS) {
         uint32_t constants = g_theGxDevicePtr->Caps().m_shaderConstants[0];
         uint32_t bones = (constants > 0xC0 ? constants - 64 : constants - 32) / 3;
 
@@ -1742,6 +1745,18 @@ int32_t CM2Shared::Initialize() {
             maxBones = bones;
         }
     }
+
+    return maxBones;
+}
+
+// VERIFY: 38f10509 manual
+// OFFSET: 0x0083CC80
+int32_t CM2Shared::Initialize() {
+    if (wxl::seam::Listening(WXL_EV_ModelParsed)) {
+        wxl::seam::M2Shared::Initialize::Before(this);
+    }
+
+    uint32_t maxBones = SkinProfileMaxBones(this->m_cache);
 
     this->m_skinData = nullptr;
 

@@ -24,6 +24,7 @@
 #include "Engine/Source/Gx/CGxPool.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Cache.h"
+#include "Engine/Source/Model2/M2EdgeFadeDraw.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Services/AsyncFile.h"
@@ -191,6 +192,17 @@ unlink:
 // OFFSET: 0x00823F90
 static int32_t BatchesMatch(const M2Batch* a, const M2Batch* b, const M2SkinSection* sectionA, const M2SkinSection* sectionB) {
     return a->m_colorIndex == b->m_colorIndex && a->m_materialIndex == b->m_materialIndex && a->m_textureComboIndex == b->m_textureComboIndex && a->m_textureWeightComboIndex == b->m_textureWeightComboIndex && a->m_textureTransformComboIndex == b->m_textureTransformComboIndex && sectionA->m_boneComboIndex == sectionB->m_boneComboIndex;
+}
+
+// Not in the original: BatchesMatch, and the two skin batches draw with the same edge fade or none (M2EdgeFadeDraw.h),
+// whose effect the merged batch takes.
+static int32_t BatchesMerge(const CM2Shared* shared, const M2Batch* a, const M2Batch* b, const M2SkinSection* sectionA, const M2SkinSection* sectionB) {
+    if (!BatchesMatch(a, b, sectionA, sectionB)) {
+        return 0;
+    }
+
+    const M2Batch* batches = &shared->m_skinData->m_batches[0];
+    return !shared->m_effects || M2EdgeFadeDraw::SameFade(shared->m_effects[a - batches], shared->m_effects[b - batches]);
 }
 
 // VERIFY: bf4ba22e auto
@@ -4227,7 +4239,7 @@ void CM2Model::OptimizeVisibleGeometry() {
             visibleCount++;
             M2SkinSection* section = &skin->m_skinSections[sectionIndex];
 
-            if (!prevBatch || !BatchesMatch(batch, prevBatch, section, prevSection)) {
+            if (!prevBatch || !BatchesMerge(shared, batch, prevBatch, section, prevSection)) {
                 batchCount++;
                 sectionCount++;
                 prevBatch = batch;
@@ -4292,7 +4304,7 @@ void CM2Model::OptimizeVisibleGeometry() {
 
         M2SkinSection* section = &skin->m_skinSections[sectionIndex];
 
-        if (lastBatch && BatchesMatch(batch, lastBatch, section, lastSection)) {
+        if (lastBatch && BatchesMerge(shared, batch, lastBatch, section, lastSection)) {
             if (keepVertices) {
                 if (target->m_vertexStart > section->m_vertexStart) {
                     target->m_vertexCount += target->m_vertexStart - section->m_vertexStart;
@@ -4355,6 +4367,12 @@ void CM2Model::OptimizeVisibleGeometry() {
 
     for (uint32_t i = 0; i < batchCount; i++) {
         optGeo->m_effects[i] = this->m_shared->GetEffect(&optGeo->m_batches[i]);
+
+        // Not in the original: an edge-fade batch keeps the effect of the skin batch it starts at (M2EdgeFadeDraw.h).
+        CShaderEffect* first = shared->m_effects ? shared->m_effects[optGeo->m_batchRanges[i].m_first] : nullptr;
+        if (M2EdgeFadeDraw::Fades(first)) {
+            optGeo->m_effects[i] = first;
+        }
     }
 
     // Not in the original: a skin over 65535 indices (or vertices) goes into a pool of 32-bit

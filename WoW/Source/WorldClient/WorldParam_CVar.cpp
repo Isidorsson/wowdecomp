@@ -14,6 +14,7 @@
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
+#include "Engine/Source/Model2/M2EdgeFadeDraw.h"
 #include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2Wind.h"
@@ -502,6 +503,12 @@ static bool ModelDepthFadeModelsCallback(CVar* var, const char* oldValue, const 
     return true;
 }
 
+// Not in the original client: retail's edge fade (Engine/Source/Model2/M2EdgeFadeDraw.h).
+static bool ModelEdgeFadeCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    M2EdgeFadeDraw::SetMode(SStrToInt(value));
+    return true;
+}
+
 // Not in the original client: flat spell effects laid on the ground's relief (Engine/Source/Model2/M2GroundConform.h).
 static bool ModelGroundConformCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     M2GroundConform::SetOn(SStrToInt(value) != 0);
@@ -801,6 +808,8 @@ void CWorldParam::Initialize() {
     M2DepthFade::SetExponent(modelDepthFadeExponent->m_floatValue);
     CVar* modelDepthFadeModels = CVar::Register("modelDepthFadeModels", "The depth fade's models: 0 all, 1 spells, particles and world, 2 spells and particles", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelDepthFadeModelsCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2DepthFade::SetModels(modelDepthFadeModels->m_intValue);
+    CVar* modelEdgeFade = CVar::Register("modelEdgeFade", "Fade converted retail models' edge-fade batches toward their silhouette (vs_3_0 and ps_3_0 devices): 0 off, 1 on, 2 only batches with an EDGF record. Turning it on takes models loaded afterwards", CVAR_FLAGS::CVAR_ARCHIVE, "1", ModelEdgeFadeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    M2EdgeFadeDraw::SetMode(modelEdgeFade->m_intValue);
     CVar* modelGroundConform = CVar::Register("modelGroundConform", "Lay flat spell effects on the ground's relief (Vulkan, experimental): 0 off, 1 on", CVAR_FLAGS::CVAR_ARCHIVE, "0", ModelGroundConformCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     M2GroundConform::SetOn(modelGroundConform->m_intValue != 0);
     CVar* modelGroundConformFlatness = CVar::Register("modelGroundConformFlatness", "The ground conform: a spell model's height over its width to count as flat (0.005 to 0.5)", CVAR_FLAGS::CVAR_ARCHIVE, "0.05", ModelGroundConformFlatnessCallback, CATEGORY_GRAPHICS, false, nullptr, false);
