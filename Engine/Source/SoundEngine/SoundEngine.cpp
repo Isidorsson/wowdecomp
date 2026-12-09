@@ -1,6 +1,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <cctype>
 #include <cstring>
 #include <limits>
 #include "Engine/Source/SoundEngine/SoundEngine.h"
@@ -3956,4 +3957,68 @@ void SESoundUserData::Release() {
 
 // INLINED
 SECaptureCallbacks::~SECaptureCallbacks() {
+}
+
+// Not in the original; for WarcraftXL's live content streaming (WoW/Source/DevStream.cpp). A sound file played once
+// is kept decoded in the wave cache by its name and replayed from there, so a changed file is never read again. Every
+// cached copy of filename (2D, 3D, looped or not) is dropped: one nothing plays is freed as ProcessWaveDataDeleteList
+// frees it; one still playing loses its key, so the next play reads the file, and is freed once it stops. Returns how
+// many copies were dropped; cached, when given, how many sound files the cache holds.
+uint32_t WarcraftXLDropCachedSounds(const char* filename, uint32_t* cached) {
+    if (cached) {
+        *cached = 0;
+    }
+
+    if (!filename || !*filename) {
+        return 0;
+    }
+
+    // As the cache stores the name: cut to its field, compared case and slash blind.
+    char wanted[sizeof(SEWaveDataNode::m_name)];
+    SStrCopy(wanted, filename, sizeof(wanted));
+
+    uint32_t dropped = 0;
+    s_heartBeatCritSect.Enter();
+    s_createCritSect.Enter();
+
+    SEWaveDataNode* node = s_waveDataList.Head();
+
+    while (node) {
+        SEWaveDataNode* next = s_waveDataList.Next(node);
+        const char* a = node->m_name;
+        const char* b = wanted;
+
+        for (; *a && *b; a++, b++) {
+            char x = *a == '/' ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(*a)));
+            char y = *b == '/' ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(*b)));
+
+            if (x != y) {
+                break;
+            }
+        }
+
+        if (!*a && !*b && node->m_hash) {
+            if (!node->m_refCount) {
+                node->m_sound->release();
+                s_cacheCount--;
+                s_cacheBytes -= node->m_size;
+                node->m_sound = reinterpret_cast<FMOD::Sound*>(0xBEEFEE);
+                delete node;
+            } else {
+                node->m_hash = 0;
+            }
+
+            dropped++;
+        }
+
+        node = next;
+    }
+
+    if (cached) {
+        *cached = static_cast<uint32_t>(s_cacheCount);
+    }
+
+    s_createCritSect.Leave();
+    s_heartBeatCritSect.Leave();
+    return dropped;
 }

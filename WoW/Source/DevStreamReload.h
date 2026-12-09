@@ -12,6 +12,13 @@
 // interface's atlas (small square icons), which are not read again.
 uint32_t DevStreamReloadTexture(const std::string& name, uint32_t& busy, uint32_t& atlas);
 
+// Drops the sound engine's cached copies of the sound file, so its next play reads the file. Returns how many; cached
+// says how many sound files the cache holds.
+uint32_t DevStreamDropSound(const std::string& name, uint32_t& cached);
+
+// Whether the name is one of a model's files the model cache can be told about (a model, its skin or animation file).
+bool DevStreamIsModelName(const std::string& name);
+
 // Drops the model (or the model of a .skin) from the model cache so its next use reads the file; adds the dropped
 // files to evicted for DevStreamRedrawObjects.
 uint32_t DevStreamEvictModel(const std::string& name, std::vector<const void*>& evicted);
@@ -37,6 +44,10 @@ uint32_t DevStreamRedrawObjects(const DevStreamRedraw& redraw);
 // Whether a doodad of the loaded map draws the missing-model placeholder. A doodad keeps no name of the file it wanted,
 // so a new model may be the one it lacks, and only loading the map again can tell.
 bool DevStreamPlaceholderDoodads();
+
+// Ground clutter (grass and the like) that draws one of the evicted files lets go of its model, so the next map load
+// makes it from the file. Returns how many.
+uint32_t DevStreamDropClutterModels(const std::vector<const void*>& evicted);
 
 // Every portrait drawn again from the unit's current model. The client keeps a creature's portrait per display and
 // never draws it again on its own, so a remade unit would go on showing the old one.

@@ -20,6 +20,8 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/PortraitButton.h"
+#include "WoW/Source/WorldClient/CDetailDoodadData.h"
+#include "WoW/Source/WorldClient/DetailDoodad.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapDoodadDef.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -27,6 +29,8 @@
 // Engine/Source/Services/Texture.cpp and Engine/Source/Model2/M2Cache.cpp, which WarcraftXL's reload calls too.
 uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* atlas);
 uint32_t WarcraftXLEvictModels(const char* leaf, void** out, uint32_t capacity);
+// Engine/Source/SoundEngine/SoundEngine.cpp.
+uint32_t WarcraftXLDropCachedSounds(const char* filename, uint32_t* cached);
 
 // What CM2Scene::CreateModel draws when a model file is missing (Spells\ErrorCube.mdx), as ModelLeaf names it.
 static const char* const PLACEHOLDER_LEAF = "errorcube.m2";
@@ -49,19 +53,52 @@ uint32_t DevStreamReloadTexture(const std::string& name, uint32_t& busy, uint32_
     return WarcraftXLReloadTextures(WithoutExtension(name).c_str(), &busy, &atlas);
 }
 
-// The cache keeps a model by its file name alone, with .m2; a skin "Foo00.skin" belongs to "Foo.m2".
+uint32_t DevStreamDropSound(const std::string& name, uint32_t& cached) {
+    return WarcraftXLDropCachedSounds(name.c_str(), &cached);
+}
+
+static bool IsDigit(char c) {
+    return isdigit(static_cast<unsigned char>(c)) != 0;
+}
+
+// How many characters end a model's sidecar file name after the model's own: "00" of a skin, "0060-00" of an
+// animation file (CM2Shared's MakeAnimFileName). 0 when the stem does not end that way.
+static size_t SidecarSuffix(const std::string& stem, const std::string& extension) {
+    size_t n = stem.size();
+
+    if (extension == "skin") {
+        return n >= 2 && IsDigit(stem[n - 1]) && IsDigit(stem[n - 2]) ? 2 : 0;
+    }
+
+    if (extension == "anim") {
+        bool shaped = n >= 7 && stem[n - 3] == '-';
+
+        for (size_t i : { n - 7, n - 6, n - 5, n - 4, n - 2, n - 1 }) {
+            shaped = shaped && IsDigit(stem[i]);
+        }
+
+        return shaped ? 7 : 0;
+    }
+
+    return 0;
+}
+
+// The cache keeps a model by its file name alone, with .m2; a skin "Foo00.skin" and an animation file
+// "Foo0060-00.anim" belong to "Foo.m2".
 static std::string ModelLeaf(const std::string& name) {
     size_t slash = name.find_last_of("\\/");
     std::string leaf = DevStreamLower(slash == std::string::npos ? name : name.substr(slash + 1));
     std::string extension = DevStreamExtension(leaf);
     std::string stem = WithoutExtension(leaf);
 
-    if (extension == "skin") {
-        if (stem.size() < 2 || !isdigit(static_cast<unsigned char>(stem[stem.size() - 1])) || !isdigit(static_cast<unsigned char>(stem[stem.size() - 2]))) {
+    if (extension == "skin" || extension == "anim") {
+        size_t suffix = SidecarSuffix(stem, extension);
+
+        if (!suffix) {
             return "";
         }
 
-        stem.resize(stem.size() - 2);
+        stem.resize(stem.size() - suffix);
     }
 
     return stem + ".m2";
@@ -80,6 +117,10 @@ uint32_t DevStreamEvictModel(const std::string& name, std::vector<const void*>& 
     return count;
 }
 
+bool DevStreamIsModelName(const std::string& name) {
+    return !ModelLeaf(name).empty();
+}
+
 static bool DrawsWith(const CM2Model* model, const std::vector<const void*>& evicted, int32_t depth) {
     if (!model || depth > ATTACH_DEPTH) {
         return false;
@@ -91,6 +132,30 @@ static bool DrawsWith(const CM2Model* model, const std::vector<const void*>& evi
 
     for (const CM2Model* child = model->m_attachList; child; child = child->m_attachNext) {
         if (DrawsWith(child, evicted, depth + 1)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool IsPlaceholder(const CM2Model* model) {
+    return model && model->m_shared && ModelLeaf(model->m_shared->m_fileName) == PLACEHOLDER_LEAF;
+}
+
+// Whether something attached to the model (a weapon, a helm, shoulders, an aura's model) draws the missing-model
+// placeholder. The model itself is left out: a body drawn as the placeholder is matched by its display's file name.
+static bool AttachmentDrawsPlaceholder(const CM2Model* model, int32_t depth) {
+    if (!model || depth > ATTACH_DEPTH) {
+        return false;
+    }
+
+    if (depth > 0 && IsPlaceholder(model)) {
+        return true;
+    }
+
+    for (const CM2Model* child = model->m_attachList; child; child = child->m_attachNext) {
+        if (AttachmentDrawsPlaceholder(child, depth + 1)) {
             return true;
         }
     }
@@ -179,7 +244,10 @@ static bool MountUses(const CGUnit_C* unit, const DevStreamRedraw& redraw, const
 static bool RedrawUnit(CGUnit_C* unit, const DevStreamRedraw& redraw, const Leaves& added) {
     bool remount = MountCanBeRemade(unit);
     bool mount = remount && MountUses(unit, redraw, added);
-    bool body = redraw.everyUnit || DrawsWith(unit->m_worldModel, redraw.evicted, 0) || ModelIsAdded(unit, added);
+    // An attachment that drew the placeholder keeps no name of the file it wanted, so any new model may be it; one
+    // still missing comes back as the placeholder again.
+    bool body = redraw.everyUnit || DrawsWith(unit->m_worldModel, redraw.evicted, 0) || ModelIsAdded(unit, added) ||
+        (!added.empty() && AttachmentDrawsPlaceholder(unit->m_worldModel, 0));
 
     if (!body && !mount) {
         return false;
@@ -254,6 +322,29 @@ bool DevStreamPlaceholderDoodads() {
     return false;
 }
 
+uint32_t DevStreamDropClutterModels(const std::vector<const void*>& evicted) {
+    uint32_t dropped = 0;
+
+    for (uint32_t i = 0; i < CDetailDoodad::s_doodadList.Count() && !evicted.empty(); i++) {
+        CDetailDoodadData* data = CDetailDoodad::s_doodadList[i];
+
+        if (!data || !data->m_model || std::find(evicted.begin(), evicted.end(), data->m_model->m_shared) == evicted.end()) {
+            continue;
+        }
+
+        // The chunks' clutter reads the list's models on every fill: it goes before the first model does.
+        if (!dropped) {
+            CMap::ClearChunkDetailDoodads();
+        }
+
+        data->m_model->Release();
+        data->m_model = nullptr;
+        dropped++;
+    }
+
+    return dropped;
+}
+
 void DevStreamRedrawPortraits() {
     if (DevStreamInWorld()) {
         UpdateAllPortraits();
@@ -326,6 +417,15 @@ uint32_t DevStreamReloadTexture(const std::string& name, uint32_t& busy, uint32_
     return 0;
 }
 
+uint32_t DevStreamDropSound(const std::string& name, uint32_t& cached) {
+    cached = 0;
+    return 0;
+}
+
+bool DevStreamIsModelName(const std::string& name) {
+    return false;
+}
+
 uint32_t DevStreamEvictModel(const std::string& name, std::vector<const void*>& evicted) {
     return 0;
 }
@@ -336,6 +436,10 @@ uint32_t DevStreamRedrawObjects(const DevStreamRedraw& redraw) {
 
 bool DevStreamPlaceholderDoodads() {
     return false;
+}
+
+uint32_t DevStreamDropClutterModels(const std::vector<const void*>& evicted) {
+    return 0;
 }
 
 void DevStreamRedrawPortraits() {

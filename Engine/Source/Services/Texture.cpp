@@ -2648,6 +2648,31 @@ CTexture* TextureCreate(const char* fileName, CGxTexFlags texFlags, CStatus* sta
 // and device texture made again from `name`.blp by PumpBlpTextureAsync as CreateBlpSync makes
 // them. One still loading is left alone and counted in `busy`, one held in a block of the
 // interface's atlas counted in `atlas`.
+// Whether the BLP in data fits the atlas block its texture holds: CTextureAtlas::Reload writes it with the atlas's
+// fixed size and format, so one that changed size or format would be written as garbage.
+static bool BlpFitsAtlas(const CTextureAtlas* atlas, const void* data, uint32_t size) {
+    if (!data || size < sizeof(BLPHeader)) {
+        return false;
+    }
+
+    BLPHeader header;
+    memcpy(&header, data, sizeof(header));
+
+    // As PumpBlpTextureAsync admits a file to the atlas: blocks are filled one mip level at a time.
+    if (!(header.m_hasMips & 0x10) || !(header.m_hasMips & 0xF)) {
+        return false;
+    }
+
+    if (header.m_width != atlas->m_width || header.m_height != atlas->m_height) {
+        return false;
+    }
+
+    PIXEL_FORMAT pixelFormat;
+    EGxTexFormat gxTexFormat;
+    TextureGetTextureFormats(pixelFormat, gxTexFormat, static_cast<PIXEL_FORMAT>(header.m_preferredFormat), header.m_alphaSize);
+    return gxTexFormat == atlas->m_format && s_pixelFormatToGxTexFormat[pixelFormat] == atlas->m_dataFormat;
+}
+
 uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* atlas) {
     if (busy) {
         *busy = 0;
@@ -2667,6 +2692,7 @@ uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* at
     uint32_t reloaded = 0;
     SFileImpl* file = nullptr;
     void* data = nullptr;
+    uint32_t size = 0;
     bool tried = false;
 
     for (CTexture* texture = s_textureList.Head(); !s_textureList.IsEnd(texture); texture = s_textureList.RawNext(texture)) {
@@ -2682,20 +2708,11 @@ uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* at
             continue;
         }
 
-        // A block of the interface's atlas is not a texture of its own: nothing to read again in place.
-        if (texture->m_atlas) {
-            if (atlas) {
-                (*atlas)++;
-            }
-
-            continue;
-        }
-
         if (!tried) {
             tried = true;
 
             if (SFile::OpenEx(nullptr, path, 0, &file) && file) {
-                uint32_t size = SFileGetFileSize(file, nullptr);
+                size = SFileGetFileSize(file, nullptr);
                 data = SMemAlloc(size, __FILE__, __LINE__, 0);
 
                 if (!SFileReadFile(file, data, size, nullptr, nullptr, 0)) {
@@ -2709,6 +2726,30 @@ uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* at
 
         if (!data) {
             break;
+        }
+
+        // A block of the interface's atlas is not a texture of its own: its block is written again from the file, as
+        // CTextureAtlas::Reload does for each block after a device reset. The other blocks are left alone, so a file of
+        // theirs that changed shape never gets written over the atlas. One whose new file no longer fits the block is
+        // left to a ReloadUI.
+        if (texture->m_atlas) {
+            if (!BlpFitsAtlas(texture->m_atlas, data, size)) {
+                if (atlas) {
+                    (*atlas)++;
+                }
+
+                continue;
+            }
+
+            s_pumping = 1;
+
+            if (LoadBlpWithAlias(texture->m_filename, texture->m_flags & CTexture::FLAGS::UNKNOWN_2, &s_mipBits)) {
+                texture->m_atlas->Update(texture);
+                reloaded++;
+            }
+
+            s_pumping = 0;
+            continue;
         }
 
         if (PumpBlpTextureAsync(texture, data)) {

@@ -5,9 +5,20 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Common/ComponentCore/CharacterComponent.h"
+#include "WoW/Common/ComponentCore/ComponentUtils.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/DB/RetailRaceRecords.h"
+#include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/WorldClient/CDetailDoodadData.h"
+#include "WoW/Source/WorldClient/DetailDoodad.h"
+#include "WoW/Source/WorldClient/Map.h"
+
+// SpellBookFrame.cpp.
+extern TSBitField<TSFixedArray<uint32_t> > s_knownSpellBits;
 
 static const uint32_t DBC_SIGNATURE = 'CBDW';
 static const uint32_t DBC_HEADER_SIZE = 5 * sizeof(uint32_t);
@@ -136,6 +147,122 @@ static bool ReloadStore(Store<T>& db, const char* file, std::string& message) {
     return true;
 }
 
+// Grows array to count, the new elements zeroed (SetCount leaves them unset). Never shrinks.
+template <class T>
+static void GrowZeroed(TSFixedArray<T>& array, uint32_t count) {
+    uint32_t before = array.m_count;
+
+    if (count <= before) {
+        return;
+    }
+
+    array.SetCount(count);
+    memset(array.m_data + before, 0, sizeof(T) * (count - before));
+}
+
+// The known-spell bits and the language spells are sized from the tables' highest ids at world entry
+// (CGSpellBook::InitializeGame) and indexed without a check, so a spell or language past the old highest id would be
+// written past their end when the server teaches it. Spells already known keep their bits.
+static void GrowSpellBook() {
+    uint32_t spells = static_cast<uint32_t>(g_spellDB.m_maxID) + 1;
+
+    if (spells > s_knownSpellBits.m_count) {
+        GrowZeroed(s_knownSpellBits.m_bits, ((spells - 1) >> 5) + 1);
+        s_knownSpellBits.m_count = spells;
+    }
+
+    GrowZeroed(CGSpellBook::m_languageSpells, static_cast<uint32_t>(g_languagesDB.m_maxID) + 1);
+}
+
+// How long the ground clutter list must be: past the highest doodad row, and past every doodad id a texture row names,
+// since the two tables reload one at a time and a row may name a doodad that is not there (yet).
+static uint32_t GroundClutterCount() {
+    int32_t highest = g_groundEffectDoodadDB.m_maxID;
+
+    for (int32_t i = 0; i < g_groundEffectTextureDB.m_numRecords; i++) {
+        const GroundEffectTextureRec& rec = g_groundEffectTextureDB.m_records[i];
+
+        for (int32_t id : rec.m_doodadID) {
+            highest = id > highest ? id : highest;
+        }
+    }
+
+    return static_cast<uint32_t>(highest < 0 ? 0 : highest) + 1;
+}
+
+// The ground clutter list (CDetailDoodad::Initialize) is sized from the highest doodad id and keeps row pointers and
+// loaded models; terrain chunks index it with ids read live from GroundEffectTexture, without a check. It is built again
+// from the new rows, long enough for every id those name; one with no row stays null, which draws no clutter. The
+// chunks' clutter goes first: it reads the list's models on every fill.
+static void RebuildGroundClutter() {
+    CMap::ClearChunkDetailDoodads();
+    CDetailDoodad::DestroyModels();
+
+    uint32_t count = GroundClutterCount();
+    CDetailDoodad::s_doodadList.SetCount(count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        GroundEffectDoodadRec* record = g_groundEffectDoodadDB.GetRecord(i);
+        CDetailDoodadData* data = nullptr;
+
+        if (record) {
+            data = new (__FILE__, __LINE__) CDetailDoodadData();
+            data->m_record = record;
+        }
+
+        CDetailDoodad::s_doodadList[i] = data;
+    }
+}
+
+// One past the highest race * 2 + sex slot the rows fill.
+template <class Rec>
+static uint32_t SlotsFilled(const WowClientDB<Rec>& db) {
+    uint32_t slots = 0;
+
+    for (int32_t i = 0; i < db.m_numRecords; i++) {
+        const Rec& rec = db.m_records[i];
+
+        // The builders write such a row out of bounds at startup too: not taken as a reason to grow.
+        if (rec.m_raceID < 0 || rec.m_sexID < 0) {
+            continue;
+        }
+
+        uint32_t slot = static_cast<uint32_t>(rec.m_raceID) * 2 + static_cast<uint32_t>(rec.m_sexID) + 1;
+        slots = slot > slots ? slot : slots;
+    }
+
+    return slots;
+}
+
+// The skin, face and hair lookup and the facial hair counts (CCharacterComponent::Initialize) are indexed by race * 2 +
+// sex, sized for the races at startup and filled without a check; the lookup also keeps pointers into the old rows.
+// Both are built anew, long enough for the new rows and races, and swapped in, the length last so a reader never
+// indexes past either. The old ones are kept, as the old rows are: the component thread may be compositing from them.
+static void RebuildCharLookups() {
+    if (g_charSectionsDB.m_numRecords <= 0) {
+        return;
+    }
+
+    uint32_t length = CCharacterComponent::s_chrVarArrayLength;
+    uint32_t needed[] = { 2 * ChrRaceCapacity() + 2, SlotsFilled(g_charSectionsDB), SlotsFilled(g_characterFacialHairStylesDB) };
+
+    for (uint32_t n : needed) {
+        length = n > length ? n : length;
+    }
+
+    st_race* lookup = nullptr;
+    uint32_t* counts = nullptr;
+
+    if (!BuildComponentArray(length, &lookup) || !lookup || !CountFacialFeatures(length, &counts) || !counts) {
+        return;
+    }
+
+    CCharacterComponent::s_chrVarArray = lookup;
+    CCharacterComponent::s_characterFacialHairStylesList = counts;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    CCharacterComponent::s_chrVarArrayLength = length;
+}
+
 // What ClientDBInitialize builds from a table after loading it.
 static void RebuildDerived(const char* file) {
     if (SameName(file, "DBFilesClient\\GameTables.dbc")) {
@@ -149,6 +276,13 @@ static void RebuildDerived(const char* file) {
         SDBItemSubclassInitialize();
     } else if (SameName(file, "DBFilesClient\\Light.dbc")) {
         InitLights(true);
+    } else if (SameName(file, "DBFilesClient\\Spell.dbc") || SameName(file, "DBFilesClient\\Languages.dbc")) {
+        GrowSpellBook();
+    } else if (SameName(file, "DBFilesClient\\GroundEffectDoodad.dbc") || SameName(file, "DBFilesClient\\GroundEffectTexture.dbc")) {
+        RebuildGroundClutter();
+    } else if (SameName(file, "DBFilesClient\\CharSections.dbc") || SameName(file, "DBFilesClient\\CharacterFacialHairStyles.dbc") ||
+               SameName(file, "DBFilesClient\\ChrRaces.dbc")) {
+        RebuildCharLookups();
     }
 }
 

@@ -21,6 +21,8 @@
 #include "WoW/Source/DevStreamArchives.h"
 #include "WoW/Source/DevStreamPath.h"
 #include "WoW/Source/DevStreamReload.h"
+#include "WoW/Source/DevStreamScripts.h"
+#include "WoW/Source/DevStreamSpinner.h"
 #include "WoW/Source/DevStreamWatch.h"
 
 // A file is handled once it has gone this long without another change, and a batch waits until every waiting file
@@ -35,11 +37,15 @@ static const uint32_t BATCH_HOLD_MAX_MS = 5000;
 static const uint32_t SETTLE_TRIES = 50;
 
 static const uint32_t SCAN_INTERVAL_MS = 2000;
-static const uint32_t LUA_CHECK_INTERVAL_MS = 1000;
 static const size_t RECENT_LINES = 40;
 
 // When a watch overflows, the files changed this recently under its root are taken as changed.
 static const auto OVERFLOW_WINDOW = std::chrono::seconds(30);
+
+// Tables terrain chunks build their ground clutter from when they load: a reload loads the map around the player again.
+static const char* const CLUTTER_TABLES[] = {
+    "DBFilesClient\\GroundEffectDoodad.dbc", "DBFilesClient\\GroundEffectTexture.dbc",
+};
 
 // Tables whose rows decide how units look: a reload makes every unit and player in view again.
 static const char* const DISPLAY_TABLES[] = {
@@ -55,6 +61,7 @@ struct Root {
     std::string prefix;  // put before a path under it to give the client's name
     bool archive;        // a folder archive, so a higher archive can hide its files
     DevStreamFolder folder;
+    bool scripts = false;  // the server's script folder: its files go to the server, the client loads none
 };
 
 struct Pending {
@@ -71,13 +78,13 @@ struct Batch {
     bool world = false;
     bool portraits = false;  // a unit or a texture it may draw with changed
     DevStreamRedraw redraw;
+    std::vector<std::string> scripts;  // saved server scripts, relative to the script folder
 };
 
 static bool s_enabled = true;
 static bool s_chat = true;
 static bool s_patchesChanged = true;
 static uint32_t s_nextScan;
-static uint32_t s_nextLuaCheck;
 static std::vector<Root> s_roots;
 static std::vector<std::string> s_patchDirectories;
 static std::map<std::string, Pending> s_pending;
@@ -99,12 +106,22 @@ static Kind Classify(const std::string& name) {
     std::string extension = DevStreamExtension(name);
 
     if (extension == "blp") return Kind::Texture;
-    if (extension == "m2" || extension == "mdx" || extension == "mdl" || extension == "skin") return Kind::Model;
+    if (extension == "m2" || extension == "mdx" || extension == "mdl" || extension == "skin" || extension == "anim") return Kind::Model;
     if (extension == "lua" || extension == "xml" || extension == "toc") return Kind::Interface;
     if (extension == "dbc" && ClientDbIsTable(name.c_str())) return Kind::Table;
     if (extension == "adt" || extension == "wmo" || extension == "wdt" || extension == "wdl") return Kind::World;
     if (extension == "wav" || extension == "mp3" || extension == "ogg") return Kind::Sound;
     return Kind::Other;
+}
+
+static bool IsClutterTable(const std::string& name) {
+    for (const char* table : CLUTTER_TABLES) {
+        if (DevStreamPathKey(name) == DevStreamPathKey(table)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static bool IsDisplayTable(const std::string& name) {
@@ -181,6 +198,10 @@ static void CallHook(Kind kind, const std::string& name, const std::string& mess
 }
 
 static std::string ApplyModel(const std::string& name, bool removed, Batch& batch) {
+    if (!DevStreamIsModelName(name)) {
+        return "not a model file name the client loads";
+    }
+
     uint32_t dropped = DevStreamEvictModel(name, batch.redraw.evicted);
 
     if (!dropped) {
@@ -201,10 +222,12 @@ static std::string ApplyModel(const std::string& name, bool removed, Batch& batc
 static std::string ApplyTable(const std::string& name, Batch& batch) {
     std::string message;
 
-    if (ClientDbReload(name.c_str(), message) && IsDisplayTable(name)) {
-        batch.redraw.everyUnit = true;
+    if (!ClientDbReload(name.c_str(), message)) {
+        return message;
     }
 
+    batch.redraw.everyUnit = batch.redraw.everyUnit || IsDisplayTable(name);
+    batch.world = batch.world || (IsClutterTable(name) && DevStreamInWorld());
     return message;
 }
 
@@ -227,7 +250,7 @@ static std::string Apply(const std::string& name, Kind kind, bool removed, Batch
             batch.portraits = batch.portraits || reloaded > 0;
             std::string message = std::to_string(reloaded) + " texture(s) read again";
             message += busy ? ", " + std::to_string(busy) + " still loading" : "";
-            message += atlas ? ", " + std::to_string(atlas) + " in the UI atlas not read again" : "";
+            message += atlas ? ", " + std::to_string(atlas) + " in the UI atlas changed size or format, not read again (a ReloadUI takes them)" : "";
             return message;
         }
 
@@ -244,8 +267,16 @@ static std::string Apply(const std::string& name, Kind kind, bool removed, Batch
         case Kind::World:
             return ApplyWorld(name, batch);
 
-        case Kind::Sound:
-            return "read from the new file when it next plays";
+        case Kind::Sound: {
+            uint32_t cached = 0;
+            uint32_t dropped = DevStreamDropSound(name, cached);
+
+            if (dropped) {
+                return std::to_string(dropped) + " cached sound(s) dropped, the next play reads the file";
+            }
+
+            return "not among the " + std::to_string(cached) + " cached sound(s), the next play reads it";
+        }
 
         default:
             return "no live reload for this kind of file";
@@ -253,6 +284,12 @@ static std::string Apply(const std::string& name, Kind kind, bool removed, Batch
 }
 
 static void Finish(Batch& batch) {
+    uint32_t clutter = DevStreamDropClutterModels(batch.redraw.evicted);
+
+    if (clutter) {
+        Log(std::to_string(clutter) + " ground clutter model(s) made again");
+    }
+
     if (!batch.redraw.Empty()) {
         uint32_t redrawn = DevStreamRedrawObjects(batch.redraw);
 
@@ -273,6 +310,10 @@ static void Finish(Batch& batch) {
 
     if (batch.world && DevStreamReloadWorld()) {
         Log("map around the player loaded again");
+    }
+
+    if (!batch.scripts.empty()) {
+        Log(std::to_string(batch.scripts.size()) + " server script(s) saved, " + DevStreamSendServerScripts(batch.scripts));
     }
 
     // Last: ReloadUI throws away the Lua state the hooks above ran in.
@@ -314,7 +355,9 @@ static bool Enqueue(const Root& root, const std::string& relative, bool removed,
 
     // Editor swap and temp files and the like are never handled on their own (stream reload still takes them by
     // name), and queued they would hold the batch of every real change next to them.
-    if (directory || Classify(root.prefix + relative) == Kind::Other) {
+    bool handled = root.scripts ? DevStreamIsServerScript(relative) : Classify(root.prefix + relative) != Kind::Other;
+
+    if (directory || !handled) {
         return false;
     }
 
@@ -363,6 +406,12 @@ static void Rescan(uint32_t now) {
 
     if (!addons.empty()) {
         s_roots.push_back({ addons, "Interface\\", false, {} });
+    }
+
+    std::string scripts = DevStreamScriptsRoot();
+
+    if (!scripts.empty()) {
+        s_roots.push_back({ scripts, "Server scripts\\", false, {}, true });
     }
 
     for (const Root& root : s_roots) {
@@ -533,6 +582,11 @@ static void ProcessDue(uint32_t now) {
     for (const Pending& pending : due) {
         std::string name = pending.root.prefix + pending.relative;
 
+        if (pending.root.scripts) {
+            batch.scripts.push_back(pending.relative);
+            continue;
+        }
+
         if (pending.root.archive && !pending.removed && DevStreamShadowed(pending.root.folder, name.c_str())) {
             Log(name + ": a higher archive serves this file, so the change does not show");
             continue;
@@ -542,6 +596,7 @@ static void ProcessDue(uint32_t now) {
     }
 
     Finish(batch);
+    DevStreamSpinnerDone(static_cast<uint32_t>(due.size()));
 }
 
 static std::string ReloadNow(const std::string& name) {
@@ -594,6 +649,15 @@ static int32_t Script_DevStreamRefresh(lua_State* L) {
     return 1;
 }
 
+// Set by DevStreamReloadUI. ReloadUI from addon code that is not running for a click or key is refused as tainted;
+// the streamer's next tick runs outside any script.
+static bool s_reloadUiRequested = false;
+
+static int32_t Script_DevStreamReloadUI(lua_State* L) {
+    s_reloadUiRequested = true;
+    return 0;
+}
+
 static int32_t Script_DevStreamStatus(lua_State* L) {
     lua_pushstring(L, Status().c_str());
     return 1;
@@ -615,16 +679,16 @@ static void RegisterLua() {
         lua_setglobal(L, "DevStreamRefresh");
         lua_pushcfunction(L, Script_DevStreamStatus);
         lua_setglobal(L, "DevStreamStatus");
+        lua_pushcfunction(L, Script_DevStreamReloadUI);
+        lua_setglobal(L, "DevStreamReloadUI");
     });
 }
 
 static int32_t DevStreamPoll(const void* data, void* param) {
     uint32_t now = OsGetAsyncTimeMs();
 
-    if (static_cast<int32_t>(now - s_nextLuaCheck) >= 0) {
-        s_nextLuaCheck = now + LUA_CHECK_INTERVAL_MS;
-        RegisterLua();
-    }
+    // Every frame: a ReloadUI makes a new Lua state, and AIO looks for DevStreamReloadUI when its addons first run.
+    RegisterLua();
 
     if (static_cast<int32_t>(now - s_nextScan) >= 0) {
         s_nextScan = now + SCAN_INTERVAL_MS;
@@ -637,13 +701,20 @@ static int32_t DevStreamPoll(const void* data, void* param) {
         ProcessDue(now);
     }
 
+    DevStreamSpinnerWaiting(s_enabled ? static_cast<uint32_t>(s_pending.size()) : 0);
+
+    if (s_reloadUiRequested) {
+        s_reloadUiRequested = false;
+        DevStreamReloadInterface();
+    }
+
     return 1;
 }
 
 void DevStreamInitialize() {
     uint32_t now = OsGetAsyncTimeMs();
     s_nextScan = now;
-    s_nextLuaCheck = now;
+    DevStreamScriptsInitialize();
     EventRegister(EVENT_ID_POLL, DevStreamPoll);
 }
 
