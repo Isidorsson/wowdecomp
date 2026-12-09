@@ -1,4 +1,7 @@
+#include "WarcraftXL/Profile.h"
 #include "Movement_C.h"
+#include <unordered_map>
+#include "WoW/Source/Object/GameObjectDef.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
@@ -132,9 +135,70 @@ int32_t MovementInsideTransport(WOWGUID transport, const C3Vector& point) {
 // VERIFY: e4c387f6 manual
 // OFFSET: 0x0074B6E0
 void MovementMoveTransports(uint32_t time, uint32_t elapsed) {
-    for (CGGameObject_C* transport = s_transports.Head(); transport; transport = s_transports.Next(transport)) {
-        transport->m_typeData->UpdateMovement(time, elapsed);
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: boats, zeppelins and elevators with nobody aboard and more than 150 yards
+    // from the player are moved 20 times a second instead of every frame. Where a transport is
+    // depends only on the time, so it is always where it should be when it is moved.
+    static int s_farEnabled = -1;
+    if (s_farEnabled < 0) {
+        char value[8];
+        size_t got = 0;
+        s_farEnabled = !(getenv_s(&got, value, sizeof(value), "WXL_FAR_UPDATES") == 0 && got > 0 && value[0] == '0');
     }
+
+    static std::unordered_map<CGGameObject_C*, uint32_t> s_lastMoved; // transports left for later: when they last moved
+    C3Vector playerPos(0.0f, 0.0f, 0.0f);
+    uint64_t playerTransport = 0;
+    CGUnit_C* player = s_farEnabled ? static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPE_UNIT, __FILE__, __LINE__)) : nullptr;
+
+    if (player) {
+        playerPos = player->GetPosition();
+        playerTransport = player->GetTransportGUID();
+    }
+
+    std::unordered_map<CGGameObject_C*, uint32_t> kept;
+#endif
+
+    for (CGGameObject_C* transport = s_transports.Head(); transport; transport = s_transports.Next(transport)) {
+#if defined(WOWDECOMP_ARCH_64)
+        uint32_t since = elapsed;
+
+        if (player) {
+            const uint32_t type = transport->m_gameObject->m_typeID;
+            auto found = s_lastMoved.find(transport);
+            const uint32_t last = found == s_lastMoved.end() ? time - elapsed : found->second;
+
+            if ((type == TYPE_TRANSPORT || type == TYPE_MO_TRANSPORT)
+                && !static_cast<CGGameObject_C_Type_TransportBase*>(transport->m_typeData)->m_passengers.Head()
+                && transport->m_obj->m_guid.m_guid != playerTransport) {
+                const C3Vector at = transport->GetPosition();
+                const float dx = at.x - playerPos.x;
+                const float dy = at.y - playerPos.y;
+                const float dz = at.z - playerPos.z;
+
+                if (dx * dx + dy * dy + dz * dz > 150.0f * 150.0f && static_cast<int32_t>(time - last) < 50) {
+#if WXL_FRAME_ENABLED
+                    wxl::frame::Count("far transports left for later", 1.0);
+#endif
+                    kept[transport] = last;
+                    continue;
+                }
+            }
+
+            since = time - last;
+        }
+#else
+        const uint32_t since = elapsed;
+#endif
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count("transports moved", 1.0);
+#endif
+        transport->m_typeData->UpdateMovement(time, since);
+    }
+
+#if defined(WOWDECOMP_ARCH_64)
+    s_lastMoved.swap(kept); // only transports still waiting are remembered
+#endif
 }
 
 // VERIFY: 1678bec4 manual
@@ -191,14 +255,19 @@ int32_t MovementGetLastUpdateTime(uint32_t* time) {
 // VERIFY: a4045d99 manual
 // OFFSET: 0x006F1490
 int32_t MovementIdleMoveUnits(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.MoveUnits"); // moving creatures, players and transports between server updates
     uint32_t now = OsGetAsyncTimeMs();
     CMovementGlobals* globals = MovementGetGlobals();
     int32_t elapsed = now - globals->m_lastUpdateTime;
 
     if (elapsed > 0) {
+        {
+        WXL_CORE_ZONE("Idle.MoveTransports"); // boats, zeppelins, elevators
         MovementMoveTransports(now, elapsed);
+        }
 
         if (globals->m_movers.Head()) {
+            WXL_CORE_ZONE("Idle.MoveCreatures"); // creatures and players walking along their paths
             CMovement_C::MoveUnits(now, globals->m_lastUpdateTime);
         }
 

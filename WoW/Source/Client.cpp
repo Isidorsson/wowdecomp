@@ -1,7 +1,10 @@
+#include "WarcraftXL/AbSwitch.h"
+#include "wxl/core/profile.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "WarcraftXL/Profile.h"
 #include "Client.h"
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Base/Base.h"
@@ -769,8 +772,14 @@ int ForEveryRunOnceWTF::FileNameCompare(const void* a, const void* b) {
 // VERIFY: f04c040b auto
 // OFFSET: 0x00403340
 static int32_t ClientIdle(const void* data, void* param) {
+    {
+    WXL_CORE_ZONE("Idle.GameClock"); // the game's clock, day and night
     ClientGameTimeTickHandler(data, param);
+    }
+    {
+    WXL_CORE_ZONE("Idle.ZoneCheck"); // which zone and area the player is in
     Player_C_ZoneUpdateHandler(data, param);
+    }
 
     return 1;
 }
@@ -1089,6 +1098,12 @@ int32_t InitializeEngineCallback(const void* data, void* param) {
 
     s_cvTextureFilteringMode = CVar::Register("textureFilteringMode", "Texture filtering mode", 1, "1", CWorldParam::TextureFilteringCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvarUIFaster = CVar::Register("UIFaster", "UI acceleration option", 0, "3", UIFasterCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    // WraithEngine: the in-game A/B switch (WarcraftXL/AbSwitch.h); 1 = the original code. Not saved.
+    CVar::Register("wxlAB", "WraithEngine A/B test: 1 = original code", 0, "0", [](CVar*, const char*, const char* value, void*) -> bool {
+        wxl::ab::OriginalFlag().store(value && value[0] == '1' ? 1 : 0);
+        WarcraftXLAbSet(value && value[0] == '1' ? 1 : 0); // the runtime's side (Vulkan renderer)
+        return true;
+    }, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvTextureCacheSize = CVar::Register("textureCacheSize", "Texture cache size in bytes", 1, "32", TextureCacheSizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     TextureSetCacheSize(s_cvTextureCacheSize->m_intValue << 20);
 

@@ -1,5 +1,6 @@
 #include "WorldFrame.h"
 #include "Engine/Source/Base/ConvertUTF.h"
+#include <cstdlib>
 #include <cstring>
 #include <typeinfo>
 #include "Engine/Source/Base/Coordinate.h"
@@ -91,6 +92,7 @@
 #include "WoW/Source/Ui/SpellBookFrame.h"
 #include "Engine/Source/ShaderEffect/Types.h"
 #include "WarcraftXL/Profile.h"
+#include "Engine/Source/Model2/M2WorkPool.h"
 #include "WarcraftXL/Seams.h"
 #include "WarcraftXL/Points.h"
 
@@ -1369,6 +1371,7 @@ void CGWorldFrame::SetScreenEffect(int32_t effect) {
 // VERIFY: 01c7ec1b manual
 // OFFSET: 0x004F8730
 int32_t CGWorldFrame::Update(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.PlayerDisplay"); // the player model shown moving
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
     if (player) {
@@ -1734,17 +1737,23 @@ void CGWorldFrame::OnWorldRender() {
     }
 
     CShaderEffect::UpdateProjMatrix();
-    CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
+    {
+        WXL_CORE_ZONE("World.Scene");
+        CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
+    }
     CMap::RenderFootprints();
-    ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
-    CGUnit_C::NamePlateSetResortAll(false);
-    CGUnit_C::NamePlateUpdateLevels(false);
-    CGUnit_C::NamePlateUpdateColor(false);
+    {
+        WXL_CORE_ZONE("World.NamePlates");
+        ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
+        CGUnit_C::NamePlateSetResortAll(false);
+        CGUnit_C::NamePlateUpdateLevels(false);
+        CGUnit_C::NamePlateUpdateColor(false);
 
-    if (this->m_namePlateFlags & 0x1) {
-        SmartScreenRectClearGrid(SRECTGRID_NAMEPLATES);
-        CGUnit_C::UnitNameplatesReposition(this);
-        this->m_namePlateFlags &= ~0x1;
+        if (this->m_namePlateFlags & 0x1) {
+            SmartScreenRectClearGrid(SRECTGRID_NAMEPLATES);
+            CGUnit_C::UnitNameplatesReposition(this);
+            this->m_namePlateFlags &= ~0x1;
+        }
     }
 
     CM2Scene* scene = World::s_m2Scene;
@@ -1755,27 +1764,44 @@ void CGWorldFrame::OnWorldRender() {
 
     scene->SetFloat18(-CWorld::s_unk_CD7758);
     scene->m_passMask = CWorld::m_M2PassMask;
+    WXL_GPU_SECTION("gpu: models, solid (pass 0)");
     scene->Draw(M2PASS_0);
 
     if (s_spellShadowStyle < NUM_SPELL_SHADOWS) {
         DrawSpellCursorShadow(0x200122);
     }
 
-    GxuSortDrawList(GxuCat_0, GxuSort_VtxStream, *World::GetCamPos());
-    GxuFlushDrawList(GxuCat_0, *World::GetCamPos());
-    CWorldScene::RenderDetailDoodads();
+    {
+        WXL_CORE_ZONE("World.DrawList0");
+        WXL_GPU_SECTION("gpu: draw list (solid)");
+        GxuSortDrawList(GxuCat_0, GxuSort_VtxStream, *World::GetCamPos());
+        GxuFlushDrawList(GxuCat_0, *World::GetCamPos());
+    }
+    {
+        WXL_CORE_ZONE("World.DetailDoodads");
+        WXL_GPU_SECTION("gpu: grass and ground clutter");
+        CWorldScene::RenderDetailDoodads();
+    }
 
     if (World::SceneCamLiquidStatus(nullptr)) {
+        WXL_GPU_SECTION("gpu: weather and barriers");
         CWorldScene::RenderBarriers(this->m_elapsedSec);
+        WXL_GPU_SECTION("gpu: models, see-through (pass 1)");
         scene->Draw(M2PASS_1);
+        WXL_GPU_SECTION("gpu: weather and barriers");
         CWorldScene::RenderWeather();
-        CWorldScene::RenderLiquidPass();
+        WXL_GPU_SECTION("gpu: water (surface)");
+        { WXL_CORE_ZONE("World.Liquid"); CWorldScene::RenderLiquidPass(); }
+        WXL_GPU_SECTION("gpu: models, see-through (pass 2)");
         scene->Draw(M2PASS_2);
     } else {
+        WXL_GPU_SECTION("gpu: models, see-through (pass 2)");
         scene->Draw(M2PASS_2);
-        CWorldScene::RenderLiquidPass();
-        CWorldScene::RenderWeather();
-        CWorldScene::RenderBarriers(this->m_elapsedSec);
+        WXL_GPU_SECTION("gpu: water (surface)");
+        { WXL_CORE_ZONE("World.Liquid"); CWorldScene::RenderLiquidPass(); }
+        WXL_GPU_SECTION("gpu: weather and barriers");
+        { WXL_CORE_ZONE("World.Weather"); CWorldScene::RenderWeather(); CWorldScene::RenderBarriers(this->m_elapsedSec); }
+        WXL_GPU_SECTION("gpu: models, see-through (pass 1)");
         scene->Draw(M2PASS_1);
     }
 
@@ -1783,15 +1809,25 @@ void CGWorldFrame::OnWorldRender() {
         DrawSpellCursorShadow(0x20000);
     }
 
-    SpellVisualsTick();
-    SpellVisualsRender();
-    CGUnit_C::RenderMissileTrajectoryTargetingTexture();
+    {
+        WXL_CORE_ZONE("World.SpellVisuals");
+        WXL_GPU_SECTION("gpu: spell effects");
+        SpellVisualsTick();
+        SpellVisualsRender();
+        CGUnit_C::RenderMissileTrajectoryTargetingTexture();
+    }
     this->ClearTrackedObjects();
-    CWorldScene::RenderParticulate();
-    GxuSortDrawList(GxuCat_1, GxuSort_B2F, *World::GetCamPos());
-    GxuFlushDrawList(GxuCat_1, *World::GetCamPos());
-    DayNight::RenderGlares();
-    PlayerNameUpdateLate();
+    WXL_GPU_SECTION("gpu: ambient dust");
+    { WXL_CORE_ZONE("World.Particulate"); CWorldScene::RenderParticulate(); }
+    {
+        WXL_CORE_ZONE("World.AlphaList");
+        WXL_GPU_SECTION("gpu: see-through list (back to front)");
+        GxuSortDrawList(GxuCat_1, GxuSort_B2F, *World::GetCamPos());
+        GxuFlushDrawList(GxuCat_1, *World::GetCamPos());
+    }
+    WXL_GPU_SECTION("gpu: sun glares and names");
+    { WXL_CORE_ZONE("World.Glares"); DayNight::RenderGlares(); }
+    { WXL_CORE_ZONE("World.NamesLate"); PlayerNameUpdateLate(); }
 
     if (CWorld::enables & 0x20000000) {
         GxMasterEnableSet(GxMasterEnable_PolygonFill, 1);
@@ -1799,9 +1835,10 @@ void CGWorldFrame::OnWorldRender() {
 
     g_theGxDevicePtr->RsPop();
     SmartScreenRectClearGrid(SRECTGRID_WORLDTEXT);
-    CGChatBubbleFrame::OnWorldRender(this);
+    { WXL_CORE_ZONE("World.ChatBubbles"); CGChatBubbleFrame::OnWorldRender(this); }
     GxXformSetViewport(minX, maxX, minY, maxY, minZ, maxZ);
-    FFX::Finish();
+    WXL_GPU_SECTION("gpu: screen effects (glow, death)");
+    { WXL_CORE_ZONE("World.ScreenEffects"); FFX::Finish(); }
     CVehiclePassenger_C::PostRenderUpdateAll();
 }
 
@@ -1845,9 +1882,66 @@ int32_t CGWorldFrame::ObjectEnumProc(void* param, uint32_t flags, uint64_t guid,
     return 1;
 }
 
+// Stage 7 (WarcraftXL): the world pick (what the mouse points at: the highlight, the cursor's
+// shape) ran every frame, 0.2-0.5 ms in a crowd with the mouse over the world. While the mouse
+// stays still, its result is used again for up to one pick interval (WXL_WORLD_PICK_HZ picks a
+// second, 60 by default; 0 = every frame, the original). A mouse move, a spell being aimed, or
+// the mouse having left the world frame always picks anew; a click makes its own pick
+// (SetupDefaultAction), so what a click acts on is never an older result.
+namespace {
+    struct WorldPickCache {
+        bool valid = false;
+        bool usedLastFrame = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        uint32_t ms = 0;
+        int32_t kind = CGWorldFrame::HIT_NONE;
+        HITTESTRESULT hit;
+
+        static uint32_t IntervalMs() {
+            static const uint32_t interval = [] {
+                const char* text = getenv("WXL_WORLD_PICK_HZ");
+                const int hz = text ? atoi(text) : 60;
+                return hz <= 0 ? 0u : static_cast<uint32_t>(1000 / (hz > 1000 ? 1000 : hz));
+            }();
+            return interval;
+        }
+
+        // Once a frame: a pick not used the frame before is forgotten.
+        void NewFrame() {
+            if (!this->usedLastFrame) {
+                this->valid = false;
+            }
+            this->usedLastFrame = false;
+        }
+
+        bool Reusable(const C2Vector& point) {
+            this->usedLastFrame = true;
+            const uint32_t interval = IntervalMs();
+            if (!this->valid || !interval || Spell_C_IsTargeting() || point.x != this->x || point.y != this->y) {
+                return false;
+            }
+            return OsGetAsyncTimeMs() - this->ms < interval;
+        }
+
+        void Store(const C2Vector& point, int32_t pickKind, const HITTESTRESULT& pickHit) {
+            this->valid = true;
+            this->usedLastFrame = true;
+            this->x = point.x;
+            this->y = point.y;
+            this->ms = OsGetAsyncTimeMs();
+            this->kind = pickKind;
+            this->hit = pickHit;
+        }
+    };
+
+    WorldPickCache s_worldPick;
+}
+
 // VERIFY: 5ab100e2 manual
 // OFFSET: 0x004FA040
 void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
+    s_worldPick.NewFrame();
     this->CSimpleFrame::OnLayerUpdate(elapsedSec);
     CGChatBubbleFrame::OnWorldLayerUpdate();
 
@@ -1872,10 +1966,24 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
         }
 
         if (CGNamePlateFrame::GetNamePlateFocus()) {
+            s_worldPick.valid = false;
             kind = HIT_OBJECT;
             hit.m_guid = CGNamePlateFrame::GetNamePlateFocus()->m_guid;
+        } else if (s_worldPick.Reusable(ddc)) {
+            // Stage 7: the mouse has not moved and the last pick is younger than one pick
+            // interval: what it found is used again (see WorldPickCache).
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("UI: world picks reused (mouse still)", 1.0);
+#endif
+            kind = s_worldPick.kind;
+            hit = s_worldPick.hit;
         } else {
+            WXL_CORE_ZONE("Mouse.WorldPick");
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("UI: world picks done", 1.0);
+#endif
             kind = this->HitTestPoint(ddc.x, ddc.y, 1, &hit);
+            s_worldPick.Store(ddc, kind, hit);
         }
     } else if (focus && (focus->m_layoutFlags & 0x10000)) {
         lua_State* L = FrameScript_GetContext();
@@ -1917,6 +2025,8 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
 
     s_spellShadowStyle = SPELL_NONE;
 
+    {
+    WXL_CORE_ZONE("Mouse.Highlight");
     switch (kind) {
         case HIT_NONE:
             if (Spell_C_IsTargeting()) {
@@ -1957,6 +2067,7 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
 
         default:
             break;
+    }
     }
 
     CGInputControl::GetActive()->OnUpdate(elapsedSec);
@@ -2065,19 +2176,31 @@ void CGWorldFrame::OnWorldUpdate() {
         SI2::SetListenerAttributes(&camPos, &cameraForward, &up, nullptr);
     }
 
+    {
+    WXL_CORE_ZONE("World.ObjectEffects"); // effects attached to creatures and objects
     CGObject_C::UpdateAllObjectEffectManagers();
+    }
     UpdatePendingPortraits();
     this->MoveToFreeList(&this->m_modelList);
     this->MoveToFreeList(&this->m_hitModelList);
+    {
+    WXL_CORE_ZONE("World.UnitUpdates"); // every visible creature and player updated
     ClntObjMgrEnumVisibleObjects(UnitUpdateProc, nullptr);
+    }
     World::SetObjectCollisionCallback(ObjectCollisionProc);
+    {
+    WXL_CORE_ZONE("World.SpellsMissiles"); // spell effects and missiles in flight
     CEffect::CleanUpStaticLists();
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();
+    }
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
+    {
+    WXL_CORE_ZONE("World.MapUpdate"); // the map around the camera: terrain, buildings, decorations
     CWorld::Update(&camPos, &camTarget, &position);
+    }
 
     C44Matrix viewProjection;
     GxXformViewProj(viewProjection);
@@ -2097,7 +2220,10 @@ void CGWorldFrame::OnWorldUpdate() {
         mover->UpdateMissileTrajectory();
     }
 
+    {
+    WXL_CORE_ZONE("World.TurnSmoothing"); // creatures turning smoothly
     CGUnit_C::UpdateAllSmoothFacing();
+    }
     CheckEventWorldStateUITimerUpdate();
 }
 
@@ -2106,6 +2232,13 @@ void CGWorldFrame::OnWorldUpdate() {
 void CGWorldFrame::RenderWorld(void* param) {
     WXL_POINT_2(param); // wxl.point
     WXL_CORE_ZONE("World.Render");
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: the helper threads kept awake over the world's part of the frame.
+    M2WorkPool::Pool* wxlPool = M2WorkPool::Pool::HoldWanted() ? M2WorkPool::Get() : nullptr;
+    if (wxlPool) {
+        wxlPool->Hold(true);
+    }
+#endif
     wxl::seam::WorldFrame::RenderWorld::Before(param);
     CGWorldFrame* worldFrame = static_cast<CGWorldFrame*>(param);
     C44Matrix projection;
@@ -2113,14 +2246,47 @@ void CGWorldFrame::RenderWorld(void* param) {
     projection = g_theGxDevicePtr->m_projection;
     GxXformView(view);
 
+    WXL_GPU_SECTION("gpu: world setup (before the ground)");
     worldFrame->OnWorldUpdate();
-    PlayerNameUpdateWorldText();
+    {
+        WXL_CORE_ZONE("World.NamesText");
+        PlayerNameUpdateWorldText();
+    }
     worldFrame->OnWorldRender();
-    WorldTextRenderBatch();
+    {
+        WXL_CORE_ZONE("World.NamesText");
+        WXL_GPU_SECTION("gpu: names over heads");
+        WorldTextRenderBatch();
+    }
+#if defined(WOWDECOMP_ARCH_64)
+    WxlOcclusion::CaptureAfterWorld(); // not in the original: the world's depth copied for counting what is hidden
+#endif
 
     g_theGxDevicePtr->XformSetProjection(projection);
     g_theGxDevicePtr->XformSetView(view);
     CShaderEffect::UpdateProjMatrix();
+#if defined(WOWDECOMP_ARCH_64)
+    if (wxlPool) {
+        wxlPool->Hold(false);
+    }
+#if WXL_FRAME_ENABLED
+    // The helper pool's work this frame, for the frame log (WXL_WORKERS sets how many threads).
+    if (M2WorkPool::Pool* statsPool = M2WorkPool::Get()) {
+        const M2WorkPool::Stats st = statsPool->TakeStats();
+        wxl::frame::Count("helper pool: helper threads", statsPool->Workers());
+        wxl::frame::Count("helper pool: batches shared with helpers", static_cast<double>(st.batches));
+        wxl::frame::Count("helper pool: batches run alone", static_cast<double>(st.alone));
+        wxl::frame::Count("helper pool: jobs", static_cast<double>(st.jobs));
+        wxl::frame::Count("helper pool: jobs done by helpers", static_cast<double>(st.helperJobs));
+        wxl::frame::Count("helper pool: helpers busy ms (all together)", static_cast<double>(st.helperBusyNs) / 1e6);
+        wxl::frame::Count("helper pool: main thread working in batches ms", static_cast<double>(st.mainWorkNs) / 1e6);
+        wxl::frame::Count("helper pool: main thread waiting for helpers ms", static_cast<double>(st.mainWaitNs) / 1e6);
+    } else {
+        wxl::frame::Count("helper pool: off (WXL_WORKERS=1)", 1.0);
+    }
+#endif
+#endif
+    WXL_GPU_SECTION("gpu: interface");
     wxl::seam::WorldFrame::RenderWorld::After(param);
 }
 

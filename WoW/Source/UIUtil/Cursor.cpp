@@ -11,6 +11,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Ui/LootFrame.h"
+#include "WarcraftXL/Profile.h"
 
 enum CURSORITEMTYPE : uint32_t {
     CURSOR_EMPTY = 0,
@@ -165,6 +166,10 @@ int32_t CopyCursorImage(uint32_t* image, MipBits* mipImages, uint32_t width, uin
 // VERIFY: ffd92c97 manual
 // OFFSET: 0x006162C0
 void UpdateCursor() {
+    WXL_CORE_ZONE("Mouse.CursorPicture");
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count("cursor picture changes", 1.0);
+#endif
     uint32_t* pixels = g_theGxDevicePtr->CursorLock();
 
     if (s_cursorItemType) {

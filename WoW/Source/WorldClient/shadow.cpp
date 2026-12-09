@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "shadow.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Base/Status.h"
@@ -26,6 +27,11 @@
 #include "Engine/Source/Tempest/C33Matrix.h"
 #include "Engine/Source/ShaderEffect/Types.h"
 #include "WarcraftXL/Seams.h"
+#include <chrono>
+#include <cstring>
+#include <iterator>
+#include <unordered_map>
+#include <vector>
 
 static const int32_t FADETEX_WIDTH = 64;
 static const int32_t FADETEX_HEIGHT = 8;
@@ -610,15 +616,174 @@ void ProjectTex2dDrawShaderEffect(const CAaBox& box, const CImVector& color, uin
     }
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64 only): the round shadow under a creature searches the world for the
+// ground and building triangles under it every frame, which costs far more than drawing it. A
+// creature standing still asks for the very same box frame after frame, so the triangles found are
+// copied and reused for a short while (a fifth of a second), then searched again so that newly
+// loaded ground or moving lifts are picked up. Only plain shadows (no scenery models) are reused.
+// WXL_SHADOW_REUSE=0 turns this off.
+namespace {
+    struct ShadowGroundKey {
+        float box[6];
+        uint32_t triFlags;
+        bool operator==(const ShadowGroundKey& other) const {
+            return std::memcmp(this, &other, sizeof(ShadowGroundKey)) == 0;
+        }
+    };
+
+    struct ShadowGroundKeyHash {
+        size_t operator()(const ShadowGroundKey& key) const {
+            const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&key);
+            uint64_t hash = 1469598103934665603ull;
+            for (size_t i = 0; i < sizeof(ShadowGroundKey); i++) {
+                hash = (hash ^ bytes[i]) * 1099511628211ull;
+            }
+            return static_cast<size_t>(hash);
+        }
+    };
+
+    struct ShadowGroundPiece {
+        C44Matrix matrix;
+        std::vector<C3Vector> vertices; // one per index, in drawing order
+        std::vector<float> heights;     // one per index, or empty when the piece had no height list
+    };
+
+    struct ShadowGround {
+        std::vector<ShadowGroundPiece> pieces;
+        std::vector<World::TriData::Batch> batches;
+        int64_t foundAt = 0;
+        int64_t usedAt = 0;
+    };
+
+    const int64_t kShadowGroundKeepMs = 200;
+    const int64_t kShadowGroundForgetMs = 2000;
+
+    std::unordered_map<ShadowGroundKey, ShadowGround, ShadowGroundKeyHash> s_shadowGround;
+    std::vector<uint16_t> s_shadowIdentity;
+    int64_t s_shadowGroundSweptAt = 0;
+
+    bool ShadowReuseEnabled() {
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_SHADOW_REUSE") == 0 && got > 0 && value[0] == '0');
+        }
+        return s_enabled != 0;
+    }
+
+    int64_t ShadowNowMs() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    // Copies what World::GetTris just found into entry, so it can be drawn again later.
+    void ShadowGroundStore(ShadowGround& entry) {
+        // The 0, 1, 2, ... numbering every kept piece draws through. It is made once at its full
+        // size (a piece is never drawn with more than 0x10000 / 3 indices) and never grows: kept
+        // pieces hold its address, so it must never move.
+        if (s_shadowIdentity.empty()) {
+            s_shadowIdentity.resize(0x10000 / 3 + 1);
+            for (size_t k = 0; k < s_shadowIdentity.size(); k++) {
+                s_shadowIdentity[k] = static_cast<uint16_t>(k);
+            }
+        }
+        entry.pieces.clear();
+        for (uint32_t i = 0; i < World::TriData::nBatches; i++) {
+            const World::TriData::Batch& found = World::TriData::batches[i];
+            if (3 * found.m_indexCount > 0x10000 || !found.m_matrix || !found.m_vertexList || !found.m_indices) {
+                continue; // never drawn anyway
+            }
+            entry.pieces.emplace_back();
+            ShadowGroundPiece& piece = entry.pieces.back();
+            piece.matrix = *found.m_matrix;
+            piece.vertices.resize(found.m_indexCount);
+            if (found.m_heightList) {
+                piece.heights.resize(found.m_indexCount);
+            }
+            for (uint32_t k = 0; k < found.m_indexCount; k++) {
+                const uint16_t index = found.m_indices[k];
+                piece.vertices[k] = found.m_vertexList[index];
+                if (found.m_heightList) {
+                    piece.heights[k] = found.m_heightList[index];
+                }
+            }
+        }
+        entry.batches.assign(entry.pieces.size(), World::TriData::Batch());
+        for (size_t i = 0; i < entry.pieces.size(); i++) {
+            ShadowGroundPiece& piece = entry.pieces[i];
+            World::TriData::Batch& batch = entry.batches[i];
+            std::memset(&batch, 0, sizeof(batch));
+            batch.m_matrix = &piece.matrix;
+            batch.m_vertexList = piece.vertices.data();
+            batch.m_heightList = piece.heights.empty() ? nullptr : piece.heights.data();
+            batch.m_indices = s_shadowIdentity.data();
+            batch.m_indexCount = static_cast<uint16_t>(piece.vertices.size());
+        }
+    }
+}
+#endif
+
 // VERIFY: f18827e8 manual
 // OFFSET: 0x007E3E80
 static void ProjectTexRender2d(const CAaBox& box, const CImVector& color, uint32_t triFlags, uint32_t flags, float polygonOffset) {
     int32_t doodads;
     int32_t tris;
+    World::TriData::Batch* triBatches = World::TriData::batches;
+    uint32_t triBatchCount = 0;
 
+    {
+    WXL_FRAME_HOT("Shadow.FindGround"); // finding the ground and building triangles under it
+#if defined(WOWDECOMP_ARCH_64)
+    if (flags == 0 && triFlags != 0 && ShadowReuseEnabled()) {
+        const int64_t now = ShadowNowMs();
+        if (now - s_shadowGroundSweptAt > 1000) {
+            s_shadowGroundSweptAt = now;
+            for (auto it = s_shadowGround.begin(); it != s_shadowGround.end();) {
+                it = now - it->second.usedAt > kShadowGroundForgetMs ? s_shadowGround.erase(it) : std::next(it);
+            }
+        }
+        ShadowGroundKey key;
+        key.box[0] = box.b.x;
+        key.box[1] = box.b.y;
+        key.box[2] = box.b.z;
+        key.box[3] = box.t.x;
+        key.box[4] = box.t.y;
+        key.box[5] = box.t.z;
+        key.triFlags = triFlags;
+        ShadowGround& entry = s_shadowGround[key];
+        if (entry.usedAt == 0 || now - entry.foundAt > kShadowGroundKeepMs) {
+            ProjectTexRenderGetQuery2d(box, flags, triFlags, &doodads, &tris);
+            ShadowGroundStore(entry);
+            entry.foundAt = now;
+        } else {
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("shadows reusing the ground found earlier", 1.0);
+#endif
+        }
+        entry.usedAt = now;
+        doodads = 0;
+        tris = 1;
+        triBatches = entry.batches.data();
+        triBatchCount = static_cast<uint32_t>(entry.batches.size());
+        if (triBatchCount == 0) {
+            return;
+        }
+    } else
+#endif
+    {
     if (!ProjectTexRenderGetQuery2d(box, flags, triFlags, &doodads, &tris)) {
         return;
     }
+    triBatchCount = World::TriData::nBatches;
+    }
+    }
+    WXL_FRAME_HOT("Shadow.Draw"); // laying the shadow on those triangles
+#if WXL_FRAME_ENABLED
+    if (tris) {
+        wxl::frame::Count("shadow ground pieces drawn", static_cast<double>(triBatchCount));
+    }
+#endif
 
     g_theGxDevicePtr->RsPush();
     CGxAppRenderState* states = g_theGxDevicePtr->m_appRenderStates.m_data;
@@ -672,8 +837,8 @@ static void ProjectTexRender2d(const CAaBox& box, const CImVector& color, uint32
     g_theGxDevicePtr->XformPush(GxXform_World);
 
     if (tris) {
-        for (uint32_t i = 0; i < World::TriData::nBatches; i++) {
-            World::TriData::Batch* triBatch = &World::TriData::batches[i];
+        for (uint32_t i = 0; i < triBatchCount; i++) {
+            World::TriData::Batch* triBatch = &triBatches[i];
 
             if (3 * triBatch->m_indexCount > 0x10000 || !triBatch->m_matrix || !triBatch->m_vertexList || !triBatch->m_indices) {
                 continue;

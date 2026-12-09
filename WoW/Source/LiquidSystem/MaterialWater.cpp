@@ -1,3 +1,4 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Liquid.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
@@ -163,7 +164,7 @@ void Liquid::CMaterialWater::Render(Liquid::IEnvironment* environment, Liquid::I
     Liquid::SetShaderTransforms(cameraPos, geomFactory->SetTransform(const_cast<C44Matrix*>(transform)) ? matrix : *transform);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     Liquid::SetShaderLighting(lighting);
 
     C44Matrix texMatrix1;
@@ -196,7 +197,7 @@ void Liquid::CMaterialWater::Render(Liquid::IEnvironment* environment, Liquid::I
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PNCT2);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);
@@ -242,7 +243,7 @@ void Liquid::CMaterialWaterNoSpec::Render(Liquid::IEnvironment* environment, Liq
     Liquid::SetShaderTransforms(cameraPos, geomFactory->SetTransform(const_cast<C44Matrix*>(transform)) ? matrix : *transform);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     Liquid::SetShaderLighting(lighting);
 
     C44Matrix texMatrix1;
@@ -275,7 +276,7 @@ void Liquid::CMaterialWaterNoSpec::Render(Liquid::IEnvironment* environment, Liq
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PNCT2);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);
@@ -319,7 +320,7 @@ void Liquid::CMaterialWaterFFP::Render(Liquid::IEnvironment* environment, Liquid
     GxXformSet(GxXform_World, world);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     lighting.SetupGxLights(&cameraPos);
     lighting.SetupGxFog();
 
@@ -348,7 +349,7 @@ void Liquid::CMaterialWaterFFP::Render(Liquid::IEnvironment* environment, Liquid
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PNCT2);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);

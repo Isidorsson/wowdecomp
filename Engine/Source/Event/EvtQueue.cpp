@@ -5,6 +5,24 @@
 #include "Engine/Source/Event/EvtQueue.h"
 #include "Engine/Source/Event/EvtSched.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WarcraftXL/FrameBreakdown.h"
+
+#if WXL_FRAME_ENABLED
+// Section names of the stutter breakdown, one per kind of main-loop event.
+static const char* EvtSectionName(EVENTID id) {
+    static const char* const s_names[] = {
+        "Event.0", "Event.Char", "Event.Focus", "Event.3", "Event.Destroy", "Event.Update",
+        "Event.Idle", "Event.Poll", "Event.Initialize", "Event.KeyDown", "Event.KeyUp",
+        "Event.KeyDownRepeating", "Event.MouseDown", "Event.MouseMove", "Event.MouseMoveRelative",
+        "Event.MouseUp", "Event.MouseModeChanged", "Event.MouseWheel", "Event.18", "Event.19",
+        "Event.20", "Event.21", "Event.22", "Event.Paint", "Event.NetData", "Event.NetConnect",
+        "Event.NetDisconnect", "Event.NetCantConnect", "Event.NetDestroy", "Event.NetAuthChallenge",
+        "Event.30", "Event.31", "Event.32", "Event.33", "Event.Ime", "Event.Size",
+    };
+    const uint32_t index = static_cast<uint32_t>(id);
+    return index < sizeof(s_names) / sizeof(s_names[0]) ? s_names[index] : "Event.Other";
+}
+#endif
 
 // STATIC: 0x00B41850
 static TExtraInstanceRecycler<EvtMessage> s_messageRecycler(64, 64, 256);
@@ -188,6 +206,10 @@ void IEvtQueueDispatch(EvtContext* context, EVENTID id, const void* data) {
     }
 
     IEvtSchedulerIsContextInteractive(context);
+
+#if WXL_FRAME_ENABLED
+    const wxl::frame::Scope frameScope(EvtSectionName(id));
+#endif
 
     TSExplicitList<EvtHandler, offsetof(EvtHandler, m_link)>& list = context->m_queueHandlerList[id];
 

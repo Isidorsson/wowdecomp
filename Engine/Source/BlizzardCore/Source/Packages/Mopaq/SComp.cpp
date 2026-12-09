@@ -5,6 +5,7 @@
 #include "Engine/Source/BlizzardCore/Source/System/Memory/MemoryStorm.h"
 #include "Engine/Source/BlizzardCore/Source/System/Memory/TempBuffer.h"
 #include "Engine/Source/Storm/Source/SComp.h"
+#include "WarcraftXL/LoadReport.h"
 extern "C" {
 #include "ThirdParty/zlib/contrib/blast/blast.h"
 }
@@ -337,7 +338,14 @@ bool System_SComp::Decompress(void* dst, uint32_t* dstSize, const void* src, uin
             return false;
     }
 
+#if WXL_LOAD_ENABLED
+    const uint64_t unpackStart = wxl::load::NowNs();
+    const bool unpacked = DecompressBlock(dst, dstSize, static_cast<const uint8_t*>(src) + 1, srcSize - 1, decompressors);
+    wxl::load::Unpacked(wxl::load::NowNs() - unpackStart);
+    return unpacked;
+#else
     return DecompressBlock(dst, dstSize, static_cast<const uint8_t*>(src) + 1, srcSize - 1, decompressors);
+#endif
 }
 
 // STATIC: 0x009E6DF8

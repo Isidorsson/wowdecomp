@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "Spell_C.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WarcraftXL/Seams.h"
@@ -7245,6 +7246,7 @@ void Spell_C_CancelPlayerSpells() {
 // VERIFY: b8318ed4 manual
 // OFFSET: 0x0080DDD0
 static int32_t Spell_C_Idle(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.Spells"); // repeating spell triggers
     for (PeriodicClientTrigger* trigger = s_periodicClientTriggers.Head(); trigger; trigger = s_periodicClientTriggers.Next(trigger)) {
         if (static_cast<int32_t>(OsGetAsyncTimeMs() - trigger->m_nextTime) < 0) {
             continue;

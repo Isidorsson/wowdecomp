@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "LCD.h"
 #include <cmath>
 #include <cstring>
@@ -1208,6 +1209,7 @@ void CGLCD::PostInit() {
 // VERIFY: 0a9d100f auto
 // OFFSET: 0x0084A940
 int32_t CGLCD::Update(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.KeyboardScreen"); // gaming keyboard screens
     if (CGLCD::m_lcd && !CGLCD::initComplete) {
         CGLCD::m_lcd->Update();
 

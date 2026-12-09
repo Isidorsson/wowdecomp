@@ -8,6 +8,7 @@
 #include "Engine/Source/Os/Gui.h"
 #include "Engine/Source/Os/Input.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/Profile.h"
 #include "Engine/Source/Os/Joystick.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -1202,6 +1203,7 @@ int32_t OsInputGet(OSINPUT* id, int32_t* param0, int32_t* param1, int32_t* param
     }
 
     if (s_queueHead == s_queueTail) {
+        WXL_FRAME_SCOPE("Input.WindowMessages");
         OsPollJoysticks(s_appActive);
 
         MSG msg;
@@ -1221,6 +1223,16 @@ int32_t OsInputGet(OSINPUT* id, int32_t* param0, int32_t* param1, int32_t* param
                 break;
             }
 
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("window messages", 1.0);
+            if (msg.message == WM_MOUSEMOVE) {
+                wxl::frame::Count("  of them mouse moves", 1.0);
+            } else if (msg.message == 0x00FF) {
+                wxl::frame::Count("  of them raw mouse reports", 1.0);
+            } else if (msg.message == WM_SETCURSOR) {
+                wxl::frame::Count("  of them cursor sets", 1.0);
+            }
+#endif
             TranslateMessage(&msg);
             DispatchMessageA(&msg);
 

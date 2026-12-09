@@ -53,6 +53,34 @@ class CWorldOcclusion {
     static void UpdateBuffer(const C3Vector* points, int32_t count, uint32_t flags);
     static void UpdateBufferChunk(const C3Vector* verts, const float* heights, const uint32_t* indices, int32_t count, const C3Vector* offset, int32_t holes);
     static void AddVolume(const C3Vector* eye, const C3Vector* verts, int32_t count, int32_t clipToView);
+
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: the buffer tests split into the part that only reads the camera (the
+    // projection, safe on helper threads) and the part that reads the buffer as it stands (the
+    // scan or the fill, main thread, in order). QueryBuffer and UpdateBufferChunk are made of
+    // these same two parts, so a split test gives exactly what the whole one would.
+    struct ProjectedBox {
+        int16_t first; // columns to scan; scan false: the box is seen whatever the buffer holds
+        int16_t last;
+        float   maxY;
+        bool    scan;
+    };
+    struct ProjectedSpan {
+        int16_t x0;
+        int16_t x1;
+        float   height;
+    };
+    struct ProjectedChunk {
+        uint8_t       count;       // spans in all (both lines); 0 with active false: nothing to do
+        bool          active;
+        int32_t       holes;
+        ProjectedSpan spans[16];
+    };
+    static void ProjectBox(const CAaBox& box, uint8_t flags, ProjectedBox& out);
+    static uint32_t ScanBox(const ProjectedBox& box);
+    static void ProjectChunkLine(const C3Vector* verts, const float* heights, const uint32_t* indices, int32_t count, const C3Vector* offset, int32_t holes, ProjectedChunk& out);
+    static void ApplyChunk(const ProjectedChunk& chunk);
+#endif
 };
 
 #endif

@@ -1,3 +1,4 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "ComSatClient.h"
 #include "Engine/Source/SoundEngine/SoundEngine.h"
 #include "Engine/Source/Os/TimeManager.h"
@@ -1568,6 +1569,7 @@ static void VoiceChat_Tick() {
 // VERIFY: e26b5a8c auto
 // OFFSET: 0x007DF8E0
 int32_t VoiceChat_TickWrapper(const void* data, void* param) {
+    WXL_FRAME_SCOPE("Idle.VoiceChat");
     if (ComSatThread::s_comsat) {
         VoiceChat_Tick();
     }

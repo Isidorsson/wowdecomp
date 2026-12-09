@@ -1,8 +1,15 @@
+#include "WarcraftXL/Profile.h"
 #include "World.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
+#if defined(WOWDECOMP_ARCH_64)
+#include "Engine/Source/Model2/M2WorkPool.h"
+#include <vector>
+#include <xmmintrin.h>
+#endif
 #include <cstdlib>
 #include <new>
 #include <algorithm>
+#include "WarcraftXL/AbSwitch.h"
 #include <cmath>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/BlizzardCore/Source/Packages/Streaming/Streaming.h"
@@ -101,6 +108,12 @@
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/GxVulkan.h"
+#include <cfloat>
+#include <intrin.h>
+#include <atomic>
+#include <chrono>
+#include <algorithm>
 
 static const float dirLightScaleAmount = 0.5f;
 
@@ -329,6 +342,9 @@ C3Vector CWorldScene::s_frustumCorners[8];
 
 // STATIC: 0x00CDB168
 CWFrustum CWorldScene::frustumStack[32];
+#if defined(WOWDECOMP_ARCH_64)
+uint32_t CWorldScene::s_x64CullPass = 0;
+#endif
 
 // STATIC: 0x00CD8F90
 C4Plane CWorldScene::camPlaneXY;
@@ -1416,6 +1432,7 @@ void DayNight::Update(int32_t reset, const C3Vector* cameraPos) {
     info->ClearZoneLights();
 
     if (cameraPos) {
+        WXL_CORE_ZONE("DayNight.ZoneLights"); // which of the map's light zones the camera is in
         DayNight::FindAndAddZoneLight(cameraPos);
     }
 
@@ -1434,10 +1451,10 @@ void DayNight::Update(int32_t reset, const C3Vector* cameraPos) {
         }
     }
 
-    DayNight::UpdateLighting();
-    DayNight::g_clouds.Update();
-    DayNight::UpdateStars();
-    DayNight::UpdateFog();
+    { WXL_CORE_ZONE("DayNight.Lighting"); DayNight::UpdateLighting(); } // blending the zones' light colours
+    { WXL_CORE_ZONE("DayNight.Clouds"); DayNight::g_clouds.Update(); }
+    { WXL_CORE_ZONE("DayNight.Stars"); DayNight::UpdateStars(); }
+    { WXL_CORE_ZONE("DayNight.Fog"); DayNight::UpdateFog(); }
     CWorld::SetShadowColor(info->m_shadowColor);
 
     uint8_t scale = CMath::fint_((1.0f - glare) * 255.0f);
@@ -1500,7 +1517,10 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
     }
 
     CWorld::gbChunkRectOld = CWorld::gbChunkRect;
+    {
+    WXL_CORE_ZONE("Map.AreaOfInterest"); // which map squares are around the player
     World::PrepareAreaOfInterest(*position);
+    }
 
     int32_t maxX = CWorld::gbChunkRectOld.maxX < CWorld::gbChunkRect.maxX ? CWorld::gbChunkRectOld.maxX : CWorld::gbChunkRect.maxX;
     int32_t maxY = CWorld::gbChunkRectOld.maxY < CWorld::gbChunkRect.maxY ? CWorld::gbChunkRectOld.maxY : CWorld::gbChunkRect.maxY;
@@ -1533,7 +1553,10 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
         }
     }
 
+    {
+    WXL_CORE_ZONE("Map.SceneUpdate"); // the scene following the camera
     CWorldScene::Update(camPos, camTarget);
+    }
 
     bool prepareAll = true;
     bool preload = false;
@@ -1552,7 +1575,10 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
         CMap::bPreload = 1;
     }
 
+    {
+    WXL_CORE_ZONE("Map.PrepareUpdate"); // preparing nearby terrain, buildings and decorations
     CMap::PrepareUpdate(prepareAll);
+    }
 
     if (preload) {
         CMap::bPreload = 0;
@@ -1562,8 +1588,14 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
         LoadingScreenDisable();
     }
 
+    {
+    WXL_CORE_ZONE("Map.LocateViewer"); // which building and room the camera is in
     CWorldScene::LocateViewer3();
+    }
+    {
+    WXL_CORE_ZONE("Map.DayNight"); // sky, light and fog for the time of day
     DayNight::Update(CWorld::status.m_chunksChanged | CWorld::status.m_prepareAll, camPos);
+    }
     CWorld::farFog = DayNight::GetInfo()->m_fog.m_end;
 
     if (!g_theGxDevicePtr->MasterEnable(GxMasterEnable_Fog)) {
@@ -1576,7 +1608,10 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
         CWorld::particulate->Update();
     }
 
+    {
+    WXL_CORE_ZONE("Map.Weather"); // rain, snow and floating dust
     World::s_weather->Update();
+    }
 
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
@@ -1938,10 +1973,10 @@ void CWorldScene::RenderLiquidPass() {
     CWorldScene::ApplyFogState();
 
     if ((CWorld::enables & Enable_Water) && CWorldScene::s_liquidRenderer) {
-        CWorldScene::s_liquidRenderer->Flush(CWorldScene::s_activeWorldView, 1);
+        { WXL_CORE_ZONE("Water.Surfaces"); CWorldScene::s_liquidRenderer->Flush(CWorldScene::s_activeWorldView, 1); }
     }
 
-    CMap::RenderWaterRipples();
+    { WXL_CORE_ZONE("Water.Ripples"); CMap::RenderWaterRipples(); }
     wxl::seam::WorldScene::RenderLiquidPass::After();
 }
 
@@ -2358,6 +2393,13 @@ void CWorldScene::CullEntitys(CSortEntry* entry) {
             continue;
         }
 
+#if defined(WOWDECOMP_ARCH_64)
+        if (WxlOcclusion::Hide(1, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox)) {
+            CWorldScene::sortTable.m_culledEntityList.LinkToTail(entity);
+            entity = next;
+            continue;
+        }
+#endif
         entity->m_culled = 0;
         CM2Model* model = entity->m_model;
 
@@ -2420,6 +2462,11 @@ void CWorldScene::CullEntitysInterior(TSList<CMapBaseObjLink, TSGetExplicitLink<
                 continue;
             }
 
+#if defined(WOWDECOMP_ARCH_64)
+            if (WxlOcclusion::Hide(3, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox)) {
+                break; // as if out of every view
+            }
+#endif
             entity->m_sortEntryLink.Unlink();
             entity->m_culled = 0;
 
@@ -3009,6 +3056,10 @@ void CWorldScene::RenderMapObjDefGroups() {
 
         CMapObjDef* mapObjDef = static_cast<CMapObjDef*>(group->m_parentLinkList.Head()->m_ref);
         CMapObj* mapObj = mapObjDef->m_owner;
+
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count("building rooms drawn", 1.0); // Stage 1.5
+#endif
 
         if (CWorld::enables & Enable_MapObjs) {
             C44Matrix view;
@@ -3620,6 +3671,11 @@ void CWorldScene::CullDoodads(CSortEntry* entry, uint16_t fadeLevel) {
             visible = CWorldOcclusion::QueryBuffer(doodadDef->m_sphere.c, doodadDef->m_sphere.r, 0x10) < 2;
         }
 
+#if defined(WOWDECOMP_ARCH_64)
+        if (visible && WxlOcclusion::Hide(0, doodadDef->m_sphere.c, doodadDef->m_sphere.r, doodadDef->m_model)) {
+            visible = false;
+        }
+#endif
         if (visible) {
             CWorldScene::AddDoodadDefModelToModelScene(doodadDef);
             CWorldScene::nDoodadsRendered++;
@@ -3883,7 +3939,13 @@ void CWorldScene::CullDoodadsExterior(TSList<CMapBaseObjLink, TSGetExplicitLink<
                     doodadDef->m_culled = 0;
                 }
 
-                if (!culled && CWorldOcclusion::QueryBuffer(doodadDef->m_sphere.c, doodadDef->m_sphere.r, 0x10) < 2) {
+                bool shown = !culled && CWorldOcclusion::QueryBuffer(doodadDef->m_sphere.c, doodadDef->m_sphere.r, 0x10) < 2;
+#if defined(WOWDECOMP_ARCH_64)
+                if (shown && WxlOcclusion::Hide(0, doodadDef->m_sphere.c, doodadDef->m_sphere.r, doodadDef->m_model)) {
+                    shown = false;
+                }
+#endif
+                if (shown) {
                     CWorldScene::AddDoodadDefModelToModelScene(doodadDef);
                     CWorldScene::nDoodadsRendered++;
                 } else {
@@ -3949,6 +4011,11 @@ void CWorldScene::CullDoodadsInterior(TSList<CMapBaseObjLink, TSGetExplicitLink<
 
         for (CWFrustum* test = frustum; test; test = test->m_link.Next()) {
             if (test->Cull(doodadDef->m_sphere.c, doodadDef->m_sphere.r)) {
+#if defined(WOWDECOMP_ARCH_64)
+                if (WxlOcclusion::Hide(2, doodadDef->m_sphere.c, doodadDef->m_sphere.r, doodadDef->m_model)) {
+                    break; // as if out of every view
+                }
+#endif
                 doodadDef->m_culled = 0;
 
                 if (interior) {
@@ -4121,27 +4188,711 @@ CSortTable::CSortTable() {
     this->m_horizonMapObjList.SetLinkOffset(offsetof(CMapObjDef, m_horizonLink));
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64, Vulkan only): skipping what is hidden behind other things. After the
+// world is drawn the renderer shrinks its depth, on the GPU, to a grid of the farthest depth of each
+// 8 x 8 pixel tile and reads it back. Each small object and creature that passes the client's own
+// tests is checked against the newest grid (drawn two frames ago, with that frame's camera): when
+// something nearer covered all of it, with a tile to spare around it, it is left out as if it were
+// out of view: not animated, not drawn. Never what is within 8 yards of the camera or the player's
+// own model; a wider border the farther the camera moved since the grid was drawn, nothing past 3 yards.
+// WXL_OCCLUSION=0 turns it off, WXL_OCCLUSION=count only counts.
+namespace WxlOcclusion {
+    static float             s_toClip[16];
+    static bool              s_toClipSet = false;
+    static bool              s_ready = false;   // a grid to check against this frame
+    static bool              s_skip = false;    // and what it hides may be left out
+    static wxl_gx_depth_grid s_grid;
+    static int               s_mode = -1;       // 0 off, 1 count only, 2 skip
+    static C3Vector          s_camera;
+    static const CM2Model*   s_playerModel = nullptr;
+    static uint32_t          s_checked[4] = {};
+    static uint32_t          s_hidden[4] = {};
+    static uint32_t          s_paused = 0;
+    static std::atomic<uint32_t> s_groundChecked{0}, s_groundHidden{0};
+    static int               s_pad = 1;         // tiles of border around a box: more as the eye has moved
+    // The finer check (wxlAB 1 keeps the first, coarser one): a creature's own box where it is
+    // smaller than the box around its sphere, the 8 yards measured to that box, and, while the eye
+    // has neither moved nor turned since the grid was drawn, the part of a box past the screen's
+    // edge ignored (it is past the edge now too).
+    static bool              s_fine = true;
+    static bool              s_still = false;
+    static uint32_t          s_keptNear = 0, s_keptEdge = 0, s_keptSeen = 0, s_tighter = 0;
+
+    static int Mode() {
+        if (s_mode < 0) {
+            char   value[16];
+            size_t got = 0;
+            s_mode = 2;
+            if (getenv_s(&got, value, sizeof(value), "WXL_OCCLUSION") == 0 && got > 0) {
+                if (value[0] == '0') {
+                    s_mode = 0;
+                } else if (value[0] == 'c' || value[0] == 'C') {
+                    s_mode = 1;
+                }
+            }
+        }
+        return s_mode;
+    }
+
+    // The world's clip space now: the device's view (on positions less the camera's) and
+    // projection, with the world viewport's depth range folded in (the sky gets the rest).
+    static void MatrixNow(const C3Vector& cameraPos, float rows[16]) {
+        CGxMatrixStack& viewStack = g_theGxDevicePtr->m_xforms[GxXform_View];
+        C44Matrix view = viewStack.m_mtx[viewStack.m_level];
+        view.Translate(C3Vector(-cameraPos.x, -cameraPos.y, -cameraPos.z));
+        const C44Matrix m = view * g_theGxDevicePtr->m_projNative;
+        const float made[16] = { m.a0, m.a1, m.a2, m.a3, m.b0, m.b1, m.b2, m.b3, m.c0, m.c1, m.c2, m.c3, m.d0, m.d1, m.d2, m.d3 };
+        std::memcpy(rows, made, sizeof(made));
+        float vx0 = 0.0f, vx1 = 0.0f, vy0 = 0.0f, vy1 = 0.0f, vz0 = 0.0f, vz1 = 1.0f;
+        GxXformViewport(vx0, vx1, vy0, vy1, vz0, vz1);
+        for (int r = 0; r < 4; r++) {
+            rows[r * 4 + 2] = vz0 * rows[r * 4 + 3] + (vz1 - vz0) * rows[r * 4 + 2];
+        }
+    }
+
+    // Where a clip matrix's camera stood (x = y = w = 0 there) and which way it looked.
+    static bool CameraOf(const float* m, C3Vector& position, C3Vector& forward) {
+        const int cols[3] = { 0, 1, 3 };
+        float a[3][3], b[3];
+        for (int i = 0; i < 3; i++) {
+            const int j = cols[i];
+            a[i][0] = m[j]; a[i][1] = m[4 + j]; a[i][2] = m[8 + j];
+            b[i] = -m[12 + j];
+        }
+        const float det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        if (std::fabs(det) < 1e-12f) {
+            return false;
+        }
+        const float inv = 1.0f / det;
+        position.x = (b[0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (b[1] * a[2][2] - a[1][2] * b[2]) + a[0][2] * (b[1] * a[2][1] - a[1][1] * b[2])) * inv;
+        position.y = (a[0][0] * (b[1] * a[2][2] - a[1][2] * b[2]) - b[0] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * b[2] - b[1] * a[2][0])) * inv;
+        position.z = (a[0][0] * (a[1][1] * b[2] - b[1] * a[2][1]) - a[0][1] * (a[1][0] * b[2] - b[1] * a[2][0]) + b[0] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])) * inv;
+        const float fl = std::sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11]);
+        if (fl < 1e-12f) {
+            return false;
+        }
+        forward = C3Vector(m[3] / fl, m[7] / fl, m[11] / fl);
+        return true;
+    }
+
+    void SetWorldToClip(const C3Vector& cameraPos) {
+        if (!Mode()) {
+            return;
+        }
+        MatrixNow(cameraPos, s_toClip);
+        s_toClipSet = true;
+    }
+
+    void CaptureAfterWorld() {
+        if (!s_toClipSet) {
+            return;
+        }
+        s_toClipSet = false;
+        const wxl_gx_vk_backend* vk = WarcraftXL::GxVulkan();
+        if (vk && vk->depth_capture) {
+            vk->depth_capture(g_theGxDevicePtr, s_toClip);
+        }
+    }
+
+    // 0: hidden (all of the box behind what the grid's frame drew), 1: seen, 2: not checked.
+    static int Check(float minX, float minY, float minZ, float maxX, float maxY, float maxZ, bool clampEdges = false) {
+        const float* m = s_grid.to_clip;
+        float sx0 = FLT_MAX, sy0 = FLT_MAX, sx1 = -FLT_MAX, sy1 = -FLT_MAX, nearest = FLT_MAX;
+        for (int i = 0; i < 8; i++) {
+            const float x = (i & 1) ? maxX : minX;
+            const float y = (i & 2) ? maxY : minY;
+            const float z = (i & 4) ? maxZ : minZ;
+            const float cx = x * m[0] + y * m[4] + z * m[8] + m[12];
+            const float cy = x * m[1] + y * m[5] + z * m[9] + m[13];
+            const float cz = x * m[2] + y * m[6] + z * m[10] + m[14];
+            const float cw = x * m[3] + y * m[7] + z * m[11] + m[15];
+            if (cw < 0.05f) {
+                return 1; // reaches the camera's plane: never hidden
+            }
+            const float inv = 1.0f / cw;
+            const float nx = cx * inv, ny = cy * inv, nz = cz * inv;
+            sx0 = std::min(sx0, nx); sx1 = std::max(sx1, nx);
+            sy0 = std::min(sy0, ny); sy1 = std::max(sy1, ny);
+            nearest = std::min(nearest, nz);
+        }
+        if (nearest <= 0.0f) {
+            return 1;
+        }
+        if (sx1 < -1.0f || sx0 > 1.0f || sy1 < -1.0f || sy0 > 1.0f) {
+            return 2; // outside that frame's view
+        }
+        if (sx0 < -1.0f || sx1 > 1.0f || sy0 < -1.0f || sy1 > 1.0f) {
+            if (!clampEdges) {
+                return 3; // partly outside it: the grid does not know that part
+            }
+            // The eye stands and looks where it did: that part is past the screen's edge now too.
+            sx0 = std::max(sx0, -1.0f); sx1 = std::min(sx1, 1.0f);
+            sy0 = std::max(sy0, -1.0f); sy1 = std::min(sy1, 1.0f);
+        }
+        // Pixels (row 0 the top), then tiles, one more tile around for the half pixels.
+        const float w = static_cast<float>(s_grid.width), h = static_cast<float>(s_grid.height);
+        const float tile = static_cast<float>(s_grid.tile);
+        const float px0 = (sx0 + 1.0f) * 0.5f * w, px1 = (sx1 + 1.0f) * 0.5f * w;
+        const float py0 = (1.0f - sy1) * 0.5f * h, py1 = (1.0f - sy0) * 0.5f * h;
+        int c0 = static_cast<int>(px0 / tile) - s_pad, c1 = static_cast<int>(px1 / tile) + s_pad;
+        int r0 = static_cast<int>(py0 / tile) - s_pad, r1 = static_cast<int>(py1 / tile) + s_pad;
+        const int cols = static_cast<int>(s_grid.columns), rows = static_cast<int>(s_grid.rows);
+        c0 = std::max(c0, 0); r0 = std::max(r0, 0);
+        c1 = std::min(c1, cols - 1); r1 = std::min(r1, rows - 1);
+        for (int r = r0; r <= r1; r++) {
+            const float* line = s_grid.far_depth + static_cast<size_t>(r) * cols;
+            for (int c = c0; c <= c1; c++) {
+                if (line[c] >= nearest) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+
+    static void Report() {
+        static const char* const kChecked[4] = {
+            "occlusion: small objects checked", "occlusion: creatures and objects checked",
+            "occlusion: indoor small objects checked", "occlusion: indoor creatures and objects checked" };
+        static const char* const kHidden[4] = {
+            "occlusion: small objects left out (hidden)", "occlusion: creatures and objects left out (hidden)",
+            "occlusion: indoor small objects left out (hidden)", "occlusion: indoor creatures and objects left out (hidden)" };
+        for (int k = 0; k < 4; k++) {
+            if (s_checked[k]) {
+                wxl::frame::Count(kChecked[k], s_checked[k]);
+            }
+            if (s_hidden[k]) {
+                wxl::frame::Count(kHidden[k], s_hidden[k]);
+            }
+            s_checked[k] = 0;
+            s_hidden[k] = 0;
+        }
+        if (const uint32_t n = s_groundChecked.exchange(0)) {
+            wxl::frame::Count("occlusion: ground pieces checked", n);
+        }
+        if (const uint32_t n = s_groundHidden.exchange(0)) {
+            wxl::frame::Count("occlusion: ground pieces left out (hidden)", n);
+        }
+        if (s_keptNear) wxl::frame::Count("occlusion: creatures kept: near the camera", s_keptNear);
+        if (s_keptEdge) wxl::frame::Count("occlusion: creatures kept: at the screen's edge", s_keptEdge);
+        if (s_keptSeen) wxl::frame::Count("occlusion: creatures kept: seen", s_keptSeen);
+        if (s_tighter) wxl::frame::Count("occlusion: creatures checked with their own smaller box", s_tighter);
+        s_keptNear = s_keptEdge = s_keptSeen = s_tighter = 0;
+        if (s_paused) {
+            wxl::frame::Count("occlusion: frames with skipping paused (camera moved over 3 yards)", 1.0);
+            s_paused = 0;
+        }
+        if (s_ready) {
+            wxl::frame::Count("occlusion: border tiles around each object", s_pad);
+        }
+    }
+
+    void BeginFrame() {
+        Report(); // the previous frame's counts
+        s_ready = false;
+        s_skip = false;
+        s_pad = 1;
+        s_still = false;
+        s_fine = true; // measured and kept (+6%); no longer on the A/B switch
+        if (!Mode()) {
+            return;
+        }
+        const wxl_gx_vk_backend* vk = WarcraftXL::GxVulkan();
+        if (!vk || !vk->depth_grid) {
+            return;
+        }
+        s_grid = wxl_gx_depth_grid{};
+        if (!vk->depth_grid(g_theGxDevicePtr, &s_grid) || !s_grid.far_depth || !s_grid.columns || !s_grid.rows) {
+            return;
+        }
+        if (s_grid.frame_now - s_grid.frame > 4) {
+            return; // too old to trust
+        }
+        s_ready = true;
+        s_camera = CWorldScene::s_activeWorldView;
+
+        // The player's own model is never left out.
+        s_playerModel = nullptr;
+        CGCamera* camera = CGWorldFrame::GetActiveCamera();
+        CGObject_C* object = camera ? ClntObjMgrObjectPtr(camera->m_targetGUID, TYPE_OBJECT, __FILE__, __LINE__) : nullptr;
+        if (object) {
+            s_playerModel = object->GetObjectModel();
+        }
+
+        // Left out only while the camera stands where it stood when the grid was drawn.
+        if (Mode() == 2) {
+            float now[16];
+            MatrixNow(s_camera, now);
+            C3Vector gridPos, gridDir, nowPos, nowDir;
+            if (CameraOf(s_grid.to_clip, gridPos, gridDir) && CameraOf(now, nowPos, nowDir)) {
+                const float dx = gridPos.x - nowPos.x, dy = gridPos.y - nowPos.y, dz = gridPos.z - nowPos.z;
+                const float moved = dx * dx + dy * dy + dz * dz;
+                const float turned = gridDir.x * nowDir.x + gridDir.y * nowDir.y + gridDir.z * nowDir.z;
+                // Only where the eye stands matters: turning does not change what hides what, and
+                // what turns into view lies outside the grid's view, which is never left out.
+                // Moving the eye uncovers a little at the edges of what hid something: a wider border
+                // the farther it moved (one tile, then one more each quarter yard, at most nine), and
+                // nothing left out past 3 yards (a teleport, flying fast).
+                const float yards = std::sqrt(moved);
+                s_still = yards < 0.05f && turned > 0.99999f; // under 2 inches and about a quarter degree
+                s_pad = 1 + std::min(8, static_cast<int>(std::ceil(yards * 4.0f)));
+                s_skip = yards < 3.0f;
+            }
+            if (!s_skip) {
+                s_paused = 1;
+            }
+        }
+    }
+
+    bool Hide(int kind, const C3Vector& c, float r, const CM2Model* model, const CAaBox* own) {
+        if (!s_ready) {
+            return false;
+        }
+        if (model && model == s_playerModel) {
+            return false;
+        }
+        const bool creature = kind == 1 || kind == 3;
+        float x0 = c.x - r, y0 = c.y - r, z0 = c.z - r, x1 = c.x + r, y1 = c.y + r, z1 = c.z + r;
+        if (s_fine && own && own->t.x > own->b.x && own->t.y > own->b.y && own->t.z > own->b.z) {
+            // Both boxes hold all of the creature (every animation, what it holds): so does where they overlap.
+            const float ox0 = std::max(x0, own->b.x), oy0 = std::max(y0, own->b.y), oz0 = std::max(z0, own->b.z);
+            const float ox1 = std::min(x1, own->t.x), oy1 = std::min(y1, own->t.y), oz1 = std::min(z1, own->t.z);
+            if (ox0 < ox1 && oy0 < oy1 && oz0 < oz1) {
+                x0 = ox0; y0 = oy0; z0 = oz0; x1 = ox1; y1 = oy1; z1 = oz1;
+                if (creature) s_tighter++;
+            }
+        }
+        if (s_fine) {
+            // The camera within 8 yards of the box: never.
+            const float ex = std::max({x0 - s_camera.x, 0.0f, s_camera.x - x1});
+            const float ey = std::max({y0 - s_camera.y, 0.0f, s_camera.y - y1});
+            const float ez = std::max({z0 - s_camera.z, 0.0f, s_camera.z - z1});
+            if (ex * ex + ey * ey + ez * ez < 64.0f) {
+                if (creature) s_keptNear++;
+                return false;
+            }
+        } else {
+            const float dx = c.x - s_camera.x, dy = c.y - s_camera.y, dz = c.z - s_camera.z;
+            const float reach = r + 8.0f;
+            if (dx * dx + dy * dy + dz * dz < reach * reach) {
+                if (creature) s_keptNear++;
+                return false; // close to the camera: never
+            }
+        }
+        const int seen = Check(x0, y0, z0, x1, y1, z1, s_fine && s_still);
+        if (seen == 2) {
+            return false;
+        }
+        s_checked[kind]++;
+        if (seen != 0) {
+            if (creature) {
+                if (seen == 3) s_keptEdge++; else s_keptSeen++;
+            }
+            return false;
+        }
+        s_hidden[kind]++;
+        return s_skip;
+    }
+
+    // A ground piece's box against the grid; safe on the helper threads (reads only, counts atomically).
+    bool HiddenGround(const CAaBox& box, const CAaSphere& sphere) {
+        if (!s_ready) {
+            return false;
+        }
+        const float dx = sphere.c.x - s_camera.x, dy = sphere.c.y - s_camera.y, dz = sphere.c.z - s_camera.z;
+        const float reach = sphere.r + 8.0f;
+        if (dx * dx + dy * dy + dz * dz < reach * reach) {
+            return false; // the ground under and around the camera: never
+        }
+        const int seen = Check(box.b.x, box.b.y, box.b.z, box.t.x, box.t.y, box.t.z);
+        if (seen == 2) {
+            return false;
+        }
+        s_groundChecked.fetch_add(1, std::memory_order_relaxed);
+        if (seen != 0) {
+            return false;
+        }
+        s_groundHidden.fetch_add(1, std::memory_order_relaxed);
+        return s_skip;
+    }
+}
+#endif
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original: CullSortTable's ground and water tests in two halves. Before the 64
+// distance slices are walked, helper threads (one job a slice) take every ground piece and water
+// piece off nothing but the camera: the view test, the occlusion volumes, each box projected
+// onto the clip buffer, and the clip-buffer lines a piece would add. The walk itself stays on the
+// main thread, slice by slice, in the original order: it only compares those projections with the
+// clip buffer as it stands and does everything with side effects (doodads, render lists, the
+// buffer's own updates). Off with WXL_CULL_JOBS=0.
+namespace SortJobs {
+    struct Ground {
+        CMapChunk*                    chunk;
+        bool                          pass1;     // in the view and not in an occlusion volume
+        bool                          pass2;     // the second box in the view
+        int8_t                        farBucket; // the slice whose occluders it joins (-1: none)
+        uint16_t                      holes;
+        CWorldOcclusion::ProjectedBox box1;
+        CWorldOcclusion::ProjectedBox box2;
+    };
+
+    struct Water {
+        CChunkLiquid*                 liquid;
+        bool                          pass;
+        CWorldOcclusion::ProjectedBox box;
+    };
+
+    static std::vector<Ground>                          s_ground[64];
+    static std::vector<Water>                           s_water[64];
+    static std::vector<CWorldOcclusion::ProjectedChunk> s_lines[64]; // two a piece
+    static bool                                         s_ready = false;
+    static uint32_t                                     s_mxcsr = 0;
+
+    // Where the tests' time goes (processor ticks, all threads together), for the frame log.
+    static std::atomic<uint64_t> s_tView{0}, s_tBox{0}, s_tLines{0}, s_tWater{0}, s_tJobMax{0};
+    static std::atomic<uint32_t> s_pieces{0}, s_piecesMax{0}, s_inView{0};
+    static void AtomicMax64(std::atomic<uint64_t>& at, uint64_t v) {
+        uint64_t was = at.load(std::memory_order_relaxed);
+        while (v > was && !at.compare_exchange_weak(was, v, std::memory_order_relaxed)) {
+        }
+    }
+    static void AtomicMax32(std::atomic<uint32_t>& at, uint32_t v) {
+        uint32_t was = at.load(std::memory_order_relaxed);
+        while (v > was && !at.compare_exchange_weak(was, v, std::memory_order_relaxed)) {
+        }
+    }
+
+    static bool Enabled() {
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_CULL_JOBS") == 0 && got > 0 && value[0] == '0');
+        }
+        return s_enabled != 0;
+    }
+
+    // The clip-buffer lines CMapChunk::ClipBufferUpdate would draw for @p chunk.
+    static void ProjectLines(CMapChunk* chunk, CWorldOcclusion::ProjectedChunk* lines) {
+        const int32_t holes = chunk->m_header->m_holes;
+        uint32_t indices[9];
+        uint32_t base = CWorldScene::s_activeWorldView.x > CWorldScene::camTarget.x ? 136 : 0;
+
+        for (uint32_t i = 0; i < 9; i++) {
+            indices[i] = i + base;
+        }
+
+        lines[0].count = 0;
+        lines[0].active = true;
+        lines[0].holes = holes;
+        CWorldOcclusion::ProjectChunkLine(CMapChunk::vertexList, chunk->m_height, indices, 9, &chunk->m_topLeftCoords, holes, lines[0]);
+
+        base = CWorldScene::s_activeWorldView.y > CWorldScene::camTarget.y ? 8 : 0;
+
+        for (uint32_t i = 0; i < 9; i++) {
+            indices[i] = base;
+            base += 17;
+        }
+
+        lines[1].count = 0;
+        lines[1].active = true;
+        lines[1].holes = holes;
+        CWorldOcclusion::ProjectChunkLine(CMapChunk::vertexList, chunk->m_height, indices, 9, &chunk->m_topLeftCoords, holes, lines[1]);
+    }
+
+    static void TestBucket(uint32_t index, void*) {
+        const uint64_t jobStart = __rdtsc();
+        uint64_t tView = 0, tBox = 0, tLines = 0;
+        uint32_t pieces = 0, inView = 0;
+        const uint32_t saved = _mm_getcsr();
+        _mm_setcsr(s_mxcsr); // the projections round as the main thread's would
+        CWFrustum& frustum = CWorldScene::frustumStack[CWorldScene::frustumIndex];
+        CSortEntry& entry = CWorldScene::sortTable.m_table[index];
+        const bool occlude = (CWorld::enables & Enable_Culling) && index < 63;
+        std::vector<Ground>& ground = s_ground[index];
+        std::vector<CWorldOcclusion::ProjectedChunk>& lines = s_lines[index];
+        ground.clear();
+        lines.clear();
+
+        CMapChunk* chunk = entry.m_mapChunkList.Head();
+
+        while (chunk) {
+            CMapChunk* next = entry.m_mapChunkList.Next(chunk);
+            chunk->m_sortListLink.Unlink();
+
+            Ground g;
+            g.chunk = chunk;
+            uint64_t t0 = __rdtsc();
+            pieces++;
+            g.pass1 = frustum.Cull(chunk->m_bbox) && !CWorldOcclusion::QueryVolumes(&chunk->m_sphere);
+            uint64_t t1 = __rdtsc();
+            tView += t1 - t0;
+            g.pass2 = false;
+            g.farBucket = -1;
+            g.holes = 0;
+            g.box1.scan = false;
+            g.box2.scan = false;
+            chunk->m_x64Occ = nullptr;
+
+            if (g.pass1) {
+                inView++;
+                t0 = __rdtsc();
+                CWorldOcclusion::ProjectBox(chunk->m_bbox, 0, g.box1);
+                g.pass2 = frustum.Cull(chunk->m_bbox2) != 0;
+                if (g.pass2 && WxlOcclusion::HiddenGround(chunk->m_bbox2, chunk->m_sphere)) {
+                    g.pass2 = false; // behind what last frame drew: its trees and rocks are still tested on their own
+                }
+
+                if (g.pass2) {
+                    CWorldOcclusion::ProjectBox(chunk->m_bbox2, 0, g.box2);
+                    g.holes = chunk->m_header->m_holes;
+                }
+                t1 = __rdtsc();
+                tBox += t1 - t0;
+
+                if (g.pass2) {
+
+                    if (occlude) {
+                        if (g.holes) {
+                            g.farBucket = static_cast<int8_t>(index);
+                        } else {
+                            C3Vector corner(0.0f, 0.0f, 0.0f);
+                            chunk->GetVertexPosition(CMapChunk::cornerVertexIndex[CMapChunk::nearCornerIndex], &corner);
+                            int32_t bucket = 0;
+                            float distance = CWorldScene::DistanceToCamPlaneXY(&corner);
+
+                            if (distance <= 0.0f || (bucket = CMath::fint_(distance * CBDIVISOR - 0.5f)) < 64) {
+                                g.farBucket = static_cast<int8_t>(bucket);
+                            }
+                        }
+
+                        // Its clip-buffer lines, if UpdateOcclusion will draw them.
+                        const bool drawn = g.holes || (CWorldScene::s_occlusionFarDepth > chunk->m_distToCamera && CWorldScene::s_occlusionNearDepth < chunk->m_distToCamera);
+
+                        if (g.farBucket >= 0 && drawn) {
+                            const size_t at = lines.size();
+                            lines.resize(at + 2);
+                            const uint64_t l0 = __rdtsc();
+                            ProjectLines(chunk, &lines[at]);
+                            tLines += __rdtsc() - l0;
+                            chunk->m_x64OccFrame = static_cast<uint32_t>(at); // the index for now; made a pointer below
+                            chunk->m_x64Occ = reinterpret_cast<const void*>(1);
+                        }
+                    }
+                }
+            }
+
+            ground.push_back(g);
+            chunk = next;
+        }
+
+        // The array has stopped growing: the pieces' line indices become pointers.
+        for (Ground& g : ground) {
+            CMapChunk* c = g.chunk;
+
+            if (c->m_x64Occ) {
+                c->m_x64Occ = &lines[c->m_x64OccFrame];
+                c->m_x64OccFrame = CWorldScene::s_x64CullPass;
+            }
+        }
+
+        const uint64_t w0 = __rdtsc();
+        std::vector<Water>& water = s_water[index];
+        water.clear();
+
+        for (CChunkLiquid* liquid = entry.m_liquidList.Head(); liquid; liquid = entry.m_liquidList.Next(liquid)) {
+            Water w;
+            w.liquid = liquid;
+            CAaBox box;
+            liquid->GetAaBox(box);
+            w.pass = frustum.Cull(box) && !CWorldOcclusion::QueryVolumes(liquid->GetSphere());
+            w.box.scan = false;
+
+            if (w.pass) {
+                CWorldOcclusion::ProjectBox(box, 0, w.box);
+            }
+
+            water.push_back(w);
+        }
+
+        _mm_setcsr(saved);
+        const uint64_t jobEnd = __rdtsc();
+        s_tWater.fetch_add(jobEnd - w0, std::memory_order_relaxed);
+        s_tView.fetch_add(tView, std::memory_order_relaxed);
+        s_tBox.fetch_add(tBox, std::memory_order_relaxed);
+        s_tLines.fetch_add(tLines, std::memory_order_relaxed);
+        AtomicMax64(s_tJobMax, jobEnd - jobStart);
+        s_pieces.fetch_add(pieces, std::memory_order_relaxed);
+        s_inView.fetch_add(inView, std::memory_order_relaxed);
+        AtomicMax32(s_piecesMax, pieces);
+    }
+
+    // Runs the tests of all 64 slices; false when the main thread is to test as the original does.
+    static bool Prepare() {
+        s_ready = false;
+
+        if (!Enabled()) {
+            return false;
+        }
+
+        CWorldScene::s_x64CullPass++;
+        s_mxcsr = _mm_getcsr();
+        M2WorkPool::Pool* pool = M2WorkPool::Get();
+
+        s_tView = 0; s_tBox = 0; s_tLines = 0; s_tWater = 0; s_tJobMax = 0;
+        s_pieces = 0; s_piecesMax = 0; s_inView = 0;
+        const auto     wall0 = std::chrono::steady_clock::now();
+        const uint64_t tsc0  = __rdtsc();
+
+        if (pool) {
+            pool->Run(64, &TestBucket, nullptr);
+            wxl::frame::Count("helper pool: visibility-test jobs the main thread did itself %", 100.0 * pool->CallerJobs() / 64.0);
+        } else {
+            for (uint32_t i = 0; i < 64; i++) {
+                TestBucket(i, nullptr);
+            }
+        }
+
+        // Ticks to milliseconds, from this run's own wall time.
+        const uint64_t tsc1  = __rdtsc();
+        const double   wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wall0).count();
+        if (tsc1 > tsc0) {
+            const double ms = wallMs / static_cast<double>(tsc1 - tsc0);
+            wxl::frame::Count("visibility tests: all threads, ms in view tests", s_tView.load() * ms);
+            wxl::frame::Count("visibility tests: all threads, ms in box projections", s_tBox.load() * ms);
+            wxl::frame::Count("visibility tests: all threads, ms in clip lines", s_tLines.load() * ms);
+            wxl::frame::Count("visibility tests: all threads, ms in water", s_tWater.load() * ms);
+            wxl::frame::Count("visibility tests: longest single job ms", s_tJobMax.load() * ms);
+            wxl::frame::Count("visibility tests: wall ms", wallMs);
+            wxl::frame::Count("visibility tests: ground pieces", s_pieces.load());
+            wxl::frame::Count("visibility tests: ground pieces in view", s_inView.load());
+            wxl::frame::Count("visibility tests: most pieces in one slice", s_piecesMax.load());
+            wxl::frame::Count("visibility tests: occlusion volumes", CWorldOcclusion::GetClipVolumeCount());
+        }
+
+        s_ready = true;
+        return true;
+    }
+
+    // CullChunks from the slice's tests: the same steps in the same order.
+    static void CullGround(uint32_t index) {
+        C3Vector corner(0.0f, 0.0f, 0.0f);
+        (void)corner;
+        const int32_t occlude = (CWorld::enables & Enable_Culling) && index < 63;
+
+        for (const Ground& g : s_ground[index]) {
+            if (!g.pass1 || CWorldOcclusion::ScanBox(g.box1)) {
+                continue;
+            }
+
+            CMapChunk* chunk = g.chunk;
+            CWorldScene::CullDoodadsExterior(&chunk->m_doodadDefLinkList, CWorldView::GetFadeLevelForDistance(chunk->m_distToCamera));
+
+            if (!g.pass2 || CWorldOcclusion::ScanBox(g.box2)) {
+                continue;
+            }
+
+            if (g.holes != 0xFFFF) {
+                CWorldScene::s_chunksRendered++;
+                chunk->RenderPrep();
+
+                CMapRenderChunk* renderChunk = chunk->m_renderChunk;
+
+                if (renderChunk) {
+                    uint32_t layerCount = (renderChunk->m_unkFlags & 8) ? renderChunk->m_layersCount : 0;
+                    uint32_t variant = 0;
+
+                    if (layerCount) {
+                        uint32_t flags = renderChunk->m_renderFlags;
+                        variant = (flags & 1) ? ((flags & 4) | 2) >> 1 : (flags >> 1) & 2;
+                    }
+
+                    CWorldScene::sortTable.m_renderChunkList[4 * layerCount + variant].LinkToTail(chunk->m_renderChunk);
+                }
+            }
+
+            if (occlude && g.farBucket >= 0) {
+                CWorldScene::sortTable.m_table[g.farBucket].m_holedChunkList.LinkToTail(chunk);
+            }
+        }
+
+        // Pieces put in the slice after the tests ran (none are expected): tested as the original does.
+        CSortEntry* entry = &CWorldScene::sortTable.m_table[index];
+
+        if (entry->m_mapChunkList.Head()) {
+            CWorldScene::CullChunks(entry, index);
+        }
+    }
+
+    // CullLiquid from the slice's tests.
+    static void CullWater(CSortEntry* entry, uint32_t index) {
+        if (!(CWorld::enables & Enable_Water)) {
+            CWorldScene::CullLiquid(entry);
+            return;
+        }
+
+        for (const Water& w : s_water[index]) {
+            CChunkLiquid* liquid = w.liquid;
+            CMap::s_mapChunkLiquidUpdateList.LinkToTail(liquid);
+
+            if (w.pass && !CWorldOcclusion::ScanBox(w.box)) {
+                liquid->RenderPrep();
+
+                if (CWorldScene::s_liquidRenderer && liquid->m_instance) {
+                    CWorldScene::s_liquidRenderer->Draw(liquid->m_instance);
+                }
+            }
+        }
+
+        if (entry->m_liquidList.Head()) {
+            CWorldScene::CullLiquid(entry);
+        }
+    }
+}
+#endif
+
 // VERIFY: 4e2f336e manual
 // OFFSET: 0x0079A790
 void CWorldScene::CullSortTable(CRect* rect) {
-    CWorldScene::CreateOcclusionVolumes(&CWorldScene::s_activeWorldView, CWorldScene::s_frustumCorners, 0);
+    { WXL_CORE_ZONE("SortTable.OcclusionSetup"); CWorldScene::CreateOcclusionVolumes(&CWorldScene::s_activeWorldView, CWorldScene::s_frustumCorners, 0); }
     CWorldScene::frustumIndex++;
     CWorldScene::frustumStack[CWorldScene::frustumIndex] = CWorldScene::frustumStack[CWorldScene::frustumIndex - 1];
     CWorldScene::FrustumSet(rect);
 
     CSortEntry* entry = CWorldScene::sortTable.m_table;
+#if defined(WOWDECOMP_ARCH_64)
+    bool jobs = false;
+    {
+        WXL_CORE_ZONE("SortTable.Tests");
+        jobs = SortJobs::Prepare();
+    }
+#endif
 
     for (uint32_t i = 0; i < 64; i++) {
-        CWorldScene::CullChunks(entry, i);
-        CWorldScene::CullMapObjDefGroups(entry, rect, i);
-        CWorldScene::CullLiquid(entry);
-        CWorldScene::CullEntitys(entry);
-        CWorldScene::CullDoodads(entry, CWorldView::GetFadeLevelForDistance(i * 33.333332f));
-        CWorldScene::UpdateOcclusion(entry);
+#if defined(WOWDECOMP_ARCH_64)
+        if (jobs) {
+            { WXL_FRAME_HOT("SortTable.Ground"); SortJobs::CullGround(i); }
+            { WXL_FRAME_HOT("SortTable.Buildings"); CWorldScene::CullMapObjDefGroups(entry, rect, i); }
+            { WXL_FRAME_HOT("SortTable.Water"); SortJobs::CullWater(entry, i); }
+            { WXL_FRAME_HOT("SortTable.Objects"); CWorldScene::CullEntitys(entry); }
+            { WXL_FRAME_HOT("SortTable.Decorations"); CWorldScene::CullDoodads(entry, CWorldView::GetFadeLevelForDistance(i * 33.333332f)); }
+            { WXL_FRAME_HOT("SortTable.Occlusion"); CWorldScene::UpdateOcclusion(entry); }
+            entry++;
+            continue;
+        }
+#endif
+        { WXL_FRAME_HOT("SortTable.Ground"); CWorldScene::CullChunks(entry, i); }
+        { WXL_FRAME_HOT("SortTable.Buildings"); CWorldScene::CullMapObjDefGroups(entry, rect, i); }
+        { WXL_FRAME_HOT("SortTable.Water"); CWorldScene::CullLiquid(entry); }
+        { WXL_FRAME_HOT("SortTable.Objects"); CWorldScene::CullEntitys(entry); }
+        { WXL_FRAME_HOT("SortTable.Decorations"); CWorldScene::CullDoodads(entry, CWorldView::GetFadeLevelForDistance(i * 33.333332f)); }
+        { WXL_FRAME_HOT("SortTable.Occlusion"); CWorldScene::UpdateOcclusion(entry); }
         entry++;
     }
 
-    CWorldScene::CullHorizon(rect);
+    { WXL_CORE_ZONE("SortTable.Horizon"); CWorldScene::CullHorizon(rect); }
     CWorldScene::frustumIndex--;
 }
 
@@ -4405,8 +5156,12 @@ void CWorldScene::RenderEntitys() {
         CMapEntity* next = CWorldScene::sortTable.m_visibleEntityList.Next(entity);
         entity->m_sortEntryLink.Unlink();
 
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count("creatures and objects in view", 1.0);
+#endif
         if (entity->m_model) {
             if (entity->m_model->IsLoaded(0, 1)) {
+                WXL_FRAME_HOT("Objects.MarkModels"); // marking a creature's or object's models for drawing
                 CWorldScene::CullModelSplitBody(entity->m_model, entity->unk_00A4, (entity->m_staticFlags >> 14) & 1);
             } else if (streaming) {
                 entity->m_model->LinkToAsyncHead(0);
@@ -4420,6 +5175,7 @@ void CWorldScene::RenderEntitys() {
 
             if (!unit) {
                 if (entity->m_staticFlags & 0x800) {
+                    WXL_FRAME_HOT("Objects.BlobShadowObject"); // the round shadow under an object
                     M2SequenceInfo info;
                     info.Clear();
                     model->GetSequenceInfo(0, 0, info);
@@ -4427,10 +5183,15 @@ void CWorldScene::RenderEntitys() {
                 }
             } else {
                 if ((entity->m_staticFlags & 0x800) && unit->m_unit->m_unitFieldBytes1[0] != UNIT_SUBMERGED) {
+#if WXL_FRAME_ENABLED
+                    wxl::frame::Count("blob shadows under creatures", 1.0);
+#endif
+                    WXL_FRAME_HOT("Objects.BlobShadow"); // the round shadow under a creature, laid on the ground
                     CAaBox standBox = unit->GetStandBox();
                     CWorldScene::RequestModelStreaming(model, &standBox);
                 }
 
+                WXL_FRAME_HOT("Objects.UnitRender"); // a creature's extras: shadow, name, effects, equipment
                 unit->Render();
             }
         }

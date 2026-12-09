@@ -1,3 +1,4 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Liquid.h"
 #include <cstdlib>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -119,9 +120,13 @@ void Liquid::CRenderer::Flush(const C3Vector& cameraPos, uint32_t pass) {
     qsort(instances.m_data, instances.Count(), sizeof(Liquid::CInstance*), Liquid::CRenderer::s_drawListSorter[pass]);
 
     uint32_t count = instances.Count();
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count(pass ? "water surfaces drawn (see-through)" : "water surfaces drawn", static_cast<double>(count));
+#endif
 
     for (uint32_t i = 0; i < count; i++) {
         Liquid::CInstance* instance = instances.m_data[i];
+        WXL_FRAME_HOT("Water.Surface"); // one water surface: lights, vertices, draw
         instance->m_material->Render(instance->m_environment, instance->m_geomFactory, instance->m_waveManager, cameraPos, &instance->m_transform, &instance->m_bounds, instance->m_settings);
         instance->m_queued = 0;
     }

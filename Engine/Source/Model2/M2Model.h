@@ -524,4 +524,13 @@ inline C34Matrix* M2PaletteBones(C34Matrix* out, CM2Model* model, M2Data* data, 
     return out;
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// Whether doodads lit by the same nearby lights are drawn together (M2Model.cpp).
+bool M2LitDoodadBatching();
+// Moving plain particles on the helper threads (M2Model.cpp): between Begin and Finish the main
+// thread queues those emitters instead of moving them; Finish moves them all and returns.
+void M2ParticleMoveBegin();
+void M2ParticleMoveFinish();
+#endif
+
 #endif

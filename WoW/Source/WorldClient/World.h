@@ -145,6 +145,9 @@ class CWorldScene {
 
     static void GetFrustumCorners(C3Vector* corners);
     static CWFrustum frustumStack[32];
+#if defined(WOWDECOMP_ARCH_64)
+    static uint32_t s_x64CullPass; // not in the original: counts CullSortTable passes (helper-thread results of this pass)
+#endif
     static GxuScene s_unk_B2EB68;
     static CTexture* s_defaultBlendTexture;
     static CTexture* s_defaultTexture;
@@ -571,5 +574,17 @@ extern float s_viewerLiquidDepth;
 extern uint32_t s_liquidTypeId;
 
 extern int32_t s_disableAreaAmbient;
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original: leaving out what is hidden behind other things (World.cpp).
+namespace WxlOcclusion {
+    void SetWorldToClip(const C3Vector& cameraPos);
+    void CaptureAfterWorld();
+    void BeginFrame();
+    // Whether an object that passed the client's own tests is hidden behind something and left out.
+    bool Hide(int kind, const C3Vector& center, float radius, const CM2Model* model, const CAaBox* own = nullptr);
+    bool HiddenGround(const CAaBox& box, const CAaSphere& sphere);
+}
+#endif
 
 #endif

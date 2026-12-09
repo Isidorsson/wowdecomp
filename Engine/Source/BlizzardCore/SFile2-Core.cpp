@@ -19,6 +19,7 @@
 #include "Engine/Source/BlizzardCore/Source/Packages/Util/Hash.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/LoadReport.h"
 #include "Engine/Source/Storm/Source/MD5.h"
 
 // STATIC: 0x00B32038
@@ -705,6 +706,9 @@ SFileLock::~SFileLock() {
 // VERIFY: 9e6a9095 manual
 // OFFSET: 0x00422530
 int32_t STORMAPI SFileReadFile(SFileImpl* file, void* buffer, uint32_t count, uint32_t* bytesRead, SOVERLAPPED* overlapped, uint32_t unused) {
+#if WXL_LOAD_ENABLED
+    const wxl::load::MainReadScope mainRead(count); // counted only when the main thread reads
+#endif
     Blizzard::File::SetLastErrorStack(nullptr);
 
     if (overlapped) {

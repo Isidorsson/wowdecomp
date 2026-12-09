@@ -12,6 +12,7 @@
 #include "WoW/Source/WowServices/HMAC.h"
 #include "WarcraftXL/Seams.h"
 #include "WarcraftXL/Points.h"
+#include "WarcraftXL/FrameBreakdown.h"
 
 // STATIC: 0x00AD2ED0
 static TSList<NETCLIENTNODE> s_clientList;
@@ -288,7 +289,19 @@ int32_t NetClient::ProcessMessage(uint32_t timeReceived, CDataStore* msg, int32_
     this->ValidateMessageId(msgId);
 
     if (msgId < NUM_MSG_TYPES && this->m_handlers[msgId]) {
+#if WXL_FRAME_ENABLED
+        // One message from the server handled; a slow one is named by its number (opcode).
+        const wxl::frame::Scope frameScope("Net.Message");
+        const double handleStart = wxl::frame::NowMs();
+        const int32_t handled = this->m_handlers[msgId](this->m_handlerParams[msgId], static_cast<NETMESSAGE>(msgId), timeReceived, msg);
+        const double handleMs = wxl::frame::NowMs() - handleStart;
+        if (handleMs >= 2.0) {
+            wxl::frame::Note("server message 0x%03X took %.1f ms", static_cast<unsigned>(msgId), handleMs);
+        }
+        return handled;
+#else
         return this->m_handlers[msgId](this->m_handlerParams[msgId], static_cast<NETMESSAGE>(msgId), timeReceived, msg);
+#endif
     }
 
     msg->Reset();

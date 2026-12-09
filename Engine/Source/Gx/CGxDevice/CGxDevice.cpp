@@ -17,6 +17,7 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/ShaderEffect/Types.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/FrameBreakdown.h"
 
 // STATIC: 0x00A2DAF8
 const uint32_t CGxDevice::s_texFormatBitDepth[GxTexFormats_Last] = { 0, 32, 32, 16, 16, 16, 4, 8, 8, 16, 32, 32, 32 };
@@ -451,6 +452,8 @@ void CGxDevice::ICursorDraw() {
     if (!this->m_cursorVisible || this->m_hwCursor) {
         return;
     }
+
+    WXL_FRAME_SCOPE("Gx.SoftwareCursor"); // Stage 7: the cursor drawn by the game (gxCursor 0)
 
     int32_t x;
     int32_t y;

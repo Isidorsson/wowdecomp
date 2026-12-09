@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "Map.h"
 #include "WoW/Source/WorldClient/WorldLightingConstants.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -1939,6 +1940,11 @@ void CMap::ProcessRenderChunkUpdateList() {
         CMapRenderChunk* next = CMap::s_mapRenderChunkUpdateList.Next(renderChunk);
 
         if (renderChunk->m_lastUpdateTime > 2.0f) {
+#if WXL_FRAME_ENABLED
+            if (renderChunk->m_chunkBuf) {
+                wxl::frame::Count("ground: buffers given back (2 s out of view)", 1.0); // Stage 1.5
+            }
+#endif
             renderChunk->FreeBuf();
         }
 
@@ -2006,10 +2012,13 @@ void CMap::PreUpdateAreas(bool addToScene) {
     int32_t entryCount = 0;
     CMapAreaEntry* entries = static_cast<CMapAreaEntry*>(alloca(1024 * sizeof(CMapAreaEntry)));
 
+    {
+    WXL_CORE_ZONE("Areas.UpdateLists"); // ground pieces, water and grass waiting for an update
     CMap::ClearChunkSortList();
     CMap::ProcessChunkLiquidUpdateList();
     CMap::ProcessRenderChunkUpdateList();
     CMap::ProcessDetailDoodadUpdateList();
+    }
 
     int32_t waitForLoad = !(CMap::s_isStreamingMode || CMap::bPreload);
     CMapBaseObjLink* link = CMap::s_unk_ADFBEC.Head();
@@ -2053,6 +2062,26 @@ void CMap::PreUpdateAreas(bool addToScene) {
     CiRect rect;
     memset(&rect, 0, sizeof(rect));
 
+#if defined(WOWDECOMP_ARCH_64)
+    MapGroundJobs::Begin();
+#endif
+
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original (x64 only): on arrival somewhere new (a teleport, a boat or zeppelin to
+    // Northrend) the loop below asks for one map tile file, then waits for it, then asks for the
+    // next - about 20 tiles one after another, 10-16 ms each, all in one frozen frame. Asking for
+    // every missing tile first, nearest first (the same order), lets the background readers read
+    // them side by side while the main thread waits for the first. Nothing else changes: the loop
+    // below finds them already asked for, exactly as it would have.
+    if (waitForLoad) {
+        for (int32_t i = 0; i < entryCount; i++) {
+            if (!entries[i].m_area->m_fileBuffer) {
+                CMap::LoadArea(entries[i].m_area);
+            }
+        }
+    }
+#endif
+
     for (int32_t i = 0; i < entryCount; i++) {
         CMapArea* area = entries[i].m_area;
 
@@ -2082,9 +2111,14 @@ void CMap::PreUpdateAreas(bool addToScene) {
             rect.minY = area->m_tileChunkIndex.y;
             rect.maxX = area->m_tileChunkIndex.x + 15;
             rect.maxY = area->m_tileChunkIndex.y + 15;
+            WXL_FRAME_HOT("Areas.UpdateArea"); // one map square: its ground pieces near the player
             CMap::UpdateArea(addToScene, area, &rect, 0);
         }
     }
+
+#if defined(WOWDECOMP_ARCH_64)
+    MapGroundJobs::Finish();
+#endif
 
     if (CMap::s_isStreamingMode) {
         AsyncFile::EnterQueueLock();
@@ -2309,13 +2343,34 @@ void CMap::PrepareUpdate(bool addToScene) {
     CMap::bspRecurseCount = 0;
     CMap::mapGetFacetsCount = 0;
     CMap::oldSelectLightParm = 0;
+    {
+    WXL_CORE_ZONE("Prep.Water"); // moving water surfaces
     CMapChunkLiquidBuf::Update(FrameTime::s_tickTimeSec);
+    }
+    {
+    WXL_CORE_ZONE("Prep.Buildings"); // building models
     CMapObj::PrepareUpdate();
+    }
+    {
+    WXL_CORE_ZONE("Prep.ChunkBuffers"); // recycling ground buffers
     CMapRenderChunk::PurgeChunkBufBlocks();
+    }
+    {
+    WXL_CORE_ZONE("Prep.Areas"); // map squares and ground pieces nearby
     CMap::PreUpdateAreas(addToScene);
+    }
+    {
+    WXL_CORE_ZONE("Prep.BuildingPlacements"); // placed buildings nearby
     CMap::PrepareMapObjDefs(addToScene);
+    }
+    {
+    WXL_CORE_ZONE("Prep.Decorations"); // placed decorations (doodads) nearby
     CMap::PrepareMapDoodadDefs();
+    }
+    {
+    WXL_CORE_ZONE("Prep.Creatures"); // creatures and objects placed in the scene
     CMap::PrepareEntitys(addToScene);
+    }
 
     if (!CMap::bPreload) {
         return;

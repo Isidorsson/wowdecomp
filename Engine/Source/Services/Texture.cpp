@@ -3,6 +3,7 @@
 #include <cstring>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/LoadReport.h"
 #include "Engine/Source/BLPFile/blp.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -19,6 +20,7 @@
 #include "Engine/Source/Services/TextureInt.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C2Vector.h"
+#include "WarcraftXL/Profile.h"
 
 // STATIC: 0x009F1028
 static const uint16_t s_pixelFormatBytesPerBlock[NUM_PIXEL_FORMATS] = { 8, 16, 0, 0, 0, 0, 0, 16, 0, 0 };
@@ -1871,6 +1873,9 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
     TextureGetTextureFormats(pixelFormat, gxTexFormat, static_cast<PIXEL_FORMAT>(image.m_header.m_preferredFormat), image.m_header.m_alphaSize);
 
     s_pumping = 1;
+#if WXL_LOAD_ENABLED
+    const uint64_t decodeStart = wxl::load::NowNs();
+#endif
 
     if (!image.LockChain2(texture->m_filename, pixelFormat, s_mipBits, texture->m_bestMip, 1)) {
         s_pumping = 0;
@@ -1891,6 +1896,10 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
     texture->m_gxTexTarget = target;
     texture->m_gxWidth = faceWidth;
     texture->m_gxTexFormat = gxTexFormat;
+
+#if WXL_LOAD_ENABLED
+    const uint64_t gpuStart = wxl::load::NowNs();
+#endif
 
     if (faceWidth < 256 && image.m_numLevels == 1 && !texture->m_gxTexFlags.m_generateMipMaps) {
         texture->m_gxTexFlags.m_filter = GxTex_Nearest;
@@ -1924,6 +1933,12 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
     }
 
     s_pumping = 0;
+#if WXL_LOAD_ENABLED
+    {
+        const uint64_t end = wxl::load::NowNs();
+        wxl::load::TextureSteps(gpuStart - decodeStart, end - gpuStart);
+    }
+#endif
 
     return 1;
 }
@@ -2555,6 +2570,7 @@ CTexture* CreateTgaTexture(const char* fileName, char* extension, int32_t flags,
 // VERIFY: 8821b223 manual
 // OFFSET: 0x004B9760
 CTexture* TextureCreate(const char* fileName, CGxTexFlags texFlags, CStatus* status, uint32_t flags) {
+    WXL_CORE_ZONE("Texture.Create");
     if (wxl::seam::Listening(WXL_EV_TextureLoad)) {
         wxl::seam::Texture::Create::Before(fileName, WarcraftXL::Bits(texFlags), status, flags);
     }
