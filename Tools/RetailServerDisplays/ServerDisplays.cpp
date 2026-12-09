@@ -10,12 +10,19 @@ namespace ServerDisplays {
 // Server columns (DBCStructure.h).
 constexpr size_t DISPLAY_MODEL = 1;
 constexpr size_t DISPLAY_SCALE = 4;
+constexpr size_t DISPLAY_ALPHA = 5;
 constexpr size_t MODEL_NAME = 2;
 constexpr size_t MODEL_SCALE = 4;
 constexpr size_t MODEL_COLLISION_WIDTH = 14;
 constexpr size_t MODEL_COLLISION_HEIGHT = 15;
 constexpr size_t MODEL_MOUNT_HEIGHT = 16;
 constexpr size_t MODEL_GEO_BOX = 17;
+constexpr size_t MODEL_WORLD_EFFECT_SCALE = 23;
+constexpr size_t MODEL_ATTACHED_EFFECT_SCALE = 24;
+
+// Stock values of the columns the client reads and the server does not (CGUnit_C::GetBaseAlpha divides by 255).
+constexpr uint32_t OPAQUE_ALPHA = 255;
+constexpr float STOCK_EFFECT_SCALE = 1.0f;
 
 constexpr size_t SQL_ROWS_PER_STATEMENT = 500;
 
@@ -35,6 +42,7 @@ std::vector<uint32_t> DisplayRow(uint32_t displayId, uint32_t serverModelId, flo
     row[0] = displayId;
     row[DISPLAY_MODEL] = serverModelId;
     row[DISPLAY_SCALE] = Bits(scale);
+    row[DISPLAY_ALPHA] = OPAQUE_ALPHA;
     return row;
 }
 
@@ -49,6 +57,8 @@ std::vector<uint32_t> ModelRow(uint32_t serverModelId, uint32_t nameOffset, cons
     for (size_t i = 0; i < model.geoBox.size(); i++) {
         row[MODEL_GEO_BOX + i] = Bits(model.geoBox[i]);
     }
+    row[MODEL_WORLD_EFFECT_SCALE] = Bits(STOCK_EFFECT_SCALE);
+    row[MODEL_ATTACHED_EFFECT_SCALE] = Bits(STOCK_EFFECT_SCALE);
     return row;
 }
 

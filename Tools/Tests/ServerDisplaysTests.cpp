@@ -55,7 +55,14 @@ TEST(ADisplayRowNamesItsModelAndScale) {
 
     CHECK(row.size() == ServerDisplays::DISPLAY_FIELDS);
     CHECK(row[0] == 58940 && row[1] == 3556 && AsFloat(row[4]) == 1.25f);
-    CHECK(row[2] == 0 && row[3] == 0 && row[5] == 0 && row[15] == 0);
+    CHECK(row[2] == 0 && row[3] == 0 && row[15] == 0);
+}
+
+// A placeholder that reaches a client is drawn from its own row, and alpha 0 there made the unit invisible.
+TEST(ADisplayRowIsOpaque) {
+    std::vector<uint32_t> row = ServerDisplays::DisplayRow(58940, 3556, 1.25f);
+
+    CHECK(row[5] == 255);
 }
 
 TEST(AModelRowCarriesRetailSizesAtTheServerColumns) {
@@ -71,7 +78,7 @@ TEST(AModelRowCarriesRetailSizesAtTheServerColumns) {
     CHECK(row[0] == 3556 && row[1] == 0 && row[2] == 9 && AsFloat(row[4]) == 1.5f);
     CHECK(AsFloat(row[14]) == 0.75f && AsFloat(row[15]) == 2.5f && AsFloat(row[16]) == 1.75f);
     CHECK(AsFloat(row[17]) == -1 && AsFloat(row[19]) == 0 && AsFloat(row[22]) == 3);
-    CHECK(row[23] == 0 && row[27] == 0);
+    CHECK(AsFloat(row[23]) == 1 && AsFloat(row[24]) == 1 && row[25] == 0 && row[27] == 0);
 }
 
 TEST(ModelInfoIsHalfTheWidthAndThePlayerReachScaled) {

@@ -11,7 +11,9 @@ namespace ServerDisplays {
 
 // Server-only placeholder rows that let a 3.3.5 worldserver spawn a creature with a retail display id the client
 // serves from CASC. The server reads only a display's model and scale, and its model's scale, collision height,
-// mount height and name (DBCfmt.h); the rest stays 0. The client keeps its stock rows, so these never ship to it.
+// mount height and name (DBCfmt.h). Alpha and the effect scales take stock values all the same: a client that is
+// given these rows draws them (a client DBC row wins over retail), and at 0 the unit is transparent. The client keeps
+// its stock rows, so these are not meant to ship to it.
 
 // Field counts of the 3.3.5 layouts (CreatureDisplayInfofmt, CreatureModelDatafmt).
 constexpr uint32_t DISPLAY_FIELDS = 16;
