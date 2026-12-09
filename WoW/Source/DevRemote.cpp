@@ -21,6 +21,7 @@
 #include "WoW/Source/DevRemoteJson.h"
 #include "WoW/Source/DevRemoteLog.h"
 #include "WoW/Source/DevRemoteWorld.h"
+#include "WoW/Source/DevStream.h"
 
 // One pipe per client process so wowctl can drive several clients at once.
 static const char* const PIPE_PREFIX = "\\\\.\\pipe\\wowdecomp-dev-";
@@ -260,8 +261,10 @@ static bool Dispatch(const std::string& request, std::string& response) {
     } else if (command == "objects") {
         float radius = static_cast<float>(SplitNumber(payload, rest));
         response = DevRemoteListObjects(radius, rest);
+    } else if (command == "stream") {
+        response = DevStreamCommand(payload);
     } else {
-        response = "error: unknown command '" + command + "' (expected lua, wait, console, state, objects, log or ping)\n";
+        response = "error: unknown command '" + command + "' (expected lua, wait, console, state, objects, log, stream or ping)\n";
     }
 
     return true;
@@ -352,6 +355,7 @@ static void ServePipe() {
 void DevRemoteInitialize() {
     DevRemoteLogInitialize();
     EventRegister(EVENT_ID_POLL, DevRemotePoll);
+    DevStreamInitialize();
     std::thread(ServePipe).detach();
 }
 
