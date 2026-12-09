@@ -23,8 +23,13 @@
 #include "WoW/Source/DevStreamReload.h"
 #include "WoW/Source/DevStreamWatch.h"
 
-// A file is handled once it has gone this long without another change.
+// A file is handled once it has gone this long without another change, and a batch waits until every waiting file
+// has: a converter writes a model, its skins and its textures one after another, and they belong in one batch.
 static const uint32_t QUIET_MS = 300;
+
+// Past this, files that are due are handled even though others still change or are held open (a file written
+// without pause): it is counted from when the longest waiting due file became due.
+static const uint32_t BATCH_HOLD_MAX_MS = 5000;
 
 // How often a file still held open by its writer is looked at again before it is given up on (about 15 s).
 static const uint32_t SETTLE_TRIES = 50;
@@ -64,8 +69,8 @@ struct Pending {
 struct Batch {
     bool reloadUi = false;
     bool world = false;
-    bool redrawUnits = false;
-    std::vector<const void*> evicted;
+    bool portraits = false;  // a unit or a texture it may draw with changed
+    DevStreamRedraw redraw;
 };
 
 static bool s_enabled = true;
@@ -175,11 +180,17 @@ static void CallHook(Kind kind, const std::string& name, const std::string& mess
     });
 }
 
-static std::string ApplyModel(const std::string& name, Batch& batch) {
-    uint32_t dropped = DevStreamEvictModel(name, batch.evicted);
+static std::string ApplyModel(const std::string& name, bool removed, Batch& batch) {
+    uint32_t dropped = DevStreamEvictModel(name, batch.redraw.evicted);
 
     if (!dropped) {
-        return "not loaded, the next use reads it";
+        if (removed || !DevStreamInWorld()) {
+            return "not loaded, the next use reads it";
+        }
+
+        // Not cached may mean it was missing: whatever drew a placeholder for it is made again from the new file.
+        batch.redraw.added.push_back(name);
+        return "not loaded, what in view uses it is made again";
     }
 
     // Doodads hold their models through the map: loading the map again makes them from the file.
@@ -191,7 +202,7 @@ static std::string ApplyTable(const std::string& name, Batch& batch) {
     std::string message;
 
     if (ClientDbReload(name.c_str(), message) && IsDisplayTable(name)) {
-        batch.redrawUnits = true;
+        batch.redraw.everyUnit = true;
     }
 
     return message;
@@ -207,12 +218,13 @@ static std::string ApplyWorld(const std::string& name, Batch& batch) {
 }
 
 // Handles one file and says what it did; what the batch needs once (a map load, ReloadUI) is left to Finish.
-static std::string Apply(const std::string& name, Kind kind, Batch& batch) {
+static std::string Apply(const std::string& name, Kind kind, bool removed, Batch& batch) {
     switch (kind) {
         case Kind::Texture: {
             uint32_t busy = 0;
             uint32_t atlas = 0;
             uint32_t reloaded = DevStreamReloadTexture(name, busy, atlas);
+            batch.portraits = batch.portraits || reloaded > 0;
             std::string message = std::to_string(reloaded) + " texture(s) read again";
             message += busy ? ", " + std::to_string(busy) + " still loading" : "";
             message += atlas ? ", " + std::to_string(atlas) + " in the UI atlas not read again" : "";
@@ -220,7 +232,7 @@ static std::string Apply(const std::string& name, Kind kind, Batch& batch) {
         }
 
         case Kind::Model:
-            return ApplyModel(name, batch);
+            return ApplyModel(name, removed, batch);
 
         case Kind::Interface:
             batch.reloadUi = true;
@@ -241,12 +253,22 @@ static std::string Apply(const std::string& name, Kind kind, Batch& batch) {
 }
 
 static void Finish(Batch& batch) {
-    if (!batch.evicted.empty() || batch.redrawUnits) {
-        uint32_t redrawn = DevStreamRedrawObjects(batch.evicted, batch.redrawUnits);
+    if (!batch.redraw.Empty()) {
+        uint32_t redrawn = DevStreamRedrawObjects(batch.redraw);
 
         if (redrawn) {
             Log(std::to_string(redrawn) + " object(s) in view made again");
+            batch.portraits = true;
         }
+    }
+
+    if (batch.portraits) {
+        DevStreamRedrawPortraits();
+    }
+
+    if (!batch.redraw.added.empty() && !batch.world && DevStreamPlaceholderDoodads()) {
+        Log("a doodad near the player draws the missing-model placeholder, loading the map again in case it is a new model");
+        batch.world = true;
     }
 
     if (batch.world && DevStreamReloadWorld()) {
@@ -259,9 +281,9 @@ static void Finish(Batch& batch) {
     }
 }
 
-static std::string Handle(const std::string& name, Batch& batch) {
+static std::string Handle(const std::string& name, bool removed, Batch& batch) {
     Kind kind = Classify(name);
-    std::string message = Apply(name, kind, batch);
+    std::string message = Apply(name, kind, removed, batch);
     Log(name + ": " + message);
     CallHook(kind, name, message);
     return message;
@@ -285,15 +307,19 @@ static bool Exists(const std::string& path, bool* directory) {
     return attributes != INVALID_FILE_ATTRIBUTES;
 }
 
-static void Enqueue(const Root& root, const std::string& relative, bool removed, uint32_t now) {
+// False for a file that is not queued.
+static bool Enqueue(const Root& root, const std::string& relative, bool removed, uint32_t now) {
     bool directory = false;
     Exists(root.path + relative, &directory);
 
-    if (directory) {
-        return;
+    // Editor swap and temp files and the like are never handled on their own (stream reload still takes them by
+    // name), and queued they would hold the batch of every real change next to them.
+    if (directory || Classify(root.prefix + relative) == Kind::Other) {
+        return false;
     }
 
     s_pending[DevStreamPathKey(root.prefix + relative)] = { root, relative, removed, now + QUIET_MS, 0 };
+    return true;
 }
 
 // Every file under root, or only those written within window when it is non-zero.
@@ -308,8 +334,7 @@ static uint32_t EnqueueTree(const Root& root, std::chrono::seconds window, uint3
             continue;
         }
 
-        Enqueue(root, DevStreamBackslashed(it->path().string().substr(root.path.size())), false, now);
-        queued++;
+        queued += Enqueue(root, DevStreamBackslashed(it->path().string().substr(root.path.size())), false, now) ? 1 : 0;
     }
 
     return queued;
@@ -404,14 +429,71 @@ static void TakeChanges(uint32_t now) {
     }
 }
 
+static bool IsDue(const Pending& pending, uint32_t now) {
+    return static_cast<int32_t>(now - pending.due) >= 0;
+}
+
+// A due file its writer still holds open waits another QUIET_MS, up to SETTLE_TRIES times. True if it waits.
+static bool PutOffIfHeldOpen(Pending& pending, uint32_t now) {
+    bool directory = false;
+    std::string path = pending.root.path + pending.relative;
+
+    if (!Exists(path, &directory) || Settled(path) || pending.tries + 1 >= SETTLE_TRIES) {
+        return false;
+    }
+
+    pending.tries++;
+    pending.due = now + QUIET_MS;
+    return true;
+}
+
+// Whether the files that are due should wait for the rest of the round: some file is still changing or still held
+// open, and the due files have not yet waited BATCH_HOLD_MAX_MS. Files are opened to look only when everything else is
+// ready, so a hold does not open every due file each frame.
+static bool HoldBatch(uint32_t now) {
+    bool changing = false;
+    uint32_t longest = 0;
+
+    for (const auto& entry : s_pending) {
+        const Pending& pending = entry.second;
+
+        if (!IsDue(pending, now)) {
+            changing = true;
+        } else {
+            uint32_t age = now - pending.due;
+            longest = age > longest ? age : longest;
+        }
+    }
+
+    if (longest >= BATCH_HOLD_MAX_MS) {
+        return false;
+    }
+
+    if (changing) {
+        return true;
+    }
+
+    bool heldOpen = false;
+
+    for (auto& entry : s_pending) {
+        heldOpen = PutOffIfHeldOpen(entry.second, now) || heldOpen;
+    }
+
+    return heldOpen;
+}
+
 // The due files that can be read, or that are gone; ones still being written wait.
 static std::vector<Pending> TakeDue(uint32_t now) {
     std::vector<Pending> due;
 
+    if (HoldBatch(now)) {
+        return due;
+    }
+
     for (auto it = s_pending.begin(); it != s_pending.end();) {
         Pending& pending = it->second;
 
-        if (static_cast<int32_t>(now - pending.due) < 0) {
+        if (!IsDue(pending, now)) {
             ++it;
             continue;
         }
@@ -456,12 +538,7 @@ static void ProcessDue(uint32_t now) {
             continue;
         }
 
-        // Editor temp files and the like: said only when asked for by name (stream reload).
-        if (Classify(name) == Kind::Other) {
-            continue;
-        }
-
-        Handle(name, batch);
+        Handle(name, pending.removed, batch);
     }
 
     Finish(batch);
@@ -469,7 +546,7 @@ static void ProcessDue(uint32_t now) {
 
 static std::string ReloadNow(const std::string& name) {
     Batch batch;
-    std::string message = Handle(DevStreamBackslashed(name), batch);
+    std::string message = Handle(DevStreamBackslashed(name), false, batch);
     Finish(batch);
     return message;
 }

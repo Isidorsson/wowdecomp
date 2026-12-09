@@ -5,24 +5,31 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <set>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DevStreamPath.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/UIUtil/PortraitButton.h"
 #include "WoW/Source/WorldClient/Map.h"
+#include "WoW/Source/WorldClient/MapDoodadDef.h"
 #include "WoW/Source/WorldClient/World.h"
 
 // Engine/Source/Services/Texture.cpp and Engine/Source/Model2/M2Cache.cpp, which WarcraftXL's reload calls too.
 uint32_t WarcraftXLReloadTextures(const char* name, uint32_t* busy, uint32_t* atlas);
 uint32_t WarcraftXLEvictModels(const char* leaf, void** out, uint32_t capacity);
+
+// What CM2Scene::CreateModel draws when a model file is missing (Spells\ErrorCube.mdx), as ModelLeaf names it.
+static const char* const PLACEHOLDER_LEAF = "errorcube.m2";
 
 // The most model files of one name dropped at once.
 static const uint32_t EVICT_MAX = 64;
@@ -121,11 +128,79 @@ static bool RemakeModel(CGObject_C* object) {
     return true;
 }
 
-uint32_t DevStreamRedrawObjects(const std::vector<const void*>& evicted, bool everyUnit) {
-    if (!DevStreamInWorld()) {
-        return 0;
+using Leaves = std::set<std::string>;
+
+static Leaves LeavesOf(const std::vector<std::string>& names) {
+    Leaves leaves;
+
+    for (const std::string& name : names) {
+        std::string leaf = ModelLeaf(name);
+
+        if (!leaf.empty()) {
+            leaves.insert(leaf);
+        }
     }
 
+    return leaves;
+}
+
+static bool IsAdded(const char* fileName, const Leaves& added) {
+    return fileName && !added.empty() && added.count(ModelLeaf(fileName));
+}
+
+static bool ModelIsAdded(CGObject_C* object, const Leaves& added) {
+    const char* fileName = nullptr;
+    return object->GetModelFileName(&fileName) && IsAdded(fileName, added);
+}
+
+static const char* MountModelName(const CGUnit_C* unit) {
+    CreatureDisplayInfoRec* displayInfo = g_creatureDisplayInfoDB.GetRecord(unit->m_mountDisplayId);
+    CreatureModelDataRec* modelData = displayInfo ? g_creatureModelDataDB.GetRecord(displayInfo->m_modelID) : nullptr;
+    return modelData ? modelData->m_modelName : nullptr;
+}
+
+// A mount that can be taken down and put up again as the client itself does: its display still resolves to a model,
+// and no dismount or mount transition is under way (the server may already have removed it).
+static bool MountCanBeRemade(const CGUnit_C* unit) {
+    bool dismounting = (unit->m_clientFlags & UNIT_CLIENT_FLAGS::UNIT_CLIENT_FLAG_DISMOUNT_PENDING) != 0;
+    bool current = unit->m_mountDisplayId == static_cast<int32_t>(unit->m_unit->m_unitFieldMountdisplayid);
+    return unit->m_mountModel && !dismounting && !unit->m_mountTransitionEffect && current && MountModelName(unit);
+}
+
+// The mount is the unit's parent model, so DrawsWith (which walks down from the unit) never reaches it.
+static bool MountUses(const CGUnit_C* unit, const DevStreamRedraw& redraw, const Leaves& added) {
+    const void* shared = unit->m_mountModel->m_shared;
+    bool evicted = std::find(redraw.evicted.begin(), redraw.evicted.end(), shared) != redraw.evicted.end();
+    return evicted || IsAdded(MountModelName(unit), added);
+}
+
+// A unit made again from its display. On a mount it follows the client's own order (CGUnit_C::PostReenable): mount
+// down, body made, mount up, because CreateUnitMount is what scales and poses the rider for the mount.
+static bool RedrawUnit(CGUnit_C* unit, const DevStreamRedraw& redraw, const Leaves& added) {
+    bool remount = MountCanBeRemade(unit);
+    bool mount = remount && MountUses(unit, redraw, added);
+    bool body = redraw.everyUnit || DrawsWith(unit->m_worldModel, redraw.evicted, 0) || ModelIsAdded(unit, added);
+
+    if (!body && !mount) {
+        return false;
+    }
+
+    if (remount) {
+        unit->DestroyUnitMount(0);
+    }
+
+    if (body) {
+        unit->UpdateDisplayInfo(1);
+    }
+
+    if (remount) {
+        unit->CreateUnitMount(0, 0);
+    }
+
+    return true;
+}
+
+static std::vector<WOWGUID> ObjectsInView() {
     std::vector<WOWGUID> guids;
     ClntObjMgrEnumVisibleObjects(CollectGuid, &guids);
     WOWGUID player = ClntObjMgrGetActivePlayer();
@@ -134,27 +209,55 @@ uint32_t DevStreamRedrawObjects(const std::vector<const void*>& evicted, bool ev
         guids.push_back(player);
     }
 
+    return guids;
+}
+
+uint32_t DevStreamRedrawObjects(const DevStreamRedraw& redraw) {
+    if (!DevStreamInWorld()) {
+        return 0;
+    }
+
+    Leaves added = LeavesOf(redraw.added);
     uint32_t redrawn = 0;
 
-    for (const WOWGUID& guid : guids) {
+    for (const WOWGUID& guid : ObjectsInView()) {
         CGObject_C* object = ClntObjMgrObjectPtr(guid, TYPE_OBJECT, __FILE__, __LINE__);
 
         if (!object) {
             continue;
         }
 
-        bool unit = object->m_typeId == ID_UNIT || object->m_typeId == ID_PLAYER;
-        bool uses = DrawsWith(object->m_worldModel, evicted, 0);
-
-        if (unit && (everyUnit || uses)) {
-            object->UpdateDisplayInfo(1);
-            redrawn++;
-        } else if (object->m_typeId == ID_GAMEOBJECT && uses && RemakeModel(object)) {
+        if (object->m_typeId == ID_UNIT || object->m_typeId == ID_PLAYER) {
+            redrawn += RedrawUnit(static_cast<CGUnit_C*>(object), redraw, added) ? 1 : 0;
+        } else if (object->m_typeId == ID_GAMEOBJECT && (DrawsWith(object->m_worldModel, redraw.evicted, 0) || ModelIsAdded(object, added)) && RemakeModel(object)) {
             redrawn++;
         }
     }
 
     return redrawn;
+}
+
+bool DevStreamPlaceholderDoodads() {
+    if (!DevStreamInWorld()) {
+        return false;
+    }
+
+    // The hash holds every placed doodad; doodadDefList only those still waiting to be prepared.
+    for (CMapDoodadDef* doodad = CMap::doodadDefHash.Head(); doodad; doodad = CMap::doodadDefHash.Next(doodad)) {
+        const CM2Shared* shared = doodad->m_model ? doodad->m_model->m_shared : nullptr;
+
+        if (shared && ModelLeaf(shared->m_fileName) == PLACEHOLDER_LEAF) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void DevStreamRedrawPortraits() {
+    if (DevStreamInWorld()) {
+        UpdateAllPortraits();
+    }
 }
 
 void DevStreamReloadInterface() {
@@ -227,8 +330,15 @@ uint32_t DevStreamEvictModel(const std::string& name, std::vector<const void*>& 
     return 0;
 }
 
-uint32_t DevStreamRedrawObjects(const std::vector<const void*>& evicted, bool everyUnit) {
+uint32_t DevStreamRedrawObjects(const DevStreamRedraw& redraw) {
     return 0;
+}
+
+bool DevStreamPlaceholderDoodads() {
+    return false;
+}
+
+void DevStreamRedrawPortraits() {
 }
 
 void DevStreamReloadInterface() {

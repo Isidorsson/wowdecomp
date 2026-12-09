@@ -16,9 +16,31 @@ uint32_t DevStreamReloadTexture(const std::string& name, uint32_t& busy, uint32_
 // files to evicted for DevStreamRedrawObjects.
 uint32_t DevStreamEvictModel(const std::string& name, std::vector<const void*>& evicted);
 
-// Units, players and game objects in view drawn with one of the evicted files, made again; with everyUnit, every unit
-// and player in view too (after a display table changed). The active player is always looked at. Returns how many.
-uint32_t DevStreamRedrawObjects(const std::vector<const void*>& evicted, bool everyUnit);
+struct DevStreamRedraw {
+    // Cached model files dropped by DevStreamEvictModel.
+    std::vector<const void*> evicted;
+    // Models (or their skins) that were not cached: an object whose file was missing draws a placeholder instead.
+    std::vector<std::string> added;
+    // Every unit and player in view, after a display table changed.
+    bool everyUnit = false;
+
+    bool Empty() const {
+        return evicted.empty() && added.empty() && !everyUnit;
+    }
+};
+
+// Units, players, their mounts and game objects in view that draw one of the evicted files or whose model is one of
+// the added ones, made again; with everyUnit, every unit and player in view too. The active player is always looked
+// at. Returns how many.
+uint32_t DevStreamRedrawObjects(const DevStreamRedraw& redraw);
+
+// Whether a doodad of the loaded map draws the missing-model placeholder. A doodad keeps no name of the file it wanted,
+// so a new model may be the one it lacks, and only loading the map again can tell.
+bool DevStreamPlaceholderDoodads();
+
+// Every portrait drawn again from the unit's current model. The client keeps a creature's portrait per display and
+// never draws it again on its own, so a remade unit would go on showing the old one.
+void DevStreamRedrawPortraits();
 
 // ReloadUI in the world, the glue screens reloaded outside it.
 void DevStreamReloadInterface();
