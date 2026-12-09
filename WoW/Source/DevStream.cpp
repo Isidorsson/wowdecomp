@@ -15,6 +15,7 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "WoW/Common/TextureCache.h"
 #include "WoW/Source/DB/DBClient/DBCacheRefresh.h"
 #include "WoW/Source/DB/DBClient/DBClientReload.h"
 #include "WoW/Source/DevRemoteLog.h"
@@ -241,18 +242,30 @@ static std::string ApplyWorld(const std::string& name, Batch& batch) {
 }
 
 // Handles one file and says what it did; what the batch needs once (a map load, ReloadUI) is left to Finish.
+static std::string ApplyTexture(const std::string& name, Batch& batch) {
+    uint32_t busy = 0;
+    uint32_t atlas = 0;
+    uint32_t reloaded = DevStreamReloadTexture(name, busy, atlas);
+    batch.portraits = batch.portraits || reloaded > 0;
+    std::string message = std::to_string(reloaded) + " texture(s) read again";
+    message += busy ? ", " + std::to_string(busy) + " still loading" : "";
+    message += atlas ? ", " + std::to_string(atlas) + " in the UI atlas changed size or format, not read again (a ReloadUI takes them)" : "";
+
+    // A character's skin, hair and armor pieces are pasted into one texture per character from their own cache:
+    // read again there, the characters in view are made again to paste them anew.
+    uint32_t pieces = 0;
+    uint32_t refused = 0;
+    TextureCacheReloadFile(name.c_str(), pieces, refused);
+    batch.redraw.everyUnit = batch.redraw.everyUnit || pieces > 0;
+    message += pieces ? ", " + std::to_string(pieces) + " character texture(s) read again" : "";
+    message += refused ? ", " + std::to_string(refused) + " character texture(s) still loading or changed size or format, not read again (a relog takes them)" : "";
+    return message;
+}
+
 static std::string Apply(const std::string& name, Kind kind, bool removed, Batch& batch) {
     switch (kind) {
-        case Kind::Texture: {
-            uint32_t busy = 0;
-            uint32_t atlas = 0;
-            uint32_t reloaded = DevStreamReloadTexture(name, busy, atlas);
-            batch.portraits = batch.portraits || reloaded > 0;
-            std::string message = std::to_string(reloaded) + " texture(s) read again";
-            message += busy ? ", " + std::to_string(busy) + " still loading" : "";
-            message += atlas ? ", " + std::to_string(atlas) + " in the UI atlas changed size or format, not read again (a ReloadUI takes them)" : "";
-            return message;
-        }
+        case Kind::Texture:
+            return ApplyTexture(name, batch);
 
         case Kind::Model:
             return ApplyModel(name, removed, batch);

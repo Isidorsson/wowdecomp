@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <new>
 #include "WoW/Common/TextureCache.h"
 #include "Engine/Source/Base/ObjectAlloc.h"
@@ -285,4 +286,85 @@ HTEXTURECACHE TextureCacheCreateTexture(const char* fileName) {
     entry->m_refCount++;
 
     return entry;
+}
+
+// Same size and encoding give the same mip offsets, so a paste that read one buffer's header and the other's mips
+// still reads within bounds.
+static bool SameShape(const BLPHeader& a, const BLPHeader& b) {
+    return a.m_width == b.m_width && a.m_height == b.m_height && a.m_colorEncoding == b.m_colorEncoding
+        && a.m_alphaSize == b.m_alphaSize && a.m_preferredFormat == b.m_preferredFormat && a.m_hasMips == b.m_hasMips
+        && memcmp(a.m_mipSizes, b.m_mipSizes, sizeof(a.m_mipSizes)) == 0;
+}
+
+static void* ReadWholeFile(const char* fileName, uint32_t& size) {
+    SFileImpl* file = nullptr;
+
+    if (!SFile::OpenEx(nullptr, fileName, 0, &file) || !file) {
+        return nullptr;
+    }
+
+    size = SFileGetFileSize(file, nullptr);
+    void* data = size >= sizeof(BLPHeader) ? SMemAlloc(size, __FILE__, __LINE__, 0) : nullptr;
+
+    if (data && !SFileReadFile(file, data, size, nullptr, nullptr, 0)) {
+        SMemFree(data, __FILE__, __LINE__, 0);
+        data = nullptr;
+    }
+
+    SFileCloseFile(file);
+    return data;
+}
+
+static void ReloadEntry(CACHEENTRY* entry, uint32_t& reloaded, uint32_t& refused) {
+    if (entry->m_asyncObject) {
+        refused++;
+        return;
+    }
+
+    // Missing at its first load: loaded on its next use, now that the file is there.
+    if (!entry->m_data) {
+        entry->m_loadFailed = 0;
+        reloaded++;
+        return;
+    }
+
+    uint32_t size = 0;
+    BLPHeader* data = static_cast<BLPHeader*>(ReadWholeFile(entry->m_fileName, size));
+
+    if (!data || memcmp(&data->m_magic, &entry->m_data->m_magic, sizeof(data->m_magic)) != 0 || !SameShape(*data, *entry->m_data)) {
+        if (data) {
+            SMemFree(data, __FILE__, __LINE__, 0);
+        }
+
+        refused++;
+        return;
+    }
+
+    // The old data is left allocated: the component thread may be pasting from it right now.
+    entry->m_data = data;
+    entry->m_size = size;
+    reloaded++;
+}
+
+void TextureCacheReloadFile(const char* fileName, uint32_t& reloaded, uint32_t& refused) {
+    char stem[260];
+    SStrCopy(stem, fileName, sizeof(stem));
+    size_t length = SStrLen(stem);
+
+    if (length > 4 && SStrCmpI(stem + length - 4, ".blp", 4) == 0) {
+        stem[length - 4] = '\0';
+    }
+
+    // Item textures are cached with their .blp, CharSections names may be without it.
+    CACHEENTRY* entry = s_cacheTable.Ptr(SStrHash(fileName, 0, 0), s_cacheKey);
+
+    if (entry) {
+        ReloadEntry(entry, reloaded, refused);
+    }
+
+    entry = SStrLen(stem) != length ? s_cacheTable.Ptr(SStrHash(stem, 0, 0), s_cacheKey) : nullptr;
+
+    if (entry) {
+        ReloadEntry(entry, reloaded, refused);
+    }
 }

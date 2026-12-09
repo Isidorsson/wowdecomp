@@ -39,4 +39,9 @@ BlpPalPixel* TextureCacheGetPal(HTEXTURECACHE handle);
 int32_t TextureCacheHasMips(HTEXTURECACHE handle);
 void TextureCacheResetLoadCount();
 
+// Dev streaming: reads a cached file again in place (fileName with or without .blp), counting into reloaded the
+// entries read again or due to load now that the file exists, and into refused those held back: still loading, or
+// changed in size or format, which the component thread could be pasting from.
+void TextureCacheReloadFile(const char* fileName, uint32_t& reloaded, uint32_t& refused);
+
 #endif
