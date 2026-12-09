@@ -25,7 +25,8 @@ bool ReadShadingTables(const std::vector<uint8_t>& m2, ShadingTables& tables, st
 
 // Points every batch at the combiner and coordinate pairs its retail shader or effect base encodes. Effects
 // with textures past their base get one batch per further texture right after the base, on the same submesh.
-bool ShadeBatches(std::vector<uint8_t>& skin, const ShadingTables& tables, std::string& error);
+// origins, when given, holds a value per batch and gets one per batch made, each its base's.
+bool ShadeBatches(std::vector<uint8_t>& skin, const ShadingTables& tables, std::vector<uint32_t>* origins, std::string& error);
 
 // A 3.3.5 two-texture batch draws its second texture with UV2 (Diffuse_T1_T2), so UV1 is copied into UV2 on
 // the vertices of batches that sample UV1 twice, unless a batch or pass of any view reads UV2 on them (those

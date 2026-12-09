@@ -236,6 +236,27 @@ Retail models (MD21, versions 272 to 274) become MD20 version 264. Among other t
 
 On a survey of 1,376 retail creature models, 5 skins are still refused, all of them a multi-texture shader case.
 
+### Edge fade
+
+Retail effects 19, 21, 25 and 33 fade a batch toward its silhouette, by how squarely its surface faces the eye. A batch
+whose second flags carry 0x8 takes its numbers from the model's `EDGF` chunk; the others fade by the older programs'
+curve. The converter resolves each batch's fade on the view's original skin, follows it through the bone split and the
+effect passes, and writes every view's fading batches after the converted model and before the physics rig
+(`Engine/Source/Model2/M2EdgeFade.h`, ported from wxl-modern-m2's `render/EdgeFade.hpp`).
+
+The client draws the fade (`Engine/Source/Model2/M2EdgeFadeDraw.h`). When a skin loads, each fading batch's stock
+effect is swapped for one that keeps its pixel program and replaces Diffuse_T1, Diffuse_T1_T2 or Diffuse_Env with
+`Programs/EdgeFadeVertex.hlsl` (ported from wxl-modern-m2's `programs/ModelFade.hlsl`), which scales the vertex colour
+by the fade. Alpha and Add blends fade the alpha; NoAlphaAdd and BlendAdd fade the colour too; opaque, alpha-keyed and
+Mod blends do not fade. Merged geometry keeps batches of different fades apart. It needs a device that runs vs_3_0 and ps_3_0
+programs; elsewhere the batches draw as before. `modelEdgeFade`: 0 off, 1 on (the default), 2 only the batches
+with an `EDGF` record. Models loaded while it is 0 keep their stock effects.
+
+Not confirmed, taken from upstream's reading (retail's code is not available): a flagged batch takes the record whose
+index is the number of flagged batches before it in its skin, the last when it is past them; a record's first three
+floats are the dot product of full opacity, the one the fade starts at, and the exponent; the older curve is
+`saturate(2.7 d^2 - 0.4)`, written as retail's most common record (start 0.385, full 0.72, exponent 1.22).
+
 ### Physics (capes, plumes, chains)
 
 A retail model with physics (a PFDC chunk, or the `.phys` file its PFID names) has its moving bones baked into the

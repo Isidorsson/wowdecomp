@@ -336,9 +336,10 @@ static bool AppendPiece(const SkinData& data, const SectionPiece& piece, uint32_
 }
 
 // Every batch once per piece of its submesh, in the original batch order. A batch whose geoset index repeats its
-// submesh index keeps doing so.
-static std::vector<uint8_t> RepeatBatches(const SkinData& data, const std::vector<SectionPiece>& pieces) {
+// submesh index keeps doing so. madeFrom gets the batch each one repeats.
+static std::vector<uint8_t> RepeatBatches(const SkinData& data, const std::vector<SectionPiece>& pieces, std::vector<uint32_t>& madeFrom) {
     std::vector<uint8_t> batches;
+    madeFrom.clear();
     for (uint32_t b = 0; b < data.batches.count; b++) {
         size_t at = data.batches.At(b, BATCH_SIZE);
         std::vector<uint8_t> batch(data.skin.begin() + at, data.skin.begin() + at + BATCH_SIZE);
@@ -355,17 +356,20 @@ static std::vector<uint8_t> RepeatBatches(const SkinData& data, const std::vecto
                 Put<uint16_t>(batch, BatchAt::GEOSET, i);
             }
             batches.insert(batches.end(), batch.begin(), batch.end());
+            madeFrom.push_back(b);
             placed = true;
         }
 
         if (!placed) {
             batches.insert(batches.end(), batch.begin(), batch.end());
+            madeFrom.push_back(b);
         }
     }
     return batches;
 }
 
-bool SplitSections(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, const BoneWindowPlan& plan, uint32_t view, std::string& error) {
+bool SplitSections(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, const BoneWindowPlan& plan, uint32_t view, std::vector<uint32_t>* origins,
+    std::string& error) {
     if (view >= plan.views.size() || plan.views[view].empty()) {
         return true;
     }
@@ -388,7 +392,18 @@ bool SplitSections(std::vector<uint8_t>& skin, const std::vector<uint8_t>& m2, c
         return Fail(error, TOO_MANY_VERTICES);
     }
 
-    std::vector<uint8_t> batches = RepeatBatches(data, pieces);
+    std::vector<uint32_t> madeFrom;
+    std::vector<uint8_t> batches = RepeatBatches(data, pieces, madeFrom);
+    if (origins) {
+        if (origins->size() != data.batches.count) {
+            return Fail(error, "the batches' origins do not match the batches");
+        }
+        for (uint32_t& from : madeFrom) {
+            from = (*origins)[from];
+        }
+        *origins = std::move(madeFrom);
+    }
+
     std::vector<uint8_t> rebuilt = skin;
     auto point = [&](size_t header, uint32_t count, const std::vector<uint8_t>& bytes) {
         Put<uint32_t>(rebuilt, header, count);
@@ -436,7 +451,7 @@ void ReportBoneWindows(const std::vector<uint8_t>& m2, const std::vector<std::ve
         std::string limit = std::to_string(ViewBonePalette(view, views)) + " bones view " + std::to_string(view) + " of a " + std::to_string(views) + "-view model allows";
         std::vector<uint8_t> skin = skins[view];
         std::string error;
-        if (!SplitSections(skin, m2, plan, view, error)) {
+        if (!SplitSections(skin, m2, plan, view, nullptr, error)) {
             warnings.push_back(scope + " use more than the " + limit + ", and splitting them by bone failed: " + error);
             continue;
         }

@@ -1,3 +1,4 @@
+#include "Engine/Source/Model2/M2EdgeFade.h"
 #include "Engine/Source/Retail/RetailBoneWindows.h"
 #include "Engine/Source/Retail/RetailModel.h"
 #include "Tools/Tests/Check.h"
@@ -348,6 +349,20 @@ TEST(TheBatchesOfASplitSubmeshAreRepeatedPerPieceInOrder) {
         repeated &= section == i % pieces && GetU16(skin, batch + 0x06) == section && skin[batch + 1] == (i < pieces ? 1 : 7);
     }
     CHECK(repeated);
+}
+
+TEST(EveryPieceOfASplitEdgeFadeBatchCarriesItsFade) {
+    Strip strip = MakeStrip(60, 1, 0, { SkinBatch(0, 0, 1), SkinBatch(0, 0x8013, 1) });
+    ConvertedModel model = ModelOf(strip, ReaderOf(strip));
+    uint32_t pieces = model.skinBytes.size() == 1 ? Sections(model.skinBytes[0]) : 0;
+    M2EdgeFade::Carried carried;
+
+    CHECK(pieces >= 3 && M2EdgeFade::Find(model.m2.data(), model.m2.size(), carried));
+    bool faded = true;
+    for (uint32_t batch = 0; batch < 2 * pieces; batch++) {
+        faded &= M2EdgeFade::FadeOf(carried, 0, batch).Fades() == (batch >= pieces);
+    }
+    CHECK(faded);
 }
 
 TEST(TheFullViewOfAFourViewModelKeepsItsWideWindows) {

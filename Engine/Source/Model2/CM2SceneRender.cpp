@@ -22,6 +22,7 @@
 #include "WarcraftXL/Seams.h"
 #include "Engine/Source/Model2/M2ParticleLayers.h"
 #include "Engine/Source/Model2/M2DepthFade.h"
+#include "Engine/Source/Model2/M2EdgeFadeDraw.h"
 #include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2RibbonCurve.h"
 #include "Engine/Source/Model2/M2TextureStages.h"
@@ -485,6 +486,8 @@ void CM2SceneRender::DrawBatch() {
     int32_t sharedVertices = this->m_curModel->m_shared->m_data->m_bones.m_count == 1 && (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_SINGLE_BONE_SHARED_VERTICES);
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+    // Not in the original: the edge fade (M2EdgeFadeDraw.h), after the bones, which may fill the registers up to c255.
+    M2EdgeFadeDraw::SetRows(this);
     // Not in the original: a flat spell sheet laid on the ground draws offscreen first (M2GroundConform.h).
     const bool conformed = M2GroundConform::Begin(this);
     // Not in the original: the depth fade (M2DepthFade.h).
@@ -675,6 +678,8 @@ void CM2SceneRender::DrawBatchDoodad(M2Element* elements, uint32_t* indices) {
 
                 GxBonePaletteSet(s_paletteBones, static_cast<uint32_t>(bones - s_paletteBones));
                 CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+                // Not in the original: the edge fade (M2EdgeFadeDraw.h), after the instances' bones.
+                M2EdgeFadeDraw::SetRows(this);
 
                 batch.m_count = instances * this->m_curSkinSection->m_indexCount;
                 GxDrawIndexRange(&batch, 0, instances * this->m_curShared->m_skinData->m_vertices.m_count - 1);
@@ -708,6 +713,8 @@ void CM2SceneRender::DrawBatchDoodad(M2Element* elements, uint32_t* indices) {
 
             g_theGxDevicePtr->ShaderConstantsUnlock(GxSh_Vertex, 31, 3 * registers);
             CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+            // Not in the original: the edge fade (M2EdgeFadeDraw.h), after the instances' bones.
+            M2EdgeFadeDraw::SetRows(this);
 
             batch.m_count = instances * this->m_curSkinSection->m_indexCount;
             GxDrawIndexRange(&batch, 0, instances * this->m_curShared->m_skinData->m_vertices.m_count - 1);
