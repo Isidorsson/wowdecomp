@@ -150,6 +150,9 @@ static const _ARGLIST s_wowArgList[] = {
     { 0, CMD_CONSOLE, "console", nullptr },
     { 0x20000, CMD_GX_OVERRIDE, "gxoverride", nullptr },
     { 0, CMD_VULKAN, "vulkan", nullptr },
+#if defined(WOWDECOMP_DEV_REMOTE)
+    { SCMD_TYPE_NUMBER, CMD_FPS_CAP, "fpscap", nullptr },
+#endif
 };
 
 // STATIC: 0x00AB6164

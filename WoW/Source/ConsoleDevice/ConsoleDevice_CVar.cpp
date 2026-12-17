@@ -276,6 +276,24 @@ static bool CVGxOverrideCallback(CVar* var, const char* oldValue, const char* va
     return true;
 }
 
+#if defined(WOWDECOMP_DEV_REMOTE)
+// Not in the original; dev builds only. Lowers a limit the maxFPS or maxFPSBk CVar asks for to the -fpscap launch
+// value, leaving the CVar alone, so the cap lasts only as long as the process and never reaches Config.wtf.
+static uint32_t ApplyDevFpsCap(uint32_t limit) {
+    uint32_t cap = SCmdGetNum(CMD_FPS_CAP);
+
+    if (cap == 0) {
+        return limit;
+    }
+
+    if (cap <= 7) {
+        cap = 8;
+    }
+
+    return limit == 0 || limit > cap ? cap : limit;
+}
+#endif
+
 // VERIFY: b867ad47 auto
 // OFFSET: 0x00769830
 static bool CVGxMaxFPSCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
@@ -284,6 +302,10 @@ static bool CVGxMaxFPSCallback(CVar* var, const char* oldValue, const char* valu
     if (maxFPS >= 1 && maxFPS <= 7) {
         maxFPS = 8;
     }
+
+#if defined(WOWDECOMP_DEV_REMOTE)
+    maxFPS = ApplyDevFpsCap(maxFPS);
+#endif
 
     GxSetMaxFPS(maxFPS);
 
@@ -298,6 +320,10 @@ static bool CVGxMaxFPSBkCallback(CVar* var, const char* oldValue, const char* va
     if (maxFPSBk >= 1 && maxFPSBk <= 7) {
         maxFPSBk = 8;
     }
+
+#if defined(WOWDECOMP_DEV_REMOTE)
+    maxFPSBk = ApplyDevFpsCap(maxFPSBk);
+#endif
 
     GxSetMaxFPSBk(maxFPSBk);
 

@@ -62,6 +62,10 @@ enum WOWCMDOPT {
     CMD_GX_OVERRIDE = 39,
     // WarcraftXL's Vulkan device (-vulkan), after the ids WoW uses.
     CMD_VULKAN = 40,
+#if defined(WOWDECOMP_DEV_REMOTE)
+    // Dev builds only (-fpscap N): a frame rate limit that is never written to Config.wtf, for wowctl's pool clients.
+    CMD_FPS_CAP = 41,
+#endif
 };
 
 // How OpenArchives treats each ARCHIVEINFO entry (inferred names): required
