@@ -7,6 +7,7 @@
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Os/System.h"
+#include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
 
 // STATIC: 0x00CA19F4
@@ -254,15 +255,34 @@ int32_t CVar::Load(HOSFILE file) {
     return result;
 }
 
+// Clients that start together share one settings file. The original opens it for itself alone, so all but one of them
+// ran on default settings, and could save those over the real ones. Readers share it; a client saving it is waited for.
+static HOSFILE OpenForLoad(const char* path) {
+    const uint32_t attempts = 50;
+    const uint32_t pauseMs = 20;
+
+    for (uint32_t i = 0; i < attempts; i++) {
+        HOSFILE file = OsCreateFile(path, OS_GENERIC_READ, OS_FILE_SHARE_READ, OS_OPEN_EXISTING, OS_FILE_ATTRIBUTE_NORMAL, OS_FILE_TYPE_ANY);
+
+        if (file != OS_INVALID_FILE || !OsFileExists(path)) {
+            return file;
+        }
+
+        OsSleep(pauseMs);
+    }
+
+    return OS_INVALID_FILE;
+}
+
 // VERIFY: 79f447f6 auto
 // OFFSET: 0x00766530
 int32_t CVar::Load(const char* fileName) {
-    HOSFILE file = OsCreateFile(fileName, OS_GENERIC_READ, 0, OS_OPEN_EXISTING, OS_FILE_ATTRIBUTE_NORMAL, OS_FILE_TYPE_ANY);
+    HOSFILE file = OpenForLoad(fileName);
 
     if (file == OS_INVALID_FILE) {
         char path[260];
         SStrPrintf(path, sizeof(path), "WTF\\%s", fileName);
-        file = OsCreateFile(path, OS_GENERIC_READ, 0, OS_OPEN_EXISTING, OS_FILE_ATTRIBUTE_NORMAL, OS_FILE_TYPE_ANY);
+        file = OpenForLoad(path);
 
         if (file == OS_INVALID_FILE) {
             return 0;
