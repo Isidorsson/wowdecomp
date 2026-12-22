@@ -42,6 +42,26 @@ bool Blizzard::Streaming::s_streamingReady;
 // STATIC: 0x00B38181
 bool Blizzard::Streaming::s_isStreamingTrial;
 
+// Folders no game file name leads into, which can hold hundreds of thousands of files: a patch that is a folder (opened
+// as an archive and read through its own path), one renamed to turn it off (patch-X.MPQ.off), and the retail store.
+static bool IsUnlistedFolder(const System_SFile2::ScanDirCookie* cookie, const char* name) {
+    const char* archive = Blizzard::String::FindI(name, ".mpq", 0x7FFFFFFF);
+
+    if (archive && (!archive[4] || archive[4] == '.')) {
+        return true;
+    }
+
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    uint32_t dataLength = static_cast<uint32_t>(Blizzard::String::Length(System_SFile2::s_dataPath));
+
+    return dataLength && !cookie->m_prefix[0] && cookie->m_rootLength >= dataLength
+        && Blizzard::String::EqualI(&cookie->m_root[cookie->m_rootLength - dataLength], System_SFile2::s_dataPath)
+        && Blizzard::String::EqualI(name, "Retail");
+#else
+    return false;
+#endif
+}
+
 // VERIFY: 19d4f174 manual
 // OFFSET: 0x00424280
 bool Blizzard::Streaming::ScanDirectoryForManifest(const Blizzard::File::ProcessDirParms& parms) {
@@ -52,7 +72,7 @@ bool Blizzard::Streaming::ScanDirectoryForManifest(const Blizzard::File::Process
     char* relative = &path[cookie->m_rootLength];
 
     if (parms.m_isDir) {
-        if (Blizzard::String::EqualI(parms.m_filename, ".svn")) {
+        if (Blizzard::String::EqualI(parms.m_filename, ".svn") || IsUnlistedFolder(cookie, parms.m_filename)) {
             return true;
         }
 
