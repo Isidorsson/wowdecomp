@@ -1205,14 +1205,15 @@ int32_t OsInputGet(OSINPUT* id, int32_t* param0, int32_t* param1, int32_t* param
         OsPollJoysticks(s_appActive);
 
         MSG msg;
-        BOOL available = PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
 
         while (s_queueHead == s_queueTail) {
-            if (!available) {
+            // Not the original's peek and then GetMessageA: a peeked WM_PAINT is gone when the window is
+            // validated in between (Wine, on a resize), and GetMessageA then blocks until another message.
+            if (!PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
                 return 0;
             }
 
-            if (!GetMessageA(&msg, nullptr, 0, 0)) {
+            if (msg.message == WM_QUIT) {
                 *id = OS_INPUT_SHUTDOWN;
                 return 1;
             }
@@ -1223,12 +1224,6 @@ int32_t OsInputGet(OSINPUT* id, int32_t* param0, int32_t* param1, int32_t* param
 
             TranslateMessage(&msg);
             DispatchMessageA(&msg);
-
-            if (s_queueHead != s_queueTail) {
-                break;
-            }
-
-            available = PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
         }
     }
 
