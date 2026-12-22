@@ -300,6 +300,66 @@ static int32_t Script_GetSelectedClass(lua_State* L) {
     return 6;
 }
 
+// Not in the original: the name of a choice in BarberShopStyle.dbc, nullptr for one without (faces, hair colors).
+static const char* CustomizationChoiceName(const ComponentData& data, CHAR_CUSTOMIZATION_TYPE type, int32_t choice) {
+    int32_t style;
+
+    switch (type) {
+        case CHAR_CUSTOMIZATION_SKIN: style = BARBER_SHOP_SKIN_COLOR; break;
+        case CHAR_CUSTOMIZATION_HAIR_STYLE: style = BARBER_SHOP_HAIR_STYLE; break;
+        case CHAR_CUSTOMIZATION_FACIAL_FEATURE: style = BARBER_SHOP_FACIAL_HAIR; break;
+        default: return nullptr;
+    }
+
+    for (int32_t i = 0; i < g_barberShopStyleDB.m_numRecords; i++) {
+        const BarberShopStyleRec* rec = g_barberShopStyleDB.GetRecordByIndex(i);
+
+        if (rec && rec->m_type == style && rec->m_data == choice && rec->m_race == static_cast<int32_t>(data.m_preferences.m_raceID)
+            && (rec->m_sex == static_cast<int32_t>(data.m_preferences.m_sexID) || rec->m_sex == -1)) {
+            return rec->m_displayName;
+        }
+    }
+
+    return nullptr;
+}
+
+// Not in the original, which answers nothing: CycleCharCustomization(index, delta[, choice]) returns the choice now
+// shown, then the name of the choice asked for. A delta of 0 only reads. ForeverUI's creation screen needs both for
+// its lists and color swatches.
+static int32_t PushCustomizationChoice(lua_State* L, CHAR_CUSTOMIZATION_TYPE type) {
+    if (!CCharacterCreation::m_character) {
+        return 0;
+    }
+
+    const ComponentData& data = CCharacterCreation::m_character->m_data;
+    int32_t shown;
+
+    switch (type) {
+        case CHAR_CUSTOMIZATION_SKIN: shown = data.m_preferences.m_skinID; break;
+        case CHAR_CUSTOMIZATION_FACE: shown = data.m_preferences.m_faceId; break;
+        case CHAR_CUSTOMIZATION_HAIR_STYLE: shown = data.m_preferences.m_hairStyleId; break;
+        case CHAR_CUSTOMIZATION_HAIR_COLOR: shown = data.m_preferences.m_hairColorId; break;
+        case CHAR_CUSTOMIZATION_FACIAL_FEATURE: shown = data.m_preferences.m_facialHairId; break;
+        default: return 0;
+    }
+
+    lua_pushnumber(L, shown);
+
+    if (!lua_isnumber(L, 3)) {
+        return 1;
+    }
+
+    const char* name = CustomizationChoiceName(data, type, static_cast<int32_t>(lua_tonumber(L, 3)));
+
+    if (name) {
+        lua_pushstring(L, name);
+    } else {
+        lua_pushnil(L);
+    }
+
+    return 2;
+}
+
 // VERIFY: 8c236267 manual
 // OFFSET: 0x004E0B50
 static int32_t Script_CycleCharCustomization(lua_State* L) {
@@ -311,7 +371,7 @@ static int32_t Script_CycleCharCustomization(lua_State* L) {
     CHAR_CUSTOMIZATION_TYPE type = static_cast<CHAR_CUSTOMIZATION_TYPE>(static_cast<int32_t>(lua_tonumber(L, 1)) - 1);
     int32_t delta = static_cast<int32_t>(lua_tonumber(L, 2));
     CCharacterCreation::CycleCharCustomization(type, delta);
-    return 0;
+    return PushCustomizationChoice(L, type);
 }
 
 // VERIFY: e5380494 auto
