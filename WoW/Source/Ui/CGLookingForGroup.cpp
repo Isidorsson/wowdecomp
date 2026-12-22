@@ -35,7 +35,7 @@ static const ROLE_FLAGS_8 s_classRoles[NUM_CLASSES] = {
     static_cast<ROLE_FLAGS_8>(LEADER | HEALER | DAMAGER),        // CLASS_SHAMAN
     static_cast<ROLE_FLAGS_8>(LEADER | DAMAGER),                 // CLASS_MAGE
     static_cast<ROLE_FLAGS_8>(LEADER | DAMAGER),                 // CLASS_WARLOCK
-    ROLE8_NONE,                                               // Unused class ID 10
+    static_cast<ROLE_FLAGS_8>(LEADER | DAMAGER),                 // CLASS_WAYFARER
     static_cast<ROLE_FLAGS_8>(LEADER | TANK | HEALER | DAMAGER), // CLASS_DRUID
 };
 

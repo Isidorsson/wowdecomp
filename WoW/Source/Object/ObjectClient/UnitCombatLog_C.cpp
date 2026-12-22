@@ -2042,6 +2042,12 @@ void SendHealEvent(int32_t event, const WOWGUID& source, const WOWGUID& dest, co
     }
 }
 
+// The name of a unit's power, for combat text.
+static const char* GetUnitPowerString(const WOWGUID& guid, int32_t powerType) {
+    CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
+    return GetPowerString(static_cast<POWER_TYPE>(powerType), unit ? unit->m_unit->m_classID : 0);
+}
+
 // VERIFY: f15c546c manual
 // OFFSET: 0x00750A90
 void SendEnergizeEvent(int32_t event, const WOWGUID& source, const WOWGUID& dest, const SpellRec* spell, int32_t powerType, int32_t amount, uint32_t timeOffset) {
@@ -2053,7 +2059,7 @@ void SendEnergizeEvent(int32_t event, const WOWGUID& source, const WOWGUID& dest
     QueueCombatLogEntry(entry, timeOffset);
 
     if (s_combatTextActiveUnit == dest) {
-        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[event == COMBAT_LOG_EVENT::COMBAT_LOG_EVENT_SPELL_PERIODIC_ENERGIZE ? COMBAT_TEXT_TYPE::COMBAT_TEXT_PERIODIC_ENERGIZE : COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], value, GetPowerString(static_cast<POWER_TYPE>(powerType)));
+        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[event == COMBAT_LOG_EVENT::COMBAT_LOG_EVENT_SPELL_PERIODIC_ENERGIZE ? COMBAT_TEXT_TYPE::COMBAT_TEXT_PERIODIC_ENERGIZE : COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], value, GetUnitPowerString(dest, powerType));
     }
 }
 
@@ -2071,11 +2077,11 @@ void AddPowerDrainEntry(int32_t event, const WOWGUID& source, const WOWGUID& des
     QueueCombatLogEntry(entry, timeOffset);
 
     if (s_combatTextActiveUnit == dest && value) {
-        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], -value, GetPowerString(static_cast<POWER_TYPE>(powerType)));
+        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], -value, GetUnitPowerString(dest, powerType));
     }
 
     if (s_combatTextActiveUnit == source && extraValue) {
-        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[event == COMBAT_LOG_EVENT::COMBAT_LOG_EVENT_SPELL_PERIODIC_LEECH ? COMBAT_TEXT_TYPE::COMBAT_TEXT_PERIODIC_ENERGIZE : COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], extraValue, GetPowerString(static_cast<POWER_TYPE>(powerType)));
+        FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_TEXT_UPDATE, "%s%d%s", s_combatTextTypes[event == COMBAT_LOG_EVENT::COMBAT_LOG_EVENT_SPELL_PERIODIC_LEECH ? COMBAT_TEXT_TYPE::COMBAT_TEXT_PERIODIC_ENERGIZE : COMBAT_TEXT_TYPE::COMBAT_TEXT_ENERGIZE], extraValue, GetUnitPowerString(source, powerType));
     }
 }
 

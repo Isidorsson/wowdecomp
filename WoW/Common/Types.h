@@ -15,9 +15,9 @@ enum CHARACTER_CLASS : uint32_t {
     CLASS_SHAMAN = 7,
     CLASS_MAGE = 8,
     CLASS_WARLOCK = 9,
-    // Class ID 10 is unused.
+    CLASS_WAYFARER = 10, // Custom class of this fork; the original client leaves the ID unused.
     CLASS_DRUID = 11,
-    NUM_CLASSES = 11, // Number of ID slots, including unused ID 10.
+    NUM_CLASSES = 11,
 };
 
 enum CHARACTER_RACE : uint32_t {

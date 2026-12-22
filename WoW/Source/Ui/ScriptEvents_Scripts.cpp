@@ -1013,13 +1013,14 @@ static int32_t Script_UnitPowerType(lua_State* L) {
     if (!index) {
         if (unit) {
             lua_pushnumber(L, unit->m_unit->m_displayPower);
-            lua_pushstring(L, GetPowerString(static_cast<POWER_TYPE>(unit->m_unit->m_displayPower)));
+            lua_pushstring(L, GetPowerString(static_cast<POWER_TYPE>(unit->m_unit->m_displayPower), unit->m_unit->m_classID));
             return 2;
         }
 
         if (CGPartyMemberState* state = CGPartyMemberStateRepository::GetState(unitGuid)) {
+            NameCache* nameCache = g_nameDBCache.GetRecord(unitGuid.m_guid, WOWGUID(), nullptr, nullptr, false);
             lua_pushnumber(L, state->m_powerType);
-            lua_pushstring(L, GetPowerString(static_cast<POWER_TYPE>(state->m_powerType)));
+            lua_pushstring(L, GetPowerString(static_cast<POWER_TYPE>(state->m_powerType), nameCache ? nameCache->m_class : 0));
             return 2;
         }
 

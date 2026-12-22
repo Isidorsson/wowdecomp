@@ -2472,10 +2472,20 @@ uint32_t Spell_C_GetPowerDisplayMod(POWER_TYPE powerType) {
     return s_powerDisplayMod[powerType];
 }
 
+// Wayfarers call power type 2 "Mind"; for everyone else, hunter pets included, it is Focus.
+bool IsMindPower(int32_t powerType, uint32_t classID) {
+    return powerType == POWER_TYPE_FOCUS && classID == CLASS_WAYFARER;
+}
+
+// classID: class of the unit the power belongs to, 0 when it has none.
 // VERIFY: f2862d5e auto
 // OFFSET: 0x007FE4B0
-const char* GetPowerString(POWER_TYPE powerType) {
+const char* GetPowerString(POWER_TYPE powerType, uint32_t classID) {
     const char* tokens[NUM_POWER_TYPES] = { "MANA", "RAGE", "FOCUS", "ENERGY", "HAPPINESS", "RUNES", "RUNIC_POWER" };
+
+    if (IsMindPower(powerType, classID)) {
+        return "MIND";
+    }
 
     if (static_cast<uint32_t>(powerType) < sizeof(tokens) / sizeof(tokens[0])) {
         return tokens[powerType];
@@ -6510,7 +6520,7 @@ void Spell_C_SpellFailed(PendingSpellCast* cast, const SpellRec* spell, int32_t 
                 return;
             }
 
-            const char* power = FrameScript_GetText(GetPowerString(static_cast<POWER_TYPE>(powerType)), -1, GENDER_NOT_APPLICABLE);
+            const char* power = FrameScript_GetText(GetPowerString(static_cast<POWER_TYPE>(powerType), player->m_unit->m_classID), -1, GENDER_NOT_APPLICABLE);
 
             if (!power || !*power) {
                 Spell_C_FailPendingCast(cast, spell, SpellCastResult::SPELL_FAILED_DONT_REPORT);
@@ -6582,6 +6592,8 @@ void Spell_C_SpellFailed(PendingSpellCast* cast, const SpellRec* spell, int32_t 
                 char power[128];
                 FormatString(display->m_globalStringBaseTag, -1, GENDER_NOT_APPLICABLE, power, sizeof(power) - 1); // Native limit is one byte less than the buffer capacity.
                 CGGameUI::DisplayError(ERR_OUT_OF_POWER_DISPLAY, power);
+            } else if (IsMindPower(spell->m_powerType, ClientServices::GetCharacterClass())) {
+                CGGameUI::DisplayError(ERR_OUT_OF_POWER_DISPLAY, FrameScript_GetText("MIND", -1, GENDER_NOT_APPLICABLE));
             } else if (spell->m_powerType == POWER_TYPE_HEALTH) {
                 error = ERR_OUT_OF_HEALTH;
             } else {

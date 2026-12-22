@@ -56,6 +56,7 @@
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WoW/Source/Magic/MagicClient/SpellTable.h"
+#include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 #include "WoW/Source/Object/CreatureStats.h"
 #include "WoW/Source/Object/Item.h"
 #include "WoW/Source/Object/ItemNameCache.h"
@@ -2679,6 +2680,11 @@ void CGTooltip::AddTalentLearnText(const TalentRec* talent, CGTalentGroup_C* gro
     }
 }
 
+// Whether a spell's cost is shown as Mind: by its caster's class, or the player's own when there is no caster.
+static bool IsMindSpell(const SpellRec* spell, const CGUnit_C* caster) {
+    return IsMindPower(spell->m_powerType, caster ? caster->m_unit->m_classID : ClientServices::GetCharacterClass());
+}
+
 // INLINED
 static int32_t SetSpellPowerCost(char* cost, const SpellRec* spell, const CGUnit_C* caster, int32_t powerCost, const PowerDisplayRec* display) {
     char format[128];
@@ -2686,6 +2692,10 @@ static int32_t SetSpellPowerCost(char* cost, const SpellRec* spell, const CGUnit
     powerCost = static_cast<uint32_t>(powerCost) / Spell_C_GetPowerDisplayMod(static_cast<POWER_TYPE>(spell->m_powerType));
     costPerSecond = static_cast<uint32_t>(costPerSecond) / Spell_C_GetPowerDisplayMod(static_cast<POWER_TYPE>(spell->m_powerType));
     const char* token = static_cast<uint32_t>(spell->m_powerType) > 6 ? "HEALTH_COST" : s_powerCostTokens[spell->m_powerType];
+
+    if (IsMindSpell(spell, caster)) {
+        token = "MIND_COST";
+    }
 
     if (spell->m_powerType == POWER_TYPE_RUNES) {
         SpellRuneCostRec* runes = g_spellRuneCostDB.GetRecord(spell->m_runeCostID);
@@ -3187,7 +3197,7 @@ static int32_t AddSpellEffectChanceLine(CGTooltip* tooltip, const SpellRec* spel
 }
 
 // INLINED
-static void AddSpellUseAllPowerLine(CGTooltip* tooltip, const SpellRec* spell, const PowerDisplayRec* display) {
+static void AddSpellUseAllPowerLine(CGTooltip* tooltip, const SpellRec* spell, const CGUnit_C* caster, const PowerDisplayRec* display) {
     const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     char power[256];
     char text[128];
@@ -3197,6 +3207,11 @@ static void AddSpellUseAllPowerLine(CGTooltip* tooltip, const SpellRec* spell, c
         SStrPrintf(text, sizeof(text), FrameScript_GetText("SPELL_USE_ALL_POWER_DISPLAY", -1, GENDER_NOT_APPLICABLE), power);
     } else {
         const char* token = static_cast<uint32_t>(spell->m_powerType) > 6 ? "SPELL_USE_ALL_HEALTH" : s_useAllPowerTokens[spell->m_powerType];
+
+        if (IsMindSpell(spell, caster)) {
+            token = "SPELL_USE_ALL_MIND";
+        }
+
         SStrCopy(text, FrameScript_GetText(token, -1, GENDER_NOT_APPLICABLE), sizeof(text));
     }
 
@@ -3384,7 +3399,7 @@ int32_t CGTooltip::SetSpell(int32_t spellId, int32_t brief, uint32_t cooldown, i
         }
 
         if (spell.m_attributesEx & SPELL_ATTR1::SPELL_ATTR1_USE_ALL_MANA) {
-            AddSpellUseAllPowerLine(this, &spell, display);
+            AddSpellUseAllPowerLine(this, &spell, caster, display);
         }
 
         if (spell.m_description && *spell.m_description) {
