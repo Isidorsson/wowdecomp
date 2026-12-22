@@ -63,6 +63,8 @@ uint32_t CCharacterCreation::m_prevHairStyleIndex;
 
 // STATIC: 0x00B6B19C
 uint32_t CCharacterCreation::m_prevFacialHairIndex;
+// Not in the original client: the new character belongs to neither side
+bool CCharacterCreation::m_neutral;
 
 // STATIC: 0x00B6B1A0
 CCharacterComponent* CCharacterCreation::m_character;
@@ -363,6 +365,8 @@ void CCharacterCreation::CreateCharacter(const char* name) {
             CGlueMgr::CustomizeCharacter(guid, &info);
         }
     } else {
+        // Always 0 in the original client; our server reads 1 as a neutral character
+        info.m_outfitID = CCharacterCreation::m_neutral ? 1 : 0;
         CGlueMgr::CreateCharacter(&info);
     }
 }
@@ -771,6 +775,8 @@ void CCharacterCreation::ResetCharCustomizeInfo() {
     if (CCharacterCreation::m_charCustomizeFrame->m_model) {
         CCharacterCreation::m_charCustomizeFrame->m_model->DetachAllChildrenById(MODEL_ATTACHMENT_ID::ATTACH_SHIELD);
     }
+
+    CCharacterCreation::m_neutral = false;
 
     ComponentData data;
     CCharacterCreation::GetRandomRaceAndSex(&data);

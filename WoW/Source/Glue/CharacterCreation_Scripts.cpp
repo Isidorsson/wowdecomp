@@ -581,8 +581,25 @@ static int32_t Script_SetSelectedClass(lua_State* L) {
 
     int32_t index = static_cast<int32_t>(lua_tonumber(L, 1)) - 1;
     ChrClassesRec* classRec = index >= 0 && index < g_chrClassesDB.m_numRecords ? &g_chrClassesDB.m_records[index] : nullptr;
-    CCharacterCreation::SetSelectedClass(classRec->m_id);
+
+    // The original client reads through a null pointer here when the list has no such class
+    if (classRec) {
+        CCharacterCreation::SetSelectedClass(classRec->m_id);
+    }
+
     return 0;
+}
+
+// Not in the original client: SetCharacterCreateNeutral(on)
+static int32_t Script_SetCharacterCreateNeutral(lua_State* L) {
+    CCharacterCreation::m_neutral = lua_toboolean(L, 1) != 0;
+    return 0;
+}
+
+// Not in the original client: on = GetCharacterCreateNeutral()
+static int32_t Script_GetCharacterCreateNeutral(lua_State* L) {
+    lua_pushboolean(L, CCharacterCreation::m_neutral);
+    return 1;
 }
 
 // VERIFY: 19e1ce07 auto
@@ -685,6 +702,8 @@ static FrameScript_Method s_scriptFunctions[] = {
     { "IsRaceClassValid", &Script_IsRaceClassValid },
     { "IsRaceClassRestricted", &Script_IsRaceClassRestricted },
     { "GetCreateBackgroundModel", &Script_GetCreateBackgroundModel },
+    { "SetCharacterCreateNeutral", &Script_SetCharacterCreateNeutral },
+    { "GetCharacterCreateNeutral", &Script_GetCharacterCreateNeutral },
 };
 
 // VERIFY: 88b9bf9d auto

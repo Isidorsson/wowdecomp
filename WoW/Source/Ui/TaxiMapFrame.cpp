@@ -371,6 +371,26 @@ float CGTaxiMap::CalculateAccurateDistance(uint32_t index, uint32_t parent) {
     return distance;
 }
 
+static const int32_t s_allianceTaxiMounts[] = { 541, 3837, 28360, 28361, 31315 };
+static const int32_t s_hordeTaxiMounts[] = { 2224, 3574, 19917, 34709 };
+
+template <size_t N>
+static bool HasTaxiMount(const TaxiNodesRec* node, const int32_t (&mounts)[N]) {
+    for (int32_t mount : mounts) {
+        if (node->m_mountCreatureID[0] == mount || node->m_mountCreatureID[1] == mount) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// The node has mounts of the first side only
+template <size_t N, size_t M>
+static bool IsNodeOfOneSide(const TaxiNodesRec* node, const int32_t (&side)[N], const int32_t (&other)[M]) {
+    return HasTaxiMount(node, side) && !HasTaxiMount(node, other);
+}
+
 // VERIFY: 48c16c0c manual
 // OFFSET: 0x005926C0
 void CGTaxiMap::RecursePath(uint32_t index, uint32_t parent, int32_t cost) {
@@ -381,21 +401,14 @@ void CGTaxiMap::RecursePath(uint32_t index, uint32_t parent, int32_t cost) {
         FactionTemplateRec* factionTemplate = g_factionTemplateDB.GetRecord(player->m_unit->m_unitFieldFactiontemplate);
 
         if (factionTemplate) {
-            int32_t mount0 = node->m_mountCreatureID[0];
-            int32_t mount1 = node->m_mountCreatureID[1];
-
+            // Not in the original client: at a flight master of the other side, which only serves neutral characters,
+            // the nodes of that side count
             if (factionTemplate->m_factionGroup == (FACTION_GROUP_MASK_PLAYER | FACTION_GROUP_MASK_ALLIANCE)) {
-                bool hordeMount = mount0 == 2224 || mount0 == 3574 || mount0 == 19917 || mount0 == 34709 || mount1 == 2224 || mount1 == 3574 || mount1 == 19917 || mount1 == 34709;
-                bool allianceMount = mount0 == 3837 || mount0 == 541 || mount0 == 28360 || mount0 == 28361 || mount0 == 31315 || mount1 == 3837 || mount1 == 541 || mount1 == 28360 || mount1 == 28361 || mount1 == 31315;
-
-                if (hordeMount && !allianceMount) {
+                if (IsNodeOfOneSide(node, s_hordeTaxiMounts, s_allianceTaxiMounts) && !IsNodeOfOneSide(s_currentNode, s_hordeTaxiMounts, s_allianceTaxiMounts)) {
                     return;
                 }
             } else if (factionTemplate->m_factionGroup == (FACTION_GROUP_MASK_PLAYER | FACTION_GROUP_MASK_HORDE)) {
-                bool allianceMount = mount0 == 3837 || mount0 == 541 || mount0 == 28360 || mount0 == 28361 || mount0 == 31315 || mount1 == 3837 || mount1 == 541 || mount1 == 28360 || mount1 == 28361 || mount1 == 31315;
-                bool hordeMount = mount0 == 2224 || mount0 == 3574 || mount0 == 19917 || mount0 == 34709 || mount1 == 2224 || mount1 == 3574 || mount1 == 19917 || mount1 == 34709;
-
-                if (allianceMount && !hordeMount) {
+                if (IsNodeOfOneSide(node, s_allianceTaxiMounts, s_hordeTaxiMounts) && !IsNodeOfOneSide(s_currentNode, s_allianceTaxiMounts, s_hordeTaxiMounts)) {
                     return;
                 }
             }

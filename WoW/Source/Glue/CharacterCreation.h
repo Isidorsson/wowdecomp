@@ -23,6 +23,7 @@ class CCharacterCreation {
     static TSFixedArray<ChrClassesRec*> m_classes;
     static int32_t m_existingCharacterIndex;
     static int32_t m_selectedClassID;
+    static bool m_neutral;
     static uint32_t m_raceIndex;
     static uint32_t m_prevSkinIndex;
     static uint32_t m_prevFaceIndex;
