@@ -268,3 +268,51 @@ TEST(TheNextPlayerListHoldsItsBodiesAgain) {
     CHECK(skins.WaitComposed(2));
     CHECK(NextBodyIsHeld(skins));
 }
+
+// Waits for the worker by the body it holds last, then says whether the next read finds it held.
+static bool WaitHeld(SkinSource& skins) {
+    std::filesystem::path entry = Retail::ConvertedNpcBodyPath(skins.local.config, BODY_MODEL);
+    for (int tries = 0; tries < 500 && !std::filesystem::exists(entry); tries++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    return NextBodyIsHeld(skins);
+}
+
+TEST(PrefetchedBodiesAreHeldWithoutASkin) {
+    SkinSource skins("player-bodies-only");
+    skins.local.source.PrefetchPlayerBodies({ Wearing(CUSTOM_ITEM) });
+    CHECK(WaitHeld(skins));
+    CHECK(skins.composed == 0);
+}
+
+TEST(PrefetchedBodiesAreHeldAgainAfterTheirRead) {
+    SkinSource skins("player-bodies-again");
+    skins.local.source.PrefetchPlayerBodies({ Wearing(CUSTOM_ITEM) });
+    CHECK(WaitHeld(skins));
+    ReadBody(skins);   // Writes the entry back.
+    skins.local.source.PrefetchPlayerBodies({ Wearing(CUSTOM_ITEM) });
+    CHECK(WaitHeld(skins));
+}
+
+TEST(ABodyTheNextListDoesNotNameIsDropped) {
+    SkinSource skins("player-bodies-dropped");
+    skins.local.source.PrefetchPlayerBodies({ Wearing(CUSTOM_ITEM) });
+    CHECK(WaitHeld(skins));
+    ReadBody(skins);
+    skins.local.source.PrefetchPlayerBodies({ Wearing(CUSTOM_ITEM) });
+    Retail::PlayerAppearance other;
+    other.race = 200;   // No such race: the list names no body.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    skins.local.source.PrefetchPlayerBodies({ other });
+    CHECK(!WaitHeld(skins));
+}
+
+TEST(TheEndOfThePlayerListDropsItsSkins) {
+    SkinSource skins("player-skins-dropped");
+    skins.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM) });
+    CHECK(skins.WaitComposed(1));
+    skins.local.source.PrefetchPlayers({});
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(!skins.Read(Wearing(CUSTOM_ITEM)).empty() && skins.composed == 2);
+}

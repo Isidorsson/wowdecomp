@@ -40,8 +40,16 @@ struct RetailPlayer {
 };
 
 // Reads the bodies and composes the skins of players that may be drawn soon on a worker, in order, leaving out those on
-// installed bodies. No players: drops the bodies read ahead and not drawn.
+// installed bodies. No players: drops the bodies read ahead and not drawn, and the skins.
 void PrepareRetailPlayers(const RetailPlayer* players, size_t count);
+
+struct RetailPlayerBody {
+    uint32_t race;
+    uint32_t sex;
+};
+
+// PrepareRetailPlayers for characters whose look is not known yet: their bodies only.
+void PrepareRetailBodies(const RetailPlayerBody* bodies, size_t count);
 
 // The look a player's composed skin names (its meshes and its textures by type); false for any other skin.
 bool FindRetailPlayerLook(const char* npcSkinTexture, RetailBodyLookView& look);

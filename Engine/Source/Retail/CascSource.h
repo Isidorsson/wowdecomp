@@ -138,10 +138,13 @@ class CascSource {
     bool PlayerBodyDraws(uint32_t race, uint32_t sex, std::string& error);
 
     // Prepares players that may be drawn soon (the character list), in order, on a worker: their body's check, its
-    // converted model (about 50 MB, held until the first read of it) and their composed skins, which take 100 ms or more
-    // each. A later call replaces what is still waiting, and an empty one also drops the models held. One drawn while the
-    // worker prepares it waits for the worker instead of doing the work again.
+    // converted model (about 50 MB, held until the first read of it) and their composed skins. A later call replaces what
+    // is still waiting and drops the held models it does not name; an empty one drops them all, and the skins composed.
+    // One drawn while the worker prepares it waits for the worker instead of doing the work again.
     void PrefetchPlayers(const std::vector<PlayerAppearance>& players);
+    // PrefetchPlayers for characters whose look is not known yet (the creation screen's other races): the checks and
+    // models only. A model read before is held again, as that screen lets go of a race's body when another is chosen.
+    void PrefetchPlayerBodies(const std::vector<PlayerAppearance>& players);
 
     // The geoset ids of a retail model's first view (its SFID skin), read once per model; empty when unreadable,
     // which a warning explains.
@@ -261,11 +264,18 @@ class CascSource {
     bool ReadPlayerSkin(const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error);
     bool ComposePlayerSkin(const std::string& name, const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error);
     WornDisplays WornDisplaysOf(const std::string& name, const WornItems& items);
+    // A player to prepare; bodyOnly as PrefetchPlayerBodies prepares it.
+    struct PlayerAhead {
+        PlayerAppearance appearance;
+        bool bodyOnly;
+    };
+    void QueuePlayers(const std::vector<PlayerAppearance>& players, bool bodyOnly);
     void PlayerPrefetchLoop();
-    void PrefetchPlayer(const PlayerAppearance& appearance);
-    void HoldPlayerModel(const Conversion& conversion);
+    void PrefetchPlayer(const PlayerAhead& player);
+    void HoldPlayerModel(const Conversion& conversion, bool again);
     bool TakePlayerModel(const Conversion& conversion, ConvertedModel& model);
-    void DropPlayerModels();
+    void KeepPlayerModels(const std::deque<PlayerAhead>& players);
+    void DropPlayers();
     void StopPlayerPrefetch();
     // The guild tabard tables, read on first use; null when they did not load (guild designs then draw nothing).
     const RetailGuildTabards* GuildTabards();
@@ -373,7 +383,8 @@ class CascSource {
         bool composed = false;
         std::vector<uint8_t> bytes;
     };
-    // Read under its own lock, as a skin is composed. One already read needs no holding: the client has it loaded.
+    // Read under its own lock, as a skin is composed. One already read is not held again for a list of players: the
+    // client has it loaded.
     struct PlayerModel {
         std::mutex reading;
         bool read = false;
@@ -384,10 +395,11 @@ class CascSource {
     std::map<std::string, PlayerSkin> m_playerSkins;      // By PlayerSkinName.
     std::map<uint32_t, PlayerModel> m_playerModels;       // By FileDataID.
     std::atomic<bool> m_holdsPlayerModels { false };      // Between a list of players and the empty one that ends it.
-    std::mutex m_playerPrefetchMutex;   // Guards the queue, m_playerModelsDrop and m_playerPrefetchStop.
+    std::mutex m_playerPrefetchMutex;   // Guards the queue and the flags.
     std::condition_variable m_playerPrefetchWake;
-    std::deque<PlayerAppearance> m_playerQueue;
-    bool m_playerModelsDrop = false;
+    std::deque<PlayerAhead> m_playerQueue;
+    bool m_playersListed = false;   // The queue is a new list, whose models are to be kept.
+    bool m_playersDrop = false;
     bool m_playerPrefetchStop = false;
     std::thread m_playerPrefetchWorker;
     std::mutex m_geosetMutex;

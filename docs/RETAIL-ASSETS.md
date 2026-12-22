@@ -371,10 +371,16 @@ Both caches live in `<cache>/<product>-<build key>/` (`<product>-local` without 
 - Load-progress cache checks read only an entry's header: 0.02 ms instead of 61 ms for a 36 MB model.
 - A model and its first skin from a warm converted cache: 61 to 2 ms, 356 to 16 ms and 937 to 5 ms for three sample
   models (before, each read converted again).
-- A player's composed skin takes 100 ms or more, so it is made once, with the items it wears (`WearRetailItems`), and kept
-  in memory for the session. A worker composes the character list's other characters and reads their bodies ahead
-  (`CascSource::PrefetchPlayers`), so a first click on one does not freeze the screen. Bodies nobody clicked are dropped
-  on leaving the screen.
+- A player's composed skin (about 15 ms; `Compose` is most of it, so its per-texel functions are `inline` and unscaled
+  layers are not sampled) is made once, with the items it wears (`WearRetailItems`), and kept in memory until the
+  character screens close. Changing a look (`SetRetailLook`) only marks the skin: a new race sets five parts, and each
+  composed a skin of its own before.
+- A worker composes the character list's other characters and reads their bodies ahead (`CascSource::PrefetchPlayers`), so
+  a first click on one does not freeze the screen. Bodies nobody clicked are dropped on leaving the screen.
+- On the creation screen the worker reads the bodies one click away (`PrepareOtherBodies`, `PrefetchPlayerBodies`): this
+  race's other sex and this sex's other races, about 500 MB until the screen closes. Measured with idle frames of 34 ms,
+  the longest frame of a click on a race went from 700-900 ms to 50-100 ms, on a class or a look from 100-200 ms to
+  34 ms, and a list entry far from the current one from up to 756 ms to 34 ms.
 
 A cold read still blocks the game while the file is fetched and converted. Use `RetailAssetProbe` to warm the cache
 first.

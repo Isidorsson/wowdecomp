@@ -1,6 +1,7 @@
 #include "CharacterCreation.h"
 #include "WoW/Common/Types.h"
 #include <cstring>
+#include <vector>
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -16,6 +17,7 @@
 #include "WoW/Source/DB/Rec/ChrRacesRec.h"
 #include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
 #include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 #include "WoW/Source/Game/GameClient/CDrawBowString.h"
 #include "WoW/Source/Glue/CGlueLoading.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
@@ -158,6 +160,7 @@ void CCharacterCreation::GetRandomRaceAndSex(ComponentData* data) {
 void CCharacterCreation::OnHide() {
     EventUnregister(EVENT_ID_IDLE, &CCharacterCreation::Idle);
     LoadingScreenMiniDisable();
+    PrepareRetailPlayers(nullptr, 0);
 }
 
 // VERIFY: f3353031 auto
@@ -225,61 +228,57 @@ bool CCharacterCreation::IsClassAvailable(int32_t classID) {
     return false;
 }
 
-// VERIFY: e48266b8 auto
-// OFFSET: 0x004E01F0
-void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta) {
-    if (!delta) {
-        return;
-    }
+// Not in the original: one step of a setting, which CycleCharCustomization did itself.
+static void StepCustomization(CHAR_CUSTOMIZATION_TYPE type, bool forward) {
+    CCharacterComponent* character = CCharacterCreation::m_character;
 
     switch (type) {
         case CHAR_CUSTOMIZATION_SKIN: {
-            if (delta > 0) {
-                CCharacterCreation::m_character->SetNextSkin(COMPONENT_CONTEXT_0);
+            if (forward) {
+                character->SetNextSkin(COMPONENT_CONTEXT_0);
             } else {
-                CCharacterCreation::m_character->SetPrevSkin(COMPONENT_CONTEXT_0);
+                character->SetPrevSkin(COMPONENT_CONTEXT_0);
             }
 
-            CCharacterCreation::m_prevSkinIndex = CCharacterCreation::m_character->m_data.m_preferences.m_skinID;
-            CGlueLoading::StartLoad(CCharacterCreation::m_character, 1);
-            return;
+            CCharacterCreation::m_prevSkinIndex = character->m_data.m_preferences.m_skinID;
+            break;
         }
 
         case CHAR_CUSTOMIZATION_FACE: {
-            if (delta > 0) {
-                CCharacterCreation::m_character->SetNextFace(COMPONENT_CONTEXT_0, CCharacterCreation::m_prevSkinIndex);
+            if (forward) {
+                character->SetNextFace(COMPONENT_CONTEXT_0, CCharacterCreation::m_prevSkinIndex);
             } else {
-                CCharacterCreation::m_character->SetPrevFace(COMPONENT_CONTEXT_0, CCharacterCreation::m_prevSkinIndex);
+                character->SetPrevFace(COMPONENT_CONTEXT_0, CCharacterCreation::m_prevSkinIndex);
             }
 
             break;
         }
 
         case CHAR_CUSTOMIZATION_HAIR_STYLE: {
-            if (delta > 0) {
-                CCharacterCreation::m_character->SetNextHairStyle(COMPONENT_CONTEXT_0);
+            if (forward) {
+                character->SetNextHairStyle(COMPONENT_CONTEXT_0);
             } else {
-                CCharacterCreation::m_character->SetPrevHairStyle(COMPONENT_CONTEXT_0);
+                character->SetPrevHairStyle(COMPONENT_CONTEXT_0);
             }
 
             break;
         }
 
         case CHAR_CUSTOMIZATION_HAIR_COLOR: {
-            if (delta > 0) {
-                CCharacterCreation::m_character->SetNextHairColor(COMPONENT_CONTEXT_0);
+            if (forward) {
+                character->SetNextHairColor(COMPONENT_CONTEXT_0);
             } else {
-                CCharacterCreation::m_character->SetPrevHairColor(COMPONENT_CONTEXT_0);
+                character->SetPrevHairColor(COMPONENT_CONTEXT_0);
             }
 
             break;
         }
 
         case CHAR_CUSTOMIZATION_FACIAL_FEATURE: {
-            if (delta > 0) {
-                CCharacterCreation::m_character->SetNextFacialFeature(COMPONENT_CONTEXT_0);
+            if (forward) {
+                character->SetNextFacialFeature(COMPONENT_CONTEXT_0);
             } else {
-                CCharacterCreation::m_character->SetPrevFacialFeature(COMPONENT_CONTEXT_0);
+                character->SetPrevFacialFeature(COMPONENT_CONTEXT_0);
             }
 
             break;
@@ -288,6 +287,20 @@ void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, in
         default: {
             break;
         }
+    }
+}
+
+// VERIFY: e48266b8 manual
+// OFFSET: 0x004E01F0
+// The original took one step whatever delta was. Here it takes delta steps and loads once, so a list can go straight to a
+// distant choice without drawing the ones between.
+void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta) {
+    if (!delta) {
+        return;
+    }
+
+    for (int32_t step = 0; step != delta; step += delta > 0 ? 1 : -1) {
+        StepCustomization(type, delta > 0);
     }
 
     CGlueLoading::StartLoad(CCharacterCreation::m_character, 1);
@@ -545,7 +558,20 @@ void CCharacterCreation::Dress() {
     }
 }
 
-// VERIFY: 6d456576 auto
+// Not in the original. A retail body takes 50 ms to read, and 400 ms the first time since the computer started, which
+// froze every click on a race. A worker reads those one click away: this race's other sex, then this sex's other races.
+static void PrepareOtherBodies(uint32_t race, uint32_t sex) {
+    std::vector<RetailPlayerBody> bodies = { { race, sex ^ 1 } };
+    for (uint32_t i = 0; i < CCharacterCreation::m_races.Count(); i++) {
+        uint32_t other = CCharacterCreation::m_races.m_data[i];
+        if (other != race) {
+            bodies.push_back({ other, sex });
+        }
+    }
+    PrepareRetailBodies(bodies.data(), bodies.size());
+}
+
+// VERIFY: 6d456576 manual
 // OFFSET: 0x004E13A0
 void CCharacterCreation::InitCharacterComponents(ComponentData* data, bool randomize) {
     CreatureModelDataRec* modelRec = GetModelDataRec(data->m_preferences.m_raceID, data->m_preferences.m_sexID);
@@ -598,6 +624,8 @@ void CCharacterCreation::InitCharacterComponents(ComponentData* data, bool rando
     if (CCharacterCreation::m_charCustomizeFrame->m_model) {
         CCharacterCreation::m_character->m_data.m_model->AttachToParent(CCharacterCreation::m_charCustomizeFrame->m_model, MODEL_ATTACHMENT_ID::ATTACH_SHIELD, nullptr, 0);
     }
+
+    PrepareOtherBodies(data->m_preferences.m_raceID, data->m_preferences.m_sexID);
 }
 
 // VERIFY: 68a365e1 manual
@@ -822,7 +850,8 @@ void CCharacterCreation::SetSelectedRace(uint32_t raceIndex) {
             CCharacterCreation::CalcClasses(data.m_preferences.m_raceID);
 
             if (!IsRaceClassValid(data.m_preferences.m_raceID, CCharacterCreation::m_selectedClassID)) {
-                CCharacterCreation::SetSelectedClass(CCharacterCreation::GetRandomClassID());
+                // Not in the original, which called SetSelectedClass: that rebuilt the race being left first.
+                CCharacterCreation::m_selectedClassID = CCharacterCreation::GetRandomClassID();
             }
 
             data.m_preferences.m_classId = CCharacterCreation::m_selectedClassID;

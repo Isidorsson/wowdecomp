@@ -212,13 +212,25 @@ bool CascSource::ComposePlayerSkin(const std::string& name, const PlayerAppearan
 }
 
 void CascSource::PrefetchPlayers(const std::vector<PlayerAppearance>& players) {
+    this->QueuePlayers(players, false);
+}
+
+void CascSource::PrefetchPlayerBodies(const std::vector<PlayerAppearance>& players) {
+    this->QueuePlayers(players, true);
+}
+
+void CascSource::QueuePlayers(const std::vector<PlayerAppearance>& players, bool bodyOnly) {
     if (!this->m_configured) {
         return;
     }
     {
         std::lock_guard<std::mutex> lock(this->m_playerPrefetchMutex);
-        this->m_playerQueue.assign(players.begin(), players.end());
-        this->m_playerModelsDrop |= players.empty();
+        this->m_playerQueue.clear();
+        for (const PlayerAppearance& player : players) {
+            this->m_playerQueue.push_back({ player, bodyOnly });
+        }
+        this->m_playersListed = !players.empty();
+        this->m_playersDrop |= players.empty();
         this->m_holdsPlayerModels = !players.empty();
         if (!players.empty() && !this->m_playerPrefetchWorker.joinable()) {
             this->m_playerPrefetchWorker = std::thread([this] { this->PlayerPrefetchLoop(); });
@@ -230,18 +242,26 @@ void CascSource::PrefetchPlayers(const std::vector<PlayerAppearance>& players) {
 void CascSource::PlayerPrefetchLoop() {
     std::unique_lock<std::mutex> lock(this->m_playerPrefetchMutex);
     while (true) {
-        this->m_playerPrefetchWake.wait(lock, [this] { return this->m_playerPrefetchStop || this->m_playerModelsDrop || !this->m_playerQueue.empty(); });
+        this->m_playerPrefetchWake.wait(lock, [this] { return this->m_playerPrefetchStop || this->m_playersDrop || !this->m_playerQueue.empty(); });
         if (this->m_playerPrefetchStop) {
             return;
         }
-        if (this->m_playerModelsDrop) {
-            this->m_playerModelsDrop = false;
+        if (this->m_playersDrop) {
+            this->m_playersDrop = false;
             lock.unlock();
-            this->DropPlayerModels();
+            this->DropPlayers();
             lock.lock();
             continue;
         }
-        PlayerAppearance player = this->m_playerQueue.front();
+        if (this->m_playersListed) {
+            this->m_playersListed = false;
+            std::deque<PlayerAhead> listed = this->m_playerQueue;
+            lock.unlock();
+            this->KeepPlayerModels(listed);
+            lock.lock();
+            continue;
+        }
+        PlayerAhead player = this->m_playerQueue.front();
         this->m_playerQueue.pop_front();
         lock.unlock();
         this->PrefetchPlayer(player);
@@ -250,25 +270,29 @@ void CascSource::PlayerPrefetchLoop() {
 }
 
 // What fails is dropped here: drawing the player fails the same way and logs why.
-void CascSource::PrefetchPlayer(const PlayerAppearance& appearance) {
+void CascSource::PrefetchPlayer(const PlayerAhead& player) {
+    const PlayerAppearance& appearance = player.appearance;
     std::string error;
     PlayerBodyPlan plan;
     if (!this->PlayerBodyDraws(appearance.race, appearance.sex, error) || !this->PlayerBody(appearance, plan, error)) {
         return;
     }
-    this->HoldPlayerModel({ plan.fileDataId, ConvertedNpcBodyPath(this->m_config, plan.fileDataId), true });
+    this->HoldPlayerModel({ plan.fileDataId, ConvertedNpcBodyPath(this->m_config, plan.fileDataId), true }, player.bodyOnly);
+    if (player.bodyOnly) {
+        return;
+    }
     std::vector<uint8_t> bytes;
     this->ReadPlayerSkin(appearance, bytes, error);
 }
 
-void CascSource::HoldPlayerModel(const Conversion& conversion) {
+void CascSource::HoldPlayerModel(const Conversion& conversion, bool again) {
     PlayerModel* body;
     {
         std::lock_guard<std::mutex> lock(this->m_playerMutex);
         body = &this->m_playerModels[conversion.fileDataId];
     }
     std::lock_guard<std::mutex> lock(body->reading);
-    if (body->read || body->held) {
+    if ((body->read && !again) || body->held) {
         return;
     }
     this->PrefetchModel(conversion);
@@ -297,8 +321,33 @@ bool CascSource::TakePlayerModel(const Conversion& conversion, ConvertedModel& m
     return true;
 }
 
-void CascSource::DropPlayerModels() {
+// Drops the held models of bodies none of the players has: a list of every race's bodies would otherwise add to the last.
+void CascSource::KeepPlayerModels(const std::deque<PlayerAhead>& players) {
+    std::set<uint32_t> listed;
+    for (const PlayerAhead& player : players) {
+        PlayerBodyPlan plan;
+        std::string error;
+        if (this->PlayerBody(player.appearance, plan, error)) {
+            listed.insert(plan.fileDataId);
+        }
+    }
     std::lock_guard<std::mutex> lock(this->m_playerMutex);
+    for (auto& [fileDataId, body] : this->m_playerModels) {
+        std::lock_guard<std::mutex> reading(body.reading);
+        if (!listed.count(fileDataId)) {
+            body.held.reset();
+        }
+    }
+}
+
+// The skins go too: the creation screen composes one for every look it is shown, 2.8 MB each.
+void CascSource::DropPlayers() {
+    std::lock_guard<std::mutex> lock(this->m_playerMutex);
+    for (auto& [name, skin] : this->m_playerSkins) {
+        std::lock_guard<std::mutex> composing(skin.composing);
+        skin.composed = false;
+        skin.bytes = {};
+    }
     for (auto& [fileDataId, body] : this->m_playerModels) {
         std::lock_guard<std::mutex> reading(body.reading);
         body.read = false;

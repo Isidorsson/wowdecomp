@@ -41,19 +41,19 @@ static bool Fail(std::string& error, const std::string& message) {
     return false;
 }
 
-static Texel Expand565(uint16_t c) {
+static inline Texel Expand565(uint16_t c) {
     uint8_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
     return { static_cast<uint8_t>((b << 3) | (b >> 2)), static_cast<uint8_t>((g << 2) | (g >> 4)), static_cast<uint8_t>((r << 3) | (r >> 2)), 255 };
 }
 
-static Texel Blend(const Texel& a, const Texel& b, int wa, int wb) {
+static inline Texel Blend(const Texel& a, const Texel& b, int wa, int wb) {
     int sum = wa + wb;
     return { static_cast<uint8_t>((a.b * wa + b.b * wb) / sum), static_cast<uint8_t>((a.g * wa + b.g * wb) / sum),
         static_cast<uint8_t>((a.r * wa + b.r * wb) / sum), 255 };
 }
 
 // The four colours of a DXT colour block; DXT1's three-colour mode makes the fourth transparent black.
-static void BlockColors(const uint8_t* block, bool dxt1, Texel colors[4]) {
+static inline void BlockColors(const uint8_t* block, bool dxt1, Texel colors[4]) {
     uint16_t c0 = static_cast<uint16_t>(block[0] | (block[1] << 8));
     uint16_t c1 = static_cast<uint16_t>(block[2] | (block[3] << 8));
     colors[0] = Expand565(c0);
@@ -68,7 +68,7 @@ static void BlockColors(const uint8_t* block, bool dxt1, Texel colors[4]) {
 }
 
 // The 16 alphas of a DXT3 (explicit 4-bit) or DXT5 (interpolated) alpha block.
-static void BlockAlphas(const uint8_t* block, uint8_t format, uint8_t alphas[16]) {
+static inline void BlockAlphas(const uint8_t* block, uint8_t format, uint8_t alphas[16]) {
     if (format == FORMAT_DXT3) {
         for (int i = 0; i < 16; i++) {
             uint8_t nibble = (block[i / 2] >> ((i & 1) * 4)) & 15;
@@ -176,17 +176,24 @@ bool DecodeBakeBlp(const std::vector<uint8_t>& blp, Image& image, std::string& e
     return Fail(error, "encoding " + std::to_string(encoding) + " format " + std::to_string(format) + " is not read");
 }
 
+// The rounded mean of a channel of four texels.
+static inline uint8_t Mean(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    return static_cast<uint8_t>((a + b + c + d + 2) / 4);
+}
+
 static Image HalfSize(const Image& image) {
     Image half;
     half.width = std::max(1u, image.width / 2);
     half.height = std::max(1u, image.height / 2);
+    half.texels.resize(size_t(half.width) * half.height);
+    Texel* out = half.texels.data();
     for (uint32_t y = 0; y < half.height; y++) {
+        const Texel* top = &image.texels[size_t(y * 2) * image.width];
+        const Texel* bottom = &image.texels[size_t(std::min(y * 2 + 1, image.height - 1)) * image.width];
         for (uint32_t x = 0; x < half.width; x++) {
-            uint32_t sx = std::min(x * 2 + 1, image.width - 1), sy = std::min(y * 2 + 1, image.height - 1);
-            const Texel* t[4] = { &image.At(x * 2, y * 2), &image.At(sx, y * 2), &image.At(x * 2, sy), &image.At(sx, sy) };
-            half.texels.push_back({ static_cast<uint8_t>((t[0]->b + t[1]->b + t[2]->b + t[3]->b + 2) / 4),
-                static_cast<uint8_t>((t[0]->g + t[1]->g + t[2]->g + t[3]->g + 2) / 4), static_cast<uint8_t>((t[0]->r + t[1]->r + t[2]->r + t[3]->r + 2) / 4),
-                static_cast<uint8_t>((t[0]->a + t[1]->a + t[2]->a + t[3]->a + 2) / 4) });
+            uint32_t left = x * 2, right = std::min(left + 1, image.width - 1);
+            const Texel &a = top[left], &b = top[right], &c = bottom[left], &d = bottom[right];
+            *out++ = { Mean(a.b, b.b, c.b, d.b), Mean(a.g, b.g, c.g, d.g), Mean(a.r, b.r, c.r, d.r), Mean(a.a, b.a, c.a, d.a) };
         }
     }
     return half;
@@ -194,6 +201,7 @@ static Image HalfSize(const Image& image) {
 
 std::vector<uint8_t> EncodeRawBlp(const Image& image) {
     std::vector<uint8_t> blp(HEADER_SIZE, 0);
+    blp.reserve(HEADER_SIZE + image.texels.size() * 4 * 4 / 3 + 64);   // The mips add a third.
     PutU32(blp, 0, BLP2_MAGIC);
     PutU32(blp, 4, 1);
     blp[COLOR_ENCODING] = ENCODING_RAW;

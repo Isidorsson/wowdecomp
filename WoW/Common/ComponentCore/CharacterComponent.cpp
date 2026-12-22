@@ -108,7 +108,7 @@ static void ReplaceRetailBodyTextures(const ComponentData& data) {
     }
 }
 
-static void ApplyRetailBodyLook(ComponentData& data) {
+static void SetRetailBodyGeosets(ComponentData& data) {
     RetailBodyLookView look;
     if (!(data.m_flags & 0x1) || !FindRetailBodyLook(data.m_npcSkinTexture, look)) {
         return;
@@ -121,7 +121,6 @@ static void ApplyRetailBodyLook(ComponentData& data) {
             }
         }
     }
-    ReplaceRetailBodyTextures(data);
 }
 
 static void ShowRetailBodyGroups(const ComponentData& data) {
@@ -140,7 +139,7 @@ static void ShowRetailBodyGroups(const ComponentData& data) {
 
 // Not in the original. A group a retail body's choice names shows the chosen mesh over what items and defaults set (a
 // drake's x01 jaw spikes 401, brow 501 and chin crest 801, which its choices of id 0 hide). The face and hair groups
-// stay with m_geosets (ApplyRetailBodyLook), so a helm still hides them.
+// stay with m_geosets (SetRetailBodyGeosets), so a helm still hides them.
 static void ShowRetailBodyChoices(const ComponentData& data) {
     RetailBodyLookView look;
     if (!FindRetailBodyLook(data.m_npcSkinTexture, look)) {
@@ -5684,6 +5683,8 @@ void CCharacterComponent::WearRetailItems() {
 // The groups a facial hair choice may leave out, shown as none before the look sets them.
 static const uint32_t s_retailFacialHairGroups[] = { CHARGEOSET_BEARD, CHARGEOSET_SIDEBURN, CHARGEOSET_MOUSTACHE };
 
+// The skin and textures follow when the player is next prepared (WearRetailItems): a new race sets five parts at once,
+// and each skin takes a while to compose.
 void CCharacterComponent::SetRetailLook(uint32_t part, int32_t value) {
     CharacterPreferences& prefs = this->m_data.m_preferences;
     uint32_t& held = RetailLookValue(prefs, part);
@@ -5693,12 +5694,12 @@ void CCharacterComponent::SetRetailLook(uint32_t part, int32_t value) {
 
     held = static_cast<uint32_t>(value);
     RetailPlayerSkinPath(prefs, OutfitOf(*this), this->m_data.m_npcSkinTexture, sizeof(this->m_data.m_npcSkinTexture));
-    this->SkinNpc(nullptr);
+    this->m_retailSkinPending = true;
     for (uint32_t group : s_retailFacialHairGroups) {
         this->m_data.m_geosets[group] = group * GEOSET_GROUP_SIZE;
     }
-    ApplyRetailBodyLook(this->m_data);
-    this->m_flags |= 0x4;
+    SetRetailBodyGeosets(this->m_data);
+    this->m_flags |= FLAGS::GEOSETS_DIRTY;
 }
 
 // VERIFY: 505c73ad manual
@@ -5888,7 +5889,10 @@ bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
     this->SetSkinColor(this->m_data.m_preferences.m_skinID, false, true, debug);
     this->SetHairStyle(this->m_data.m_preferences.m_hairStyleId, debug);
     this->SetBeardStyle(this->m_data.m_preferences.m_facialHairId, false, debug);
-    ApplyRetailBodyLook(this->m_data);
+    SetRetailBodyGeosets(this->m_data);
+    if (!this->m_retailSkinPending) {
+        ReplaceRetailBodyTextures(this->m_data);
+    }
 
     return true;
 }

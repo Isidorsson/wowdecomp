@@ -297,6 +297,11 @@ void CGBarberShop::SetNextBarberShopStyle(BARBER_SHOP_STYLE_TYPE type, bool back
 
     component->m_data.m_model->IsDrawable(1, 1);
     component->RenderPrep(1);
+
+    // Not in the original: a retail body gets its new textures in RenderPrep.
+    if (component->HasRetailLook()) {
+        component->m_data.m_model->IsDrawable(1, 1);
+    }
 }
 
 // VERIFY: 1a363132 auto

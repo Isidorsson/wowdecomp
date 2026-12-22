@@ -123,6 +123,19 @@ void PrepareRetailPlayers(const RetailPlayer* players, size_t count) {
     source.PrefetchPlayers(appearances);
 }
 
+void PrepareRetailBodies(const RetailPlayerBody* bodies, size_t count) {
+    Retail::CascSource& source = Retail::CascSource::Instance();
+    std::vector<Retail::PlayerAppearance> appearances;
+    for (size_t i = 0; i < count; i++) {
+        if (Retail::PlayerBodyIsRetail(source.PlayerBodyMode(), bodies[i].race, bodies[i].sex)) {
+            Retail::PlayerAppearance& appearance = appearances.emplace_back();
+            appearance.race = bodies[i].race;
+            appearance.sex = bodies[i].sex;
+        }
+    }
+    source.PrefetchPlayerBodies(appearances);
+}
+
 // The paths are reserved first: each view names its path's characters.
 static void FillTextureViews(const std::vector<Retail::LookTexture>& textures, std::vector<std::string>& paths, std::vector<RetailBodyTextureView>& views) {
     paths.reserve(textures.size());
@@ -197,6 +210,9 @@ bool FindRetailPlayerLook(const char*, RetailBodyLookView&) {
 }
 
 void PrepareRetailPlayers(const RetailPlayer*, size_t) {
+}
+
+void PrepareRetailBodies(const RetailPlayerBody*, size_t) {
 }
 
 #endif
