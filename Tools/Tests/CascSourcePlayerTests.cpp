@@ -1,6 +1,10 @@
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <string>
+#include <thread>
 #include "Engine/Source/Retail/CascSource.h"
+#include "Engine/Source/Retail/ConvertedCache.h"
 #include "Engine/Source/Retail/RetailPlayerBody.h"
 #include "Tools/Tests/Check.h"
 #include "Tools/Tests/SeedFixtures.h"
@@ -16,6 +20,8 @@ constexpr uint32_t HUMAN_LAYOUT = 103;
 constexpr uint32_t SKIN_OPTION = 9;        // The human male Skin Color (RetailPlayerLook.cpp).
 constexpr uint32_t DEFAULT_SKIN = 5100000;
 constexpr uint32_t OTHER_SKIN = 5100001;
+constexpr uint32_t SKIN_TARGET = 1;
+constexpr uint32_t CUSTOM_ITEM = 999999;   // No retail display: each composing of a skin wearing it warns once.
 
 }
 
@@ -131,4 +137,134 @@ TEST(FilesCanNotBeHadFromAStorageThatServesNone) {
     CHECK(!CanBeHad({ 1, 3 }, {}, reads) && reads == 1);
     reads = 0;
     CHECK(!CanBeHad({ 3, 4, 5, 6, 7 }, { 7 }, reads) && reads == 3);
+}
+
+static std::vector<uint8_t> PlainSkin(uint8_t shade) {
+    Retail::Image image;
+    image.width = image.height = 4;
+    image.texels.assign(16, Retail::Texel { shade, shade, shade, 255 });
+    return Retail::EncodeRawBlp(image);
+}
+
+// A human male whose skin composes: one base layer over a 16x16 layout.
+static RetailWorld SkinnedWorld() {
+    RetailWorld world = HumanWorld();
+    AddTable(world, Retail::CHR_MODEL_MATERIAL_FDID,
+        PlainTable(Retail::CHR_MODEL_MATERIAL_LAYOUT, { 1, 1, 1, 1, 1, 1, 1 }, { { 4, { 4, HUMAN_LAYOUT, 1, 16, 16, 0, 0 } } }).bytes);
+    AddTable(world, Retail::CHR_MODEL_TEXTURE_LAYER_FDID,
+        PlainTable(Retail::CHR_MODEL_TEXTURE_LAYER_LAYOUT, { 1, 1, 1, 1, 1, 1, 1, 1 }, { { 1, { 1, 0, 0, 1, 0xFFFFFFFF, 0, 0, SKIN_TARGET } } }, { HUMAN_LAYOUT }).bytes);
+    world.files[DEFAULT_SKIN] = PlainSkin(40);
+    world.files[OTHER_SKIN] = PlainSkin(200);
+    return world;
+}
+
+static Retail::PlayerAppearance Wearing(uint32_t item) {
+    Retail::PlayerAppearance player;
+    player.race = HUMAN;
+    player.sex = MALE;
+    player.classId = 1;
+    player.worn[1] = item;
+    return player;
+}
+
+struct SkinSource {
+    std::atomic<int> composed { 0 };   // Before the source, whose worker counts until it stops.
+    LocalSource local;
+
+    explicit SkinSource(const char* name) {
+        CHECK(Configure(this->local, name) && Install(this->local, SkinnedWorld()));
+        this->local.source.SetWarningSink([this](const std::string& warning) {
+            this->composed += warning.find("is not retail's, left out") != std::string::npos;
+        });
+    }
+
+    std::vector<uint8_t> Read(const Retail::PlayerAppearance& player) {
+        std::vector<uint8_t> bytes;
+        std::string error;
+        CHECK(this->local.source.Read(("Textures\\BakedNpcTextures\\" + Retail::PlayerSkinName(player)).c_str(), bytes, error));
+        return bytes;
+    }
+
+    bool WaitComposed(int count) {
+        for (int tries = 0; tries < 500 && this->composed < count; tries++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return this->composed == count;
+    }
+};
+
+TEST(PlayerSkinIsComposedOnce) {
+    SkinSource skins("player-skin-once");
+    std::vector<uint8_t> first = skins.Read(Wearing(CUSTOM_ITEM));
+    CHECK(!first.empty() && skins.Read(Wearing(CUSTOM_ITEM)) == first);
+    CHECK(skins.composed == 1);
+}
+
+TEST(PrefetchedPlayersReadTheSkinTheWorkerComposed) {
+    SkinSource drawn("player-skin-drawn");
+    SkinSource prefetched("player-skin-prefetched");
+    prefetched.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM), Wearing(CUSTOM_ITEM + 1) });
+    CHECK(prefetched.WaitComposed(2));
+    CHECK(prefetched.Read(Wearing(CUSTOM_ITEM)) == drawn.Read(Wearing(CUSTOM_ITEM)));
+    CHECK(prefetched.Read(Wearing(CUSTOM_ITEM + 1)) == drawn.Read(Wearing(CUSTOM_ITEM + 1)));
+    CHECK(prefetched.composed == 2);
+}
+
+// Reading right away races the worker for the same skin: whoever comes second waits, and nothing composes twice.
+TEST(PlayerDrawnWhileItIsPrefetchedIsComposedOnce) {
+    SkinSource skins("player-skin-race");
+    skins.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM), Wearing(CUSTOM_ITEM + 1) });
+    CHECK(!skins.Read(Wearing(CUSTOM_ITEM)).empty());
+    CHECK(skins.WaitComposed(2));
+    skins.Read(Wearing(CUSTOM_ITEM));
+    CHECK(skins.composed == 2);
+}
+
+static std::vector<uint8_t> ReadBody(SkinSource& skins) {
+    std::vector<uint8_t> bytes;
+    std::string error;
+    CHECK(skins.local.source.Read(Retail::NpcBodyModelName(BODY_MODEL).c_str(), bytes, error));
+    return bytes;
+}
+
+// Whether the next read of the body is served from memory: with its converted entry gone, any other converts it again,
+// which writes the entry back.
+static bool NextBodyIsHeld(SkinSource& skins) {
+    std::filesystem::path entry = Retail::ConvertedNpcBodyPath(skins.local.config, BODY_MODEL);
+    CHECK(std::filesystem::remove(entry));
+    CHECK(!ReadBody(skins).empty());
+    return !std::filesystem::exists(entry);
+}
+
+TEST(PrefetchedPlayersBodyIsHeldForItsFirstRead) {
+    SkinSource drawn("player-body-drawn");
+    SkinSource prefetched("player-body-prefetched");
+    prefetched.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM) });
+    CHECK(prefetched.WaitComposed(1));   // The body comes before the skin.
+    CHECK(ReadBody(prefetched) == ReadBody(drawn));
+    CHECK(!NextBodyIsHeld(prefetched));
+}
+
+TEST(ABodyIsServedFromMemoryUntilThePlayerListEnds) {
+    SkinSource held("player-body-held");
+    held.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM) });
+    CHECK(held.WaitComposed(1));
+    CHECK(NextBodyIsHeld(held));
+
+    SkinSource ended("player-body-ended");
+    ended.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM) });
+    CHECK(ended.WaitComposed(1));
+    ended.local.source.PrefetchPlayers({});
+    CHECK(!NextBodyIsHeld(ended));
+}
+
+TEST(TheNextPlayerListHoldsItsBodiesAgain) {
+    SkinSource skins("player-body-again");
+    skins.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM) });
+    CHECK(skins.WaitComposed(1));
+    ReadBody(skins);
+    skins.local.source.PrefetchPlayers({});
+    skins.local.source.PrefetchPlayers({ Wearing(CUSTOM_ITEM + 1) });
+    CHECK(skins.WaitComposed(2));
+    CHECK(NextBodyIsHeld(skins));
 }

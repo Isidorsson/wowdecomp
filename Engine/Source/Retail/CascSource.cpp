@@ -69,6 +69,7 @@ CascSource::CascSource() = default;
 CascSource::~CascSource() {
     this->StopPrefetch();
     this->StopIconPrefetch();
+    this->StopPlayerPrefetch();
     if (this->m_browserWorker.joinable()) {
         this->m_browserWorker.join();
     }
@@ -314,7 +315,7 @@ bool CascSource::Read(const char* name, std::vector<uint8_t>& bytes, std::string
 
     PlayerAppearance appearance;
     if (ParsePlayerSkinName(normalized, appearance)) {
-        return this->ReadPlayerSkin(normalized, appearance, bytes, error);
+        return this->ReadPlayerSkin(appearance, bytes, error);
     }
 
     // Before the FileDataID rule: retail/91654100.skin is view 0 of model 916541, not FileDataID 91654100.
@@ -342,7 +343,7 @@ bool CascSource::ReadModel(const std::string& normalized, std::vector<uint8_t>& 
 
     Conversion conversion = this->ConversionFor(normalized, id);
     ConvertedModel model;
-    if (!ReadConvertedCache(conversion.cachePath, ConverterKey(), model)) {
+    if (!this->TakePlayerModel(conversion, model) && !ReadConvertedCache(conversion.cachePath, ConverterKey(), model)) {
         if (!this->ReadOriginal(id, bytes, error)) {
             return false;
         }

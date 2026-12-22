@@ -82,10 +82,7 @@ bool RetailPlayerBodyModel(int32_t displayId, int32_t& modelId) {
     return true;
 }
 
-bool RetailPlayerSkinPath(const CharacterPreferences& preferences, const RetailPlayerOutfit& outfit, char* path, size_t size) {
-    if (!DrawsRetailBody(preferences.m_raceID, preferences.m_sexID)) {
-        return false;
-    }
+static Retail::PlayerAppearance AppearanceOf(const CharacterPreferences& preferences, const RetailPlayerOutfit& outfit) {
     Retail::PlayerAppearance appearance;
     appearance.race = preferences.m_raceID;
     appearance.sex = preferences.m_sexID;
@@ -102,8 +99,28 @@ bool RetailPlayerSkinPath(const CharacterPreferences& preferences, const RetailP
         auto value = [](int32_t v) { return static_cast<uint32_t>(v < 0 ? 0 : v); };
         appearance.guild = { 1, value(guild->background), value(guild->border), value(guild->borderColor), value(guild->emblem), value(guild->emblemColor) };
     }
-    std::snprintf(path, size, "%s%s", BAKED_TEXTURE_FOLDER, Retail::PlayerSkinName(appearance).c_str());
+    return appearance;
+}
+
+bool RetailPlayerSkinPath(const CharacterPreferences& preferences, const RetailPlayerOutfit& outfit, char* path, size_t size) {
+    if (!DrawsRetailBody(preferences.m_raceID, preferences.m_sexID)) {
+        return false;
+    }
+    std::snprintf(path, size, "%s%s", BAKED_TEXTURE_FOLDER, Retail::PlayerSkinName(AppearanceOf(preferences, outfit)).c_str());
     return true;
+}
+
+// Whether the bodies can be drawn is left to the worker: asking here would check a race's textures on this thread.
+void PrepareRetailPlayers(const RetailPlayer* players, size_t count) {
+    Retail::CascSource& source = Retail::CascSource::Instance();
+    std::vector<Retail::PlayerAppearance> appearances;
+    for (size_t i = 0; i < count; i++) {
+        const CharacterPreferences& preferences = *players[i].preferences;
+        if (Retail::PlayerBodyIsRetail(source.PlayerBodyMode(), preferences.m_raceID, preferences.m_sexID)) {
+            appearances.push_back(AppearanceOf(preferences, players[i].outfit));
+        }
+    }
+    source.PrefetchPlayers(appearances);
 }
 
 // The paths are reserved first: each view names its path's characters.
@@ -177,6 +194,9 @@ bool RetailPlayerSkinPath(const CharacterPreferences&, const RetailPlayerOutfit&
 
 bool FindRetailPlayerLook(const char*, RetailBodyLookView&) {
     return false;
+}
+
+void PrepareRetailPlayers(const RetailPlayer*, size_t) {
 }
 
 #endif

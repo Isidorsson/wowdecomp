@@ -1,6 +1,8 @@
 #include "Engine/Source/Retail/CascSource.h"
 #include <set>
 #include "Engine/Source/Retail/BakeBlp.h"
+#include "Engine/Source/Retail/ConvertedCache.h"
+#include "Engine/Source/Retail/RetailModel.h"
 #include "Engine/Source/Retail/RetailComposite.h"
 #include "Engine/Source/Retail/RetailPlayerBody.h"
 
@@ -93,6 +95,17 @@ bool CascSource::PlayerBody(const PlayerAppearance& appearance, PlayerBodyPlan& 
 }
 
 bool CascSource::PlayerBodyDraws(uint32_t raceId, uint32_t sex, std::string& error) {
+    PlayerBodyCheck* body;
+    {
+        std::lock_guard<std::mutex> lock(this->m_playerMutex);
+        body = &this->m_playerBodies[raceId * 2 + sex];
+    }
+    std::call_once(body->checked, [&] { body->draws = this->CheckPlayerBody(raceId, sex, body->error); });
+    error = body->error;
+    return body->draws;
+}
+
+bool CascSource::CheckPlayerBody(uint32_t raceId, uint32_t sex, std::string& error) {
     PlayerAppearance appearance;
     appearance.race = raceId;
     appearance.sex = sex;
@@ -123,28 +136,37 @@ bool CascSource::PlayerBodyDraws(uint32_t raceId, uint32_t sex, std::string& err
 }
 
 // The retail displays of the worn items; an item retail lacks (a custom display) is left out with a warning.
-WornDisplays CascSource::WornDisplaysOf(const std::string& normalized, const WornItems& items) {
+WornDisplays CascSource::WornDisplaysOf(const std::string& name, const WornItems& items) {
     WornDisplays worn = {};
     const RetailItemDisplays* displays = items == WornItems {} ? nullptr : this->ItemDisplays();
     for (size_t slot = 0; displays && slot < PLAYER_WORN_SLOTS; slot++) {
         worn[slot] = items[slot] ? displays->Display(items[slot]) : nullptr;
         if (items[slot] && !worn[slot]) {
-            this->Warn("player skin " + normalized + ": item display " + std::to_string(items[slot]) + " is not retail's, left out");
+            this->Warn("player skin " + name + ": item display " + std::to_string(items[slot]) + " is not retail's, left out");
         }
     }
     return worn;
 }
 
-bool CascSource::ReadPlayerSkin(const std::string& normalized, const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error) {
+bool CascSource::ReadPlayerSkin(const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error) {
+    std::string name = PlayerSkinName(appearance);
+    PlayerSkin* skin;
     {
-        std::lock_guard<std::mutex> lock(this->m_playerSkinMutex);
-        auto found = this->m_playerSkins.find(normalized);
-        if (found != this->m_playerSkins.end()) {
-            bytes = found->second;
-            return true;
-        }
+        std::lock_guard<std::mutex> lock(this->m_playerMutex);
+        skin = &this->m_playerSkins[name];
     }
+    std::lock_guard<std::mutex> lock(skin->composing);
+    if (!skin->composed) {
+        if (!this->ComposePlayerSkin(name, appearance, skin->bytes, error)) {
+            return false;
+        }
+        skin->composed = true;
+    }
+    bytes = skin->bytes;
+    return true;
+}
 
+bool CascSource::ComposePlayerSkin(const std::string& name, const PlayerAppearance& appearance, std::vector<uint8_t>& bytes, std::string& error) {
     PlayerBodyPlan plan;
     if (!this->PlayerBody(appearance, plan, error)) {
         return false;
@@ -156,7 +178,7 @@ bool CascSource::ReadPlayerSkin(const std::string& normalized, const PlayerAppea
     }
     uint32_t width = layout->width >> PLAYER_SKIN_SHIFT;
     uint32_t height = layout->height >> PLAYER_SKIN_SHIFT;
-    WornOutfit outfit(this->WornDisplaysOf(normalized, appearance.worn));
+    WornOutfit outfit(this->WornDisplaysOf(name, appearance.worn));
     const RetailGuildTabards* tabards = appearance.guild.worn ? this->GuildTabards() : nullptr;
     GuildFiles guild = tabards ? tabards->Files(appearance.guild) : GuildFiles {};
     outfit.guild = tabards ? &guild : nullptr;
@@ -176,7 +198,7 @@ bool CascSource::ReadPlayerSkin(const std::string& normalized, const PlayerAppea
         std::vector<uint8_t> original;
         std::string fileError;
         if (added && (!this->ReadOriginal(layer.file, original, fileError) || !DecodeBakeBlp(original, image->second, fileError))) {
-            this->Warn("player skin " + normalized + ": layer file " + std::to_string(layer.file) + " left out: " + fileError);
+            this->Warn("player skin " + name + ": layer file " + std::to_string(layer.file) + " left out: " + fileError);
         }
         if (image->second.width) {
             layers.push_back({ &image->second, layer.rect, layer.blend });
@@ -186,9 +208,113 @@ bool CascSource::ReadPlayerSkin(const std::string& normalized, const PlayerAppea
     Image skin = Compose(width, height, layers);
     MakeOpaque(skin);
     bytes = EncodeRawBlp(skin);
-    std::lock_guard<std::mutex> lock(this->m_playerSkinMutex);
-    this->m_playerSkins[normalized] = bytes;
     return true;
+}
+
+void CascSource::PrefetchPlayers(const std::vector<PlayerAppearance>& players) {
+    if (!this->m_configured) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(this->m_playerPrefetchMutex);
+        this->m_playerQueue.assign(players.begin(), players.end());
+        this->m_playerModelsDrop |= players.empty();
+        this->m_holdsPlayerModels = !players.empty();
+        if (!players.empty() && !this->m_playerPrefetchWorker.joinable()) {
+            this->m_playerPrefetchWorker = std::thread([this] { this->PlayerPrefetchLoop(); });
+        }
+    }
+    this->m_playerPrefetchWake.notify_one();
+}
+
+void CascSource::PlayerPrefetchLoop() {
+    std::unique_lock<std::mutex> lock(this->m_playerPrefetchMutex);
+    while (true) {
+        this->m_playerPrefetchWake.wait(lock, [this] { return this->m_playerPrefetchStop || this->m_playerModelsDrop || !this->m_playerQueue.empty(); });
+        if (this->m_playerPrefetchStop) {
+            return;
+        }
+        if (this->m_playerModelsDrop) {
+            this->m_playerModelsDrop = false;
+            lock.unlock();
+            this->DropPlayerModels();
+            lock.lock();
+            continue;
+        }
+        PlayerAppearance player = this->m_playerQueue.front();
+        this->m_playerQueue.pop_front();
+        lock.unlock();
+        this->PrefetchPlayer(player);
+        lock.lock();
+    }
+}
+
+// What fails is dropped here: drawing the player fails the same way and logs why.
+void CascSource::PrefetchPlayer(const PlayerAppearance& appearance) {
+    std::string error;
+    PlayerBodyPlan plan;
+    if (!this->PlayerBodyDraws(appearance.race, appearance.sex, error) || !this->PlayerBody(appearance, plan, error)) {
+        return;
+    }
+    this->HoldPlayerModel({ plan.fileDataId, ConvertedNpcBodyPath(this->m_config, plan.fileDataId), true });
+    std::vector<uint8_t> bytes;
+    this->ReadPlayerSkin(appearance, bytes, error);
+}
+
+void CascSource::HoldPlayerModel(const Conversion& conversion) {
+    PlayerModel* body;
+    {
+        std::lock_guard<std::mutex> lock(this->m_playerMutex);
+        body = &this->m_playerModels[conversion.fileDataId];
+    }
+    std::lock_guard<std::mutex> lock(body->reading);
+    if (body->read || body->held) {
+        return;
+    }
+    this->PrefetchModel(conversion);
+    auto model = std::make_shared<ConvertedModel>();
+    if (ReadConvertedCache(conversion.cachePath, ConverterKey(), *model)) {
+        body->held = std::move(model);
+    }
+}
+
+bool CascSource::TakePlayerModel(const Conversion& conversion, ConvertedModel& model) {
+    if (!conversion.playerBody || !this->m_holdsPlayerModels) {
+        return false;
+    }
+    PlayerModel* body;
+    {
+        std::lock_guard<std::mutex> lock(this->m_playerMutex);
+        body = &this->m_playerModels[conversion.fileDataId];
+    }
+    std::lock_guard<std::mutex> lock(body->reading);
+    body->read = true;
+    if (!body->held) {
+        return false;
+    }
+    model = std::move(*body->held);
+    body->held.reset();
+    return true;
+}
+
+void CascSource::DropPlayerModels() {
+    std::lock_guard<std::mutex> lock(this->m_playerMutex);
+    for (auto& [fileDataId, body] : this->m_playerModels) {
+        std::lock_guard<std::mutex> reading(body.reading);
+        body.read = false;
+        body.held.reset();
+    }
+}
+
+void CascSource::StopPlayerPrefetch() {
+    {
+        std::lock_guard<std::mutex> lock(this->m_playerPrefetchMutex);
+        this->m_playerPrefetchStop = true;
+    }
+    this->m_playerPrefetchWake.notify_one();
+    if (this->m_playerPrefetchWorker.joinable()) {
+        this->m_playerPrefetchWorker.join();
+    }
 }
 
 }

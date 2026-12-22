@@ -197,6 +197,8 @@ class CCharacterComponent {
     // Not in the original: the guild design a player on a retail body wears in its composed skin (ApplyGuildColor).
     RetailGuildDesign m_retailGuild = {};
     bool m_hasRetailGuild = false;
+    // Not in the original: its composed skin is made with the items it wears, when it is next prepared (WearRetailItems).
+    bool m_retailSkinPending = false;
 
     CCharacterComponent();
     ~CCharacterComponent();

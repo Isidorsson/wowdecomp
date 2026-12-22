@@ -2,6 +2,7 @@
 #include "WoW/Source/Glue/Types.h"
 #include "WoW/Common/Types.h"
 #include <cstring>
+#include <vector>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FFX/FFX.h"
@@ -24,6 +25,7 @@
 #include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
 #include "WoW/Source/DB/Rec/SpellVisualEffectNameRec.h"
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
+#include "WoW/Source/DB/RetailPlayerRecords.h"
 #include "WoW/Source/Game/GameClient/CDrawBowString.h"
 #include "WoW/Source/Glue/CGlueLoading.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
@@ -74,6 +76,7 @@ void CCharacterSelection::Initialize() {
 // OFFSET: 0x004E38F0
 void CCharacterSelection::Shutdown() {
     LoadingScreenMiniDisable();
+    PrepareRetailPlayers(nullptr, 0);
 
     if (CCharacterComponent::m_activePlayerComponent) {
         CCharacterComponent::FreeComponent(CCharacterComponent::m_activePlayerComponent);
@@ -615,6 +618,40 @@ void CCharacterSelection::ShowCharacter() {
     CGlueLoading::StartLoad(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component, newComponent);
 }
 
+// Not in the original. The equipment slots that paint a skin, in ITEM_SLOT order from the shirt (RetailPlayerOutfit).
+static const INVENTORY_SLOTS s_skinSlots[] = { INVSLOT_BODY, INVSLOT_CHEST, INVSLOT_WAIST, INVSLOT_LEGS, INVSLOT_FEET, INVSLOT_WRIST, INVSLOT_HAND, INVSLOT_TABARD };
+static const size_t SKIN_SLOTS = sizeof(s_skinSlots) / sizeof(s_skinSlots[0]);
+
+// Not in the original. A retail body takes about 100 ms to read and its skin as long to compose, which froze the first
+// click on each character. A worker prepares the others in the list, the ones after the selected character first.
+static void PrepareOtherCharacters() {
+    struct Listed {
+        CharacterPreferences preferences;
+        uint32_t worn[SKIN_SLOTS];
+    };
+    uint32_t count = CCharacterSelection::s_characterList.Count();
+    std::vector<Listed> listed;
+    std::vector<RetailPlayer> players;
+    listed.reserve(count);   // players points into it.
+    for (uint32_t step = 1; step < count; step++) {
+        const CHARACTER_INFO& info = CCharacterSelection::s_characterList[(CCharacterSelection::s_selectionIndex + step) % count].m_characterInfo;
+        Listed& character = listed.emplace_back();
+        character.preferences.m_raceID = info.m_raceID;
+        character.preferences.m_sexID = info.m_sexID;
+        character.preferences.m_classId = info.m_classID;
+        character.preferences.m_skinID = info.m_skinColorID;
+        character.preferences.m_faceId = info.m_faceID;
+        character.preferences.m_hairStyleId = info.m_hairStyleID;
+        character.preferences.m_hairColorId = info.m_hairColorID;
+        character.preferences.m_facialHairId = info.m_facialHairStyleID;
+        for (size_t slot = 0; slot < SKIN_SLOTS; slot++) {
+            character.worn[slot] = info.m_inventoryItemDisplayID[s_skinSlots[slot]];
+        }
+        players.push_back({ &character.preferences, { character.worn, nullptr } });
+    }
+    PrepareRetailPlayers(players.data(), players.size());
+}
+
 // VERIFY: eafa3254 manual
 // OFFSET: 0x004E4610
 void CCharacterSelection::UpdateCharacterList() {
@@ -667,6 +704,7 @@ void CCharacterSelection::UpdateCharacterList() {
         }
 
         CCharacterSelection::s_selectionIndex = index;
+        PrepareOtherCharacters();
         CCharacterSelection::ShowCharacter();
         FrameScript_SignalEvent(GLUE_EVENT_UPDATE_SELECTED_CHARACTER, "%d", CCharacterSelection::s_selectionIndex + 1);
     }

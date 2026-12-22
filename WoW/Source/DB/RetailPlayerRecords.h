@@ -34,6 +34,15 @@ struct RetailPlayerOutfit {
 // body wearing outfit; false when its race and sex keep the installed body.
 bool RetailPlayerSkinPath(const CharacterPreferences& preferences, const RetailPlayerOutfit& outfit, char* path, size_t size);
 
+struct RetailPlayer {
+    const CharacterPreferences* preferences = nullptr;
+    RetailPlayerOutfit outfit;
+};
+
+// Reads the bodies and composes the skins of players that may be drawn soon on a worker, in order, leaving out those on
+// installed bodies. No players: drops the bodies read ahead and not drawn.
+void PrepareRetailPlayers(const RetailPlayer* players, size_t count);
+
 // The look a player's composed skin names (its meshes and its textures by type); false for any other skin.
 bool FindRetailPlayerLook(const char* npcSkinTexture, RetailBodyLookView& look);
 

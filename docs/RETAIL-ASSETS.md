@@ -371,6 +371,10 @@ Both caches live in `<cache>/<product>-<build key>/` (`<product>-local` without 
 - Load-progress cache checks read only an entry's header: 0.02 ms instead of 61 ms for a 36 MB model.
 - A model and its first skin from a warm converted cache: 61 to 2 ms, 356 to 16 ms and 937 to 5 ms for three sample
   models (before, each read converted again).
+- A player's composed skin takes 100 ms or more, so it is made once, with the items it wears (`WearRetailItems`), and kept
+  in memory for the session. A worker composes the character list's other characters and reads their bodies ahead
+  (`CascSource::PrefetchPlayers`), so a first click on one does not freeze the screen. Bodies nobody clicked are dropped
+  on leaving the screen.
 
 A cold read still blocks the game while the file is fetched and converted. Use `RetailAssetProbe` to warm the cache
 first.

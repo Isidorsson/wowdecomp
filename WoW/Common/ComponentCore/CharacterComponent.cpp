@@ -4542,6 +4542,7 @@ void CCharacterComponent::UpdateBaseTexture(EGxTexCommand command, uint32_t widt
 void CCharacterComponent::Prep() {
     if (this->m_data.m_flags & ComponentData::DATA_FLAGS::NPC_SKIN) {
         if (this->m_flags & FLAGS::GEOSETS_DIRTY) {
+            this->WearRetailItems();
             this->GeosRenderPrep();
         }
 
@@ -5630,6 +5631,7 @@ void CCharacterComponent::ThreadDestroy() {
 // VERIFY: e9017855 manual
 // OFFSET: 0x004F1FC0
 bool CCharacterComponent::SkinNpc(const char* debug) {
+    this->m_retailSkinPending = false;
     this->m_data.m_flags &= ~ComponentData::DATA_FLAGS::NPC_SKIN;
 
     if (!this->m_data.m_npcSkinTexture[0]) {
@@ -5671,7 +5673,7 @@ static RetailPlayerOutfit OutfitOf(const CCharacterComponent& component) {
 void CCharacterComponent::WearRetailItems() {
     char path[sizeof(this->m_data.m_npcSkinTexture)];
     if (!this->HasRetailLook() || !RetailPlayerSkinPath(this->m_data.m_preferences, OutfitOf(*this), path, sizeof(path))
-        || !strcmp(path, this->m_data.m_npcSkinTexture)) {
+        || (!this->m_retailSkinPending && !strcmp(path, this->m_data.m_npcSkinTexture))) {
         return;
     }
     strcpy(this->m_data.m_npcSkinTexture, path);
@@ -5875,7 +5877,11 @@ bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
     ChrRacesRec* raceRec = g_chrRacesDB.GetRecord(this->m_data.m_preferences.m_raceID);
     this->m_flags = (this->m_flags & ~FLAGS::BARE_FEET) | (((raceRec && (raceRec->m_flags & ChrRacesRec::RACE_FLAGS::BARE_FEET)) != 0) << CCharacterComponent::FLAG_BITS::BARE_FEET_BIT_INDEX);
 
-    if (dataFlags & ComponentData::DATA_FLAGS::NPC_SKIN) {
+    // Not in the original: a player's composed skin waits for its items, which come after Init. Composing it here too
+    // would draw every player twice, first without them.
+    this->m_retailSkinPending = this->HasRetailLook();
+
+    if ((dataFlags & ComponentData::DATA_FLAGS::NPC_SKIN) && !this->m_retailSkinPending) {
         this->SkinNpc(debug);
     }
 
