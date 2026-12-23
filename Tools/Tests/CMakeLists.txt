@@ -7,6 +7,10 @@ add_executable(WowdecompTests
     ServerItemRecordsTests.cpp
     SavedLoginListTests.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Source/Glue/SavedLoginList.cpp
+    DigitalStoragePacketTests.cpp
+    ${CMAKE_SOURCE_DIR}/WoW/Source/Ui/DigitalStoragePacket.cpp
+    AccountBankPacketTests.cpp
+    ${CMAKE_SOURCE_DIR}/WoW/Source/Ui/AccountBankPacket.cpp
     M2RigTests.cpp
     ModernWmoTests.cpp
     ${CMAKE_SOURCE_DIR}/WoW/Source/WorldClient/ModernWmo.cpp

@@ -1,0 +1,192 @@
+#include <cstdint>
+#include <initializer_list>
+#include <string>
+#include <vector>
+#include "WoW/Source/Ui/DigitalStoragePacket.h"
+#include "Tools/Tests/Check.h"
+
+// CMSG_DIGITAL_STORAGE and SMSG_DIGITAL_STORAGE, as the world server writes and reads them (DigitalStoragePacket.h).
+
+using Bytes = std::vector<uint8_t>;
+
+static void Add(Bytes& to, std::initializer_list<uint8_t> bytes) {
+    to.insert(to.end(), bytes);
+}
+
+static void AddU32(Bytes& to, uint32_t value) {
+    Add(to, { static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value >> 16), static_cast<uint8_t>(value >> 24) });
+}
+
+static void AddText(Bytes& to, const std::string& text) {
+    to.insert(to.end(), text.begin(), text.end());
+    to.push_back(0);
+}
+
+static bool Read(const Bytes& data, DigitalStorageMessage& message) {
+    return ReadDigitalStorageMessage(data.data(), data.size(), message);
+}
+
+static Bytes PageOfTwo() {
+    Bytes data = { 1, 1 };
+    AddU32(data, 0x01020304);
+    for (uint32_t value : { 256u, 2u, 2u, 0u, 1000000u, 256u }) {
+        AddU32(data, value);
+    }
+    Add(data, { 3 });
+    AddText(data, "Not now.");
+    Add(data, { 2 });
+
+    AddU32(data, 0xFFFFFFFE);
+    AddU32(data, 2589);
+    AddU32(data, 1000);
+    Add(data, { 1, 1, 3, 0, 0 });
+    AddU32(data, 0);
+    AddU32(data, 0);
+    for (const char* text : { "item:2589:0:0:0:0:0:0:0", "Linen Cloth", "INV_Fabric_Linen_01", "cloth" }) {
+        AddText(data, text);
+    }
+
+    AddU32(data, 7);
+    AddU32(data, 25);
+    AddU32(data, 1);
+    Add(data, { 2, 0, 1, 13, 1 });
+    AddU32(data, 19);
+    AddU32(data, 20);
+    for (const char* text : { "item:25", "Worn Shortsword", "", "" }) {
+        AddText(data, text);
+    }
+    return data;
+}
+
+TEST(AStorageHelloSaysWhetherThereIsAStorage) {
+    DigitalStorageMessage message;
+
+    CHECK(Read({ 1, 0, 1 }, message));
+    CHECK(message.type == DigitalStorageMessage::HELLO && message.enabled);
+    CHECK(Read({ 1, 0, 0 }, message));
+    CHECK(!message.enabled);
+}
+
+TEST(StorageFavoritesAreAListOfItems) {
+    DigitalStorageMessage message;
+    Bytes data = { 1, 3, 2, 0 };
+    AddU32(data, 2589);
+    AddU32(data, 25);
+    CHECK(Read(data, message));
+    CHECK(message.type == DigitalStorageMessage::FAVORITES);
+    CHECK((message.favorites == std::vector<uint32_t>{ 2589, 25 }));
+    data.pop_back();
+    CHECK(!Read(data, message));
+}
+
+TEST(AStorageSaysWhereCraftingTakesFrom) {
+    DigitalStorageMessage message;
+
+    CHECK(Read({ 1, 4, 2 }, message));
+    CHECK(message.type == DigitalStorageMessage::CRAFTING && message.craftSource == DIGITAL_STORAGE_CRAFT_ACCOUNT_BANK);
+    CHECK(!Read({ 1, 4 }, message));
+    CHECK(!Read({ 1, 4, 1, 0 }, message));
+}
+
+TEST(AStoragePageHoldsItsHeaderAndEveryRow) {
+    DigitalStorageMessage message;
+    CHECK(Read(PageOfTwo(), message));
+    CHECK(message.type == DigitalStorageMessage::PAGE);
+
+    const DigitalStoragePage& page = message.page;
+    CHECK(page.request == 0x01020304);
+    CHECK(page.capacity == 256 && page.used == 2 && page.total == 2 && page.offset == 0);
+    CHECK(page.upgradePrice == 1000000 && page.upgradeSlots == 256);
+    CHECK(page.status == 3 && page.message == "Not now.");
+    CHECK(page.rows.size() == 2);
+    if (page.rows.size() != 2) {
+        return;
+    }
+
+    const DigitalStorageRow& cloth = page.rows[0];
+    CHECK(cloth.guid == 0xFFFFFFFE && cloth.entry == 2589 && cloth.count == 1000);
+    CHECK(cloth.quality == 1 && cloth.favorite == 1 && cloth.category == 3 && cloth.inventoryType == 0 && cloth.soulbound == 0);
+    CHECK(cloth.link == "item:2589:0:0:0:0:0:0:0" && cloth.name == "Linen Cloth");
+    CHECK(cloth.icon == "INV_Fabric_Linen_01" && cloth.tag == "cloth");
+
+    const DigitalStorageRow& sword = page.rows[1];
+    CHECK(sword.guid == 7 && sword.inventoryType == 13 && sword.soulbound == 1);
+    CHECK(sword.durability == 19 && sword.maxDurability == 20);
+    CHECK(sword.name == "Worn Shortsword" && sword.icon.empty() && sword.tag.empty());
+}
+
+TEST(StorageCountsHoldEveryEntry) {
+    Bytes data = { 1, 2, 2, 0 };
+    for (uint32_t value : { 2589u, 70000u, 0u, 5956u, 1u, 162u }) {
+        AddU32(data, value);
+    }
+
+    DigitalStorageMessage message;
+    CHECK(Read(data, message));
+    CHECK(message.type == DigitalStorageMessage::COUNTS && message.counts.size() == 2);
+    if (message.counts.size() != 2) {
+        return;
+    }
+    CHECK(message.counts[0].entry == 2589 && message.counts[0].count == 70000 && message.counts[0].totemCategory == 0);
+    CHECK(message.counts[1].entry == 5956 && message.counts[1].count == 1 && message.counts[1].totemCategory == 162);
+}
+
+// However a message is cut short, it is refused and the last good one stays.
+TEST(ACutStorageMessageChangesNothing) {
+    Bytes counts = { 1, 2, 1, 0 };
+    for (uint32_t value : { 1u, 2u, 3u }) {
+        AddU32(counts, value);
+    }
+
+    DigitalStorageMessage message;
+    CHECK(Read({ 1, 0, 1 }, message));
+
+    for (const Bytes& whole : { PageOfTwo(), counts, Bytes{ 1, 0, 0 } }) {
+        for (std::size_t size = 0; size < whole.size(); size++) {
+            // A buffer of exactly this size, so that a checked build notices a read past it
+            Bytes cut(whole.begin(), whole.begin() + size);
+            CHECK(!Read(cut, message));
+        }
+    }
+
+    CHECK(message.type == DigitalStorageMessage::HELLO && message.enabled);
+    CHECK(message.page.rows.empty() && message.counts.empty());
+}
+
+TEST(AStorageMessageOfAnotherShapeIsRefused) {
+    DigitalStorageMessage message;
+    CHECK(!Read({ 2, 0, 1 }, message));
+    CHECK(!Read({ 1, 3, 1 }, message));
+    CHECK(!Read({ 1, 0, 1, 0 }, message));
+
+    // More rows and more counts than there are bytes
+    CHECK(!Read({ 1, 2, 0xFF, 0xFF, 1, 0, 0, 0 }, message));
+}
+
+TEST(AStorageRequestIsWrittenFieldByField) {
+    DigitalStorageRequest request;
+    request.action = DIGITAL_STORAGE_WITHDRAW;
+    request.request = 0x04030201;
+    request.item = 0x08070605;
+    request.count = 20;
+    request.offset = 100;
+    request.pageSize = 50;
+    request.category = 5;
+    request.sort = 2;
+    request.destBag = 19;
+    request.destSlot = 253;
+    request.target = 0xF130000000000102;
+    request.text = "ab";
+    request.search = "c";
+
+    Bytes expected = { 1, 3, 1, 2, 3, 4, 5, 6, 7, 8, 20, 0, 0, 0, 100, 0, 0, 0, 50, 5, 2, 19, 253, 2, 1, 0, 0, 0, 0, 0x30, 0xF1, 'a', 'b', 0, 'c', 0 };
+    CHECK(WriteDigitalStorageRequest(request) == expected);
+}
+
+TEST(AStorageRequestLeavesThePlaceToTheServerUnlessToldOtherwise) {
+    DigitalStorageRequest request;
+    Bytes data = WriteDigitalStorageRequest(request);
+
+    CHECK(data.size() == 33);
+    CHECK(data[21] == 255 && data[22] == 255);
+}

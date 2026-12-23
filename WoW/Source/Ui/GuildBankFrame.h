@@ -6,9 +6,10 @@
 #include "WoW/Source/Net/Types.h"
 #include "WoW/Source/Object/WGUID.h"
 
-// FrameXML names for the guild bank limits.
-static const int32_t MAX_GUILDBANK_TABS = 6;
-static const int32_t MAX_GUILDBANK_SLOTS_PER_TAB = 98;
+// FrameXML names for the guild bank limits. The server's GUILD_BANK_MAX_TABS and GUILD_BANK_MAX_SLOTS must be the
+// same: the tab count is part of the packet layouts, and slots are written unchecked. The original had 6 and 98.
+static const int32_t MAX_GUILDBANK_TABS = 12;
+static const int32_t MAX_GUILDBANK_SLOTS_PER_TAB = 252;
 // Inferred names: the money log follows the item tab logs in m_log and
 // m_numLogEntries, and each log holds this many entries.
 static const int32_t GUILDBANK_MONEY_LOG_TAB = MAX_GUILDBANK_TABS;

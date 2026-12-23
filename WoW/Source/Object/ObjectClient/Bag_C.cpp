@@ -6,6 +6,9 @@
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/CGBankInfo.h"
+#include "WoW/Source/DB/Rec/SpellRec.h"
+#include "WoW/Source/Ui/AccountBank.h"
+#include "WoW/Source/Ui/DigitalStorage.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/Ui/AuctionHouse.h"
@@ -586,7 +589,9 @@ bool CGBag_C::FindTotemCategory(int32_t category, uint32_t flags) {
     }
 
     int32_t mask = rec->m_totemCategoryMask;
-    return this->FindTotemCategory(rec->m_totemCategoryType, mask, true, flags);
+
+    // The storage may have the tools that the bags are missing
+    return this->FindTotemCategory(rec->m_totemCategoryType, mask, true, flags) || CGDigitalStorage::HasTotemCategory(rec->m_totemCategoryType, mask);
 }
 
 // VERIFY: 12f34396 auto
@@ -629,6 +634,19 @@ int32_t CGBag_C::GetItemTypeCharges(int32_t itemId, uint32_t flags) {
     uint32_t slot;
     this->FindItem(GetItemTypeChargesCallback, &param, container, slot, flags);
     return param.m_count;
+}
+
+int32_t CGBag_C::GetItemTypeCountWithStorage(int32_t itemId, uint32_t flags) {
+    return this->GetItemTypeCount(itemId, flags) + CGDigitalStorage::GetCount(itemId);
+}
+
+int32_t CGBag_C::GetReagentCount(const SpellRec* spell, int32_t itemId) {
+    int32_t count = this->GetItemTypeCountWithStorage(itemId, 0);
+    return (spell->m_attributes & SPELL_ATTR0_IS_TRADESKILL) ? count + CGAccountBank::GetReagentCount(itemId) : count;
+}
+
+bool CGBag_C::HasItemOfTypeWithStorage(int32_t itemId, uint32_t flags) {
+    return CGDigitalStorage::GetCount(itemId) || this->FindItemOfType(itemId, flags);
 }
 
 // VERIFY: 0a0051b7 auto

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 
+class SpellRec;
+
 enum BAG_SEARCH_FLAGS : uint32_t {
     BAG_SEARCH_NONE = 0,
     BAG_SEARCH_EQUIPMENT = 1,
@@ -162,6 +164,13 @@ class CGBag_C {
     CGItem_C* FindItemOfType(int32_t itemId, WOWGUID& container, uint32_t& slot, uint32_t flags);
     int32_t GetItemTypeCount(int32_t itemId, uint32_t flags);
     int32_t GetItemTypeCharges(int32_t itemId, uint32_t flags);
+
+    // Not in the original: the same with what is in the player's storage (CGDigitalStorage), for what the server also
+    // takes from there. Only for the active player's bag.
+    int32_t GetItemTypeCountWithStorage(int32_t itemId, uint32_t flags);
+    int32_t GetReagentCount(const SpellRec* spell, int32_t itemId);  // recipes can use the account bank too
+    bool HasItemOfTypeWithStorage(int32_t itemId, uint32_t flags);
+
     bool ItemCountValid(int32_t itemId, const ItemStats_C* stats, int32_t count, bool showError);
 };
 

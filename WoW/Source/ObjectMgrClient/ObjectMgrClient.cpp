@@ -472,7 +472,7 @@ static uint32_t GetNumDwordBlocks(uint32_t type, WOWGUID guid) {
         }
 
         case HEIR_TYPE_CONTAINER: {
-            return 138;
+            return 64 + CGContainerData::NUM_FIELDS;
         }
 
         case HEIR_TYPE_UNIT: {
@@ -1043,7 +1043,7 @@ static void FreeMirrorHandlers(TSList<void>* lists, uint32_t count) {
 static void ClearMirrorLists(CGObject_C* object) {
     switch (object->m_typeId) {
         case ID_CONTAINER: {
-            FreeMirrorHandlers(static_cast<CGContainer_C*>(object)->m_containerMirrorLists, 74);
+            FreeMirrorHandlers(static_cast<CGContainer_C*>(object)->m_containerMirrorLists, CGContainerData::NUM_FIELDS);
         }
 
         case ID_ITEM: {

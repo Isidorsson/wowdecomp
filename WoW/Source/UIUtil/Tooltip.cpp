@@ -2914,16 +2914,16 @@ static void AddSpellToolLine(CGTooltip* tooltip, const SpellRec* spell, CGPlayer
             SStrPack(text, ", ", sizeof(text));
         }
 
-        CGItem_C* item = player->m_bag.FindItemOfType(spell->m_totem[i], 0);
+        bool found = player->m_bag.HasItemOfTypeWithStorage(spell->m_totem[i], 0);
 
-        if (!item) {
+        if (!found) {
             SStrPack(text, s_tooltipRedColorString, sizeof(text));
             allFound = 0;
         }
 
         SStrPack(text, stats->m_name[0], sizeof(text));
 
-        if (!item) {
+        if (!found) {
             SStrPack(text, "|r", sizeof(text));
         }
     }
@@ -3138,7 +3138,7 @@ static void AddSpellReagentLine(CGTooltip* tooltip, const SpellRec* spell, CGPla
             SStrPrintf(reagent, sizeof(reagent), "%s (%d)", name, spell->m_reagentCount[i]);
         }
 
-        if (player->m_bag.GetItemTypeCount(spell->m_reagent[i], 0) >= spell->m_reagentCount[i]) {
+        if (player->m_bag.GetReagentCount(spell, spell->m_reagent[i]) >= spell->m_reagentCount[i]) {
             SStrPack(text, reagent, sizeof(text));
         } else {
             SStrPack(text, s_tooltipRedColorString, sizeof(text));
@@ -4001,7 +4001,7 @@ void CGTooltip::AddSpellReagents(const SpellRec* spell, const char* token, void 
 
         CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
-        if (player && player->m_bag.GetItemTypeCount(spell->m_reagent[i], 0) >= spell->m_reagentCount[i]) {
+        if (player && player->m_bag.GetReagentCount(spell, spell->m_reagent[i]) >= spell->m_reagentCount[i]) {
             SStrPack(text, reagent, sizeof(text));
         } else {
             SStrPack(text, s_tooltipRedColorString, sizeof(text));

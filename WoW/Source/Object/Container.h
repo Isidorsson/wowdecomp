@@ -9,8 +9,9 @@ class CGContainerData;
 
 class CGContainer {
     public:
-    static const int32_t NUM_MIRROR_FIELDS = 72;
-    static const uint32_t s_mirrorFields[NUM_MIRROR_FIELDS];
+    // The original has 36. A slot travels as a uint8_t and 255 is INVENTORY_SLOT_INVALID, so this is the most.
+    static const int32_t MAX_SLOTS = 254;
+    static const int32_t NUM_MIRROR_FIELDS = MAX_SLOTS * 2;
 
     static uint32_t DescriptorToMirrorOffset(uint32_t offset, uint32_t size, int32_t local, uint32_t base);
     static uint32_t GetSavedIndexFromDataIndex(uint32_t index, uint32_t unused_count, int32_t unused_local);
@@ -27,19 +28,19 @@ class CGContainerData {
         CONTAINER_FIELD_NUM_SLOTS = 0,
         CONTAINER_ALIGN_PAD = 1,
         CONTAINER_FIELD_SLOT_1 = 2,
-        CONTAINER_END = 74,
+        CONTAINER_END = CONTAINER_FIELD_SLOT_1 + CGContainer::NUM_MIRROR_FIELDS,
     };
 
     // Descriptor spans are measured in DWORDs.
     enum FIELD_SIZE : uint32_t {
-        CONTAINER_FIELD_SLOT_1_SIZE = 72,
+        CONTAINER_FIELD_SLOT_1_SIZE = CGContainer::NUM_MIRROR_FIELDS,
     };
 
 
-    static const int32_t NUM_FIELDS = 74;
+    static const int32_t NUM_FIELDS = CONTAINER_END;
     /* 0000 */ uint32_t m_containerFieldNumSlots;
     /* 0004 */ uint8_t m_containerAlignPad [4];
-    /* 0008 */ WOWGUID m_containerFieldSlot1 [36];
+    /* 0008 */ WOWGUID m_containerFieldSlot1 [CGContainer::MAX_SLOTS];
 };
 
 #endif

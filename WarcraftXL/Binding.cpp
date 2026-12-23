@@ -112,7 +112,9 @@
 #undef WXL_UPDATE_FIELD
 static_assert(sizeof(CGObjectData) == (kFieldsOfObject[1] - kFieldsOfObject[0]) * 4, "CGObjectData");
 static_assert(sizeof(CGItemData) == (kFieldsOfItem[1] - kFieldsOfItem[0]) * 4, "CGItemData");
-static_assert(sizeof(CGContainerData) == (kFieldsOfContainer[1] - kFieldsOfContainer[0]) * 4, "CGContainerData");
+// The table has the original's 36 bag slots, the first of this client's. No block follows a container's, so nothing
+// else moves; a mod cannot watch the slots after them until the table is written again.
+static_assert(sizeof(CGContainerData) >= (kFieldsOfContainer[1] - kFieldsOfContainer[0]) * 4, "CGContainerData");
 static_assert(sizeof(CGUnitData) == (kFieldsOfUnit[1] - kFieldsOfUnit[0]) * 4, "CGUnitData");
 static_assert(sizeof(CGPlayerLocalData) == (kFieldsOfPlayer[1] - kFieldsOfPlayer[0]) * 4, "CGPlayerLocalData");
 static_assert(sizeof(CGPlayerData) == (kFieldsOfPlayer[2] - kFieldsOfPlayer[0]) * 4, "CGPlayerData");

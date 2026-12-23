@@ -73,6 +73,7 @@
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
+#include "WoW/Source/Ui/AccountBank.h"
 #include "WoW/Source/Ui/AchievementInfo.h"
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/AddOns.h"
@@ -97,6 +98,7 @@
 #include "WoW/Source/Ui/ContainerFrame.h"
 #include "WoW/Source/Ui/CurrencyTypes.h"
 #include "WoW/Source/Ui/DanceStudio.h"
+#include "WoW/Source/Ui/DigitalStorage.h"
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 #include "WoW/Source/Ui/DuelInfo.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
@@ -4987,7 +4989,7 @@ static int32_t Script_GetItemCount(lua_State* L) {
             }
         }
 
-        count = total;
+        count = static_cast<double>(total) + CGDigitalStorage::GetCount(itemId);
     } else {
         count = 0.0;
     }
@@ -6587,6 +6589,8 @@ void LoadScriptFunctions() {
     MerchantRegisterScriptFunctions();
     TradeInfoRegisterScriptFunctions();
     ContainerRegisterScriptFunctions();
+    DigitalStorageRegisterScriptFunctions();
+    AccountBankRegisterScriptFunctions();
     BankRegisterScriptFunctions();
     FriendList::RegisterScriptFunctions();
     PetInfoRegisterScriptFunctions();
@@ -6669,6 +6673,8 @@ void UnloadScriptFunctions() {
     MerchantUnregisterScriptFunctions();
     TradeInfoUnregisterScriptFunctions();
     ContainerUnregisterScriptFunctions();
+    DigitalStorageUnregisterScriptFunctions();
+    AccountBankUnregisterScriptFunctions();
     BankUnregisterScriptFunctions();
     FriendList::UnregisterScriptFunctions();
     PetInfoUnregisterScriptFunctions();

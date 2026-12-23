@@ -67,6 +67,7 @@
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
+#include "WoW/Source/Ui/AccountBank.h"
 #include "WoW/Source/Ui/AchievementInfo.h"
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/AddOns.h"
@@ -93,6 +94,7 @@
 #include "WoW/Source/Ui/ContainerFrame.h"
 #include "WoW/Source/Ui/CurrencyTypes.h"
 #include "WoW/Source/Ui/DanceStudio.h"
+#include "WoW/Source/Ui/DigitalStorage.h"
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 #include "WoW/Source/Ui/DuelInfo.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
@@ -1938,6 +1940,8 @@ void CGGameUI::InitializeGame() {
     CGAchievementInfo::InitializeGame();
     CGRuneInfo::InitializeGame();
     CGCurrencyTypes::InitializeGame();
+    CGDigitalStorage::InitializeGame();
+    CGAccountBank::InitializeGame();
     CGEquipmentManager::InitializeGame();
     CGGMTicketInfo::InitializeGame();
     CGGMSurveyInfo::InitializeGame();
@@ -3791,6 +3795,8 @@ void CGGameUI::EnterWorld() {
     CGBarberShop::EnterWorld();
     CGRuneInfo::InitializeGame();
     CGCurrencyTypes::EnterWorld();
+    CGDigitalStorage::EnterWorld();
+    CGAccountBank::EnterWorld();
     CVehicle_C::EnterWorld();
     CGEquipmentManager::EnterWorld();
     CGGMTicketInfo::EnterWorld();
@@ -7217,6 +7223,8 @@ void CGGameUI::ShutdownGame() {
     CGAchievementInfo::ShutdownGame();
     CGRuneInfo::ShutdownGame();
     CGCurrencyTypes::ShutdownGame();
+    CGDigitalStorage::ShutdownGame();
+    CGAccountBank::ShutdownGame();
     CGEquipmentManager::ShutdownGame();
     CGAutoCompleteName::m_list.Clear();
     CGGMTicketInfo::ShutdownGame();
@@ -8212,6 +8220,8 @@ void CGGameUI::LeaveWorld() {
     CGAchievementInfo::LeaveWorld();
     CGRuneInfo::LeaveWorld();
     CGCurrencyTypes::LeaveWorld();
+    CGDigitalStorage::LeaveWorld();
+    CGAccountBank::LeaveWorld();
     CGBarberShop::DisableBarberShop();
     CGGMTicketInfo::LeaveWorld();
     CGGMSurveyInfo::ShutdownGame();

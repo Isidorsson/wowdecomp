@@ -31,7 +31,8 @@
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 
 // STATIC: 0x00A15EEC
-static const uint32_t s_guildBankTabCosts[MAX_GUILDBANK_TABS] = { 1000000, 2500000, 5000000, 10000000, 25000000, 50000000 };
+static const uint32_t s_guildBankTabCosts[] = { 1000000, 2500000, 5000000, 10000000, 25000000, 50000000, 50000000, 50000000, 50000000, 50000000, 50000000, 50000000 };
+static_assert(sizeof(s_guildBankTabCosts) / sizeof(s_guildBankTabCosts[0]) == MAX_GUILDBANK_TABS, "Every guild bank tab needs a price");
 
 // VERIFY: 245690a9 auto
 // OFFSET: 0x005A4410

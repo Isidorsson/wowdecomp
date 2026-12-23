@@ -1316,7 +1316,13 @@ enum NETMESSAGE {
     SMSG_COMMENTATOR_SKIRMISH_QUEUE_RESULT1 = 0x51C,
     SMSG_COMMENTATOR_SKIRMISH_QUEUE_RESULT2 = 0x51D,
     SMSG_MULTIPLE_MOVES = 0x51E,
-    NUM_MSG_TYPES = 0x51F,
+    // Not in the original: storage without bag slots, see WoW/Source/Ui/DigitalStorage.h
+    CMSG_DIGITAL_STORAGE = 0x51F,
+    SMSG_DIGITAL_STORAGE = 0x520,
+    // Not in the original: the bank of the whole account, see WoW/Source/Ui/AccountBank.h
+    CMSG_ACCOUNT_BANK = 0x521,
+    SMSG_ACCOUNT_BANK = 0x522,
+    NUM_MSG_TYPES = 0x523,
 };
 
 #endif

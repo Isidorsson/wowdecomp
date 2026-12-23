@@ -48,6 +48,13 @@ Setup, every config key, what converts and what does not yet are in [docs/RETAIL
 - **`fastExit` CVar** (on by default): on exit the client saves the UI, the DB cache and the CVars, flushes its logs
   and quits without tearing the engine down one piece at a time (766 ms instead of 1330 ms in Stormwind). `fastExit 0`
   keeps the original teardown. Based on SatyPardus/wowdecomp#23.
+- **Bags of up to 254 slots** instead of 36, for a server with the same `MAX_BAG_SIZE` (`CONTAINER_END` is
+  `ITEM_END + 0x1FE`).
+- **Digital storage**: items a server keeps for the player without a bag slot (`CMSG_DIGITAL_STORAGE` 0x51F,
+  `SMSG_DIGITAL_STORAGE` 0x520), with the `DigitalStorage_*` Lua functions and `DIGITAL_STORAGE_*` events for an addon.
+  Stored items count as carried for `GetItemCount`, reagents, tools and quest items.
+- **Account bank**: a bank that all characters of a game account share (`CMSG_ACCOUNT_BANK` 0x521, `SMSG_ACCOUNT_BANK`
+  0x522), with the `AccountBank_*` Lua functions and `ACCOUNT_BANK_*` events for an addon.
 - **Item icons without a client DBC row**: bags, action bars and `GetItemIcon` fall back to the display id the server
   sent, so new custom items no longer need a client `Item.dbc` patch for their icon.
 - **Model fixes**: M2s past engine limits (unknown effect ids, bad bone counts) are refused and logged to
