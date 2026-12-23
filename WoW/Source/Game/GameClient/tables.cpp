@@ -73,5 +73,12 @@ void GameTablesInitialize() {
 // VERIFY: 166b2593 auto
 // OFFSET: 0x007F6990
 float GetGameTableValue(GAME_TABLE table, int32_t index, int32_t row) {
+    // The original reads past the level tables, which end at level 100: a level 255 character of a late class crashed.
+    // Higher levels use the last row, as the server does. The rating scalars are not by level and count from 1.
+    if (table != GAME_TABLE_OCT_CLASS_COMBAT_RATING_SCALAR) {
+        int32_t last = static_cast<int32_t>(s_gameTables[table]->m_gameTable->m_numRows) - 1;
+        index = index > last ? last : index;
+    }
+
     return s_gameTables[table]->EvaluateTable(index, row);
 }
