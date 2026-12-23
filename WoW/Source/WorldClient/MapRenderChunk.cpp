@@ -1325,7 +1325,9 @@ void __stdcall CMapRenderChunk::UnpackAlphaShadowBitsUnfixed4444Mip1(uint16_t* d
 // VERIFY: 0b452c5b manual
 // OFFSET: 0x007B87F0
 void CMapRenderChunk::UnpackAlphaShadowBits(void* dstBase, int32_t dstOffset, int32_t dstPitch, uint32_t size, SLayerAlpha* cursors, int32_t alphaSlot, uint8_t* shadowMap, int32_t genFormat, int32_t doNotFixAlphaMap) {
-    if (doNotFixAlphaMap) {
+    // The original ends the game ("Bad genformat") when a map with big alpha has a chunk without the do-not-fix flag.
+    // Big alpha maps always hold all 64 rows and columns, so such a chunk needs no fixing: read it like the others.
+    if (doNotFixAlphaMap || genFormat != 3) {
         if (genFormat == 3) {
             if (this->m_renderFlags & RENDER_FLAGS::FLAG_BLEND_MIP1) {
                 CMapRenderChunk::UnpackAlphaShadowBitsFixed4444Mip1(static_cast<uint16_t*>(dstBase), dstOffset, dstPitch, size, cursors, shadowMap);
@@ -1341,10 +1343,6 @@ void CMapRenderChunk::UnpackAlphaShadowBits(void* dstBase, int32_t dstOffset, in
         }
 
         return;
-    }
-
-    if (genFormat != 3) {
-        SErrDisplayAppFatal("CMapChunk::UnpackAlphaShadowBits(): Bad genformat.");
     }
 
     if (this->m_renderFlags & RENDER_FLAGS::FLAG_BLEND_MIP1) {
@@ -1565,7 +1563,8 @@ void CMapRenderChunk::UnpackAlphaBitsFixed8888Mip1(CImVector* dst, uint32_t size
 // VERIFY: 4cab62df manual
 // OFFSET: 0x007B8E20
 void CMapRenderChunk::UnpackAlphaBits(void* dst, uint32_t size, SLayerAlpha* layerInfo, uint8_t* shadowMap, int32_t layerMode, int32_t bigAlpha) {
-    if (bigAlpha) {
+    // Mode 2, big alpha, needs no fixing: see UnpackAlphaShadowBits.
+    if (bigAlpha || layerMode == 2) {
         if (layerMode == 3) {
             if (this->m_renderFlags & RENDER_FLAGS::FLAG_BLEND_MIP1) {
                 CMapRenderChunk::UnpackAlphaBitsFixed4444Mip1(static_cast<uint16_t*>(dst), size, layerInfo);
