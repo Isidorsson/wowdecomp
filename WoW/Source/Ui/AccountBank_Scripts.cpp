@@ -8,8 +8,9 @@
 
 static const char FUNCTION[] = "AccountBank_Request";
 
-static uint8_t GetTabArgument(lua_State* L, int32_t index, const char* name) {
-    return static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, index, name, 1, CGAccountBank::GetNumTabs()) - 1);
+// Not checked against the number of tabs: that changes while a request is on its way, and the server looks anyway
+static uint16_t GetTabArgument(lua_State* L, int32_t index, const char* name) {
+    return static_cast<uint16_t>(GetWholeArgument(L, FUNCTION, index, name, 1, UINT16_MAX) - 1);
 }
 
 static uint8_t GetSlotArgument(lua_State* L, int32_t index, const char* name) {
@@ -56,11 +57,8 @@ static int32_t Script_AccountBank_Request(lua_State* L) {
     bool fromBank = request.action == ACCOUNT_BANK_WITHDRAW || request.action == ACCOUNT_BANK_MOVE;
     bool toBank = request.action == ACCOUNT_BANK_DEPOSIT || request.action == ACCOUNT_BANK_MOVE;
 
-    if (fromBank || request.action == ACCOUNT_BANK_SORT) {
-        request.tab = GetTabArgument(L, 3, "tab");
-    }
-
     if (fromBank) {
+        request.tab = GetTabArgument(L, 3, "tab");
         request.slot = GetSlotArgument(L, 4, "slot");
     }
 
@@ -83,8 +81,12 @@ static int32_t Script_AccountBank_Request(lua_State* L) {
     }
 
     if (toBank) {
-        request.destTab = GetTabArgument(L, 9, "destTab");
-        request.destSlot = lua_isnoneornil(L, 10) ? ACCOUNT_BANK_ANYWHERE : GetSlotArgument(L, 10, "destSlot");
+        request.destSlot = ACCOUNT_BANK_ANYWHERE;
+
+        if (!lua_isnoneornil(L, 10)) {
+            request.destTab = GetTabArgument(L, 9, "destTab");
+            request.destSlot = GetSlotArgument(L, 10, "destSlot");
+        }
     }
 
     lua_pushnumber(L, CGAccountBank::Send(request));
@@ -100,11 +102,21 @@ static int32_t Script_AccountBank_GetTab(lua_State* L) {
     }
 
     lua_checkstack(L, 4);
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 8);
     SetNumberField(L, "request", tab->request);
     SetNumberField(L, "tab", tab->tab + 1);
+    SetNumberField(L, "tabs", tab->tabs);
+    SetNumberField(L, "stacks", tab->stacks);
     SetNumberField(L, "status", tab->status);
     SetStringField(L, "message", tab->message);
+    lua_createtable(L, static_cast<int32_t>(tab->changed.size()), 0);
+
+    for (uint32_t i = 0; i < tab->changed.size(); i++) {
+        lua_pushnumber(L, tab->changed[i] + 1);
+        lua_rawseti(L, -2, i + 1);
+    }
+
+    lua_setfield(L, -2, "changed");
     lua_createtable(L, static_cast<int32_t>(tab->rows.size()), 0);
 
     for (uint32_t i = 0; i < tab->rows.size(); i++) {
@@ -115,6 +127,7 @@ static int32_t Script_AccountBank_GetTab(lua_State* L) {
         SetNumberField(L, "entry", row.entry);
         SetNumberField(L, "count", row.count);
         SetNumberField(L, "quality", row.quality);
+        SetNumberField(L, "category", row.category);
         SetBooleanField(L, "soulbound", row.soulbound != 0);
         SetBooleanField(L, "canTake", row.canTake != 0);
         SetNumberField(L, "durability", row.durability);

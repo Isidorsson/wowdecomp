@@ -68,6 +68,12 @@ int32_t CGAccountBank::MessageHandler(void* param, NETMESSAGE msgId, uint32_t ti
     }
 
     s_tab = std::move(message.tab);
+
+    // 0 when the bank did not look
+    if (s_tab.tabs) {
+        s_numTabs = s_tab.tabs;
+    }
+
     s_hasTab = true;
     FrameScript_SignalEvent(SCRIPT_EVENT_ACCOUNT_BANK_TAB, "%u", s_tab.request);
     return 1;

@@ -18,21 +18,21 @@ enum ACCOUNT_BANK_ACTION : uint8_t {
     NUM_ACCOUNT_BANK_ACTIONS,
 };
 
-// destSlot, or bag and bagSlot, when the server may choose the place
+// destSlot, or bag and bagSlot, when the server may choose the place. Without a destSlot destTab says nothing.
 constexpr uint8_t ACCOUNT_BANK_ANYWHERE = 255;
 
 // A field that the action does not use stays 0
 struct AccountBankRequest {
     uint8_t action = ACCOUNT_BANK_OPEN;
     uint32_t request = 0;
-    uint8_t view = 0;  // the tab that the answer shows
-    uint8_t tab = 0;
+    uint16_t view = 0;  // the tab that the answer shows
+    uint16_t tab = 0;
     uint8_t slot = 0;
     uint32_t item = 0;  // low GUID
     uint32_t count = 0;  // 0 for the whole stack
     uint8_t bag = 0;  // as the server counts bags and their slots
     uint8_t bagSlot = 0;
-    uint8_t destTab = 0;
+    uint16_t destTab = 0;
     uint8_t destSlot = 0;
 };
 
@@ -42,6 +42,7 @@ struct AccountBankRow {
     uint32_t entry;
     uint32_t count;
     uint8_t quality;
+    uint8_t category; // as in the digital storage
     uint8_t soulbound;
     uint8_t canTake;
     uint32_t durability;
@@ -54,9 +55,12 @@ struct AccountBankRow {
 
 struct AccountBankTab {
     uint32_t request;
-    uint8_t tab;
+    uint16_t tab;
+    uint16_t tabs;  // how many there are now: the bank grows
+    uint32_t stacks;  // in all tabs
     uint8_t status;
     std::string message;
+    std::vector<uint16_t> changed;  // tabs that the request changed
     std::vector<AccountBankRow> rows;  // the filled slots
 };
 
@@ -75,7 +79,7 @@ struct AccountBankMessage {
     // Only the part that belongs to the type is filled
     uint8_t type = HELLO;
     bool enabled = false;
-    uint8_t tabs = 0;
+    uint16_t tabs = 0;
     uint8_t slotsPerTab = 0;
     AccountBankTab tab = {};
     std::vector<AccountBankCount> counts;  // what recipes can use

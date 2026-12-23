@@ -2,7 +2,7 @@
 #include <utility>
 #include "WoW/Source/Ui/StoragePacketStream.h"
 
-static const uint8_t VERSION = 1;
+static const uint8_t VERSION = 2;
 
 static void ReadRow(StoragePacketReader& reader, AccountBankRow& row) {
     reader.Number(row.slot);
@@ -10,6 +10,7 @@ static void ReadRow(StoragePacketReader& reader, AccountBankRow& row) {
     reader.Number(row.entry);
     reader.Number(row.count);
     reader.Number(row.quality);
+    reader.Number(row.category);
     reader.Number(row.soulbound);
     reader.Number(row.canTake);
     reader.Number(row.durability);
@@ -23,8 +24,18 @@ static void ReadRow(StoragePacketReader& reader, AccountBankRow& row) {
 static void ReadTab(StoragePacketReader& reader, AccountBankTab& tab) {
     reader.Number(tab.request);
     reader.Number(tab.tab);
+    reader.Number(tab.tabs);
+    reader.Number(tab.stacks);
     reader.Number(tab.status);
     reader.String(tab.message);
+    uint16_t changed;
+    reader.Number(changed);
+
+    for (uint32_t i = 0; i < changed && reader.Ok(); i++) {
+        tab.changed.emplace_back();
+        reader.Number(tab.changed.back());
+    }
+
     uint8_t rows;
     reader.Number(rows);
 
