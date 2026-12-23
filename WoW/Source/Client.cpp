@@ -370,6 +370,16 @@ static void ListArchives(const char* prefix, ARCHIVE_INDEX index, int32_t (*call
     }
 }
 
+#if defined(WOWDECOMP_WORLD_EDIT)
+void ClientListArchiveFiles(int32_t (*callback)(const char* fileName, void* param), void* param) {
+    for (uint32_t i = 0; i < s_archiveHandles.Count(); i++) {
+        if (s_archiveHandles[i]) {
+            SFile::List(s_archiveHandles[i], callback, param);
+        }
+    }
+}
+#endif
+
 // VERIFY: b482037d manual
 // OFFSET: 0x00401220
 CommandManager::~CommandManager() {

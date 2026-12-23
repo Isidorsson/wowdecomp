@@ -78,6 +78,14 @@ if (WOWDECOMP_DEBUG_FEATURES)
     add_compile_definitions(WOWDECOMP_DEBUG_FEATURES=1)
 endif ()
 
+# Off by default: the in-game world editor (WoW/Source/Ui/WorldEdit.h): pick objects, NPCs and map objects in the world,
+# move them with a gizmo, and draw the map object edits the server sends (WoW/Source/WorldClient/MapEdits.h). Every player
+# who should see those map object edits needs a client built with it.
+option(WOWDECOMP_WORLD_EDIT "Build the in-game world editor and the map object edits it makes" OFF)
+if (WOWDECOMP_WORLD_EDIT)
+    add_compile_definitions(WOWDECOMP_WORLD_EDIT=1)
+endif ()
+
 # Game identity (build 12340, version 3.3.5, client name) lives in GameVersion.h at the repository root.
 # WaystoneVersion.h is regenerated from git on every build; the login screen shows its build number.
 set(WAYSTONE_VERSION_HEADER ${CMAKE_BINARY_DIR}/generated/WaystoneVersion.h)

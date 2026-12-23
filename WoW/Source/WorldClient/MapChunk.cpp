@@ -37,6 +37,7 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapArea.h"
 #include "WoW/Source/WorldClient/MapDoodadDef.h"
+#include "WoW/Source/WorldClient/MapEdits.h"
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WoW/Source/WorldClient/MapRenderChunk.h"
@@ -1052,6 +1053,9 @@ void CMapChunk::Create(SIffChunk* headerChunk, bool firstUse) {
 
     CMapArea* area = static_cast<CMapArea*>(this->m_parentLinkList.Head()->m_ref);
     this->CreateRefs(area, reinterpret_cast<uint32_t*>(this->m_mcrfPtr), this->m_header->m_nDoodadRefs, this->m_header->m_nMapObjRefs);
+#if defined(WOWDECOMP_WORLD_EDIT)
+    MapEdits::OnChunkRefs(this);
+#endif
     area->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * this->m_aIndex.y + this->m_aIndex.x] = this;
     this->m_flags = static_cast<MapObjFlag>(this->m_flags | MAPOBJ_FLAG_PREPARED);
 }

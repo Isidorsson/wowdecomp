@@ -47,9 +47,10 @@
 // info normals, unit pathing) draw GxPrim_Lines batches by hand, which is what the line drawer does too.
 //
 // Built with either debug or tool features: the debug features (model bounds, pathing) draw through it, and the tool
-// features (the debugDrawTest command) exercise it.
+// features (the debugDrawTest command) exercise it. The world
+// editor (WOWDECOMP_WORLD_EDIT) draws its gizmo with it.
 
-#if defined(WOWDECOMP_DEBUG_FEATURES) || defined(WOWDECOMP_TOOL_FEATURES)
+#if defined(WOWDECOMP_DEBUG_FEATURES) || defined(WOWDECOMP_TOOL_FEATURES) || defined(WOWDECOMP_WORLD_EDIT)
 #define WOWDECOMP_GXU_DEBUG_DRAW 1
 #endif
 

@@ -39,6 +39,9 @@ Setup, every config key, what converts and what does not yet are in [docs/RETAIL
 
 ### Other changes
 
+- **World editor** (`-DWOWDECOMP_WORLD_EDIT=ON`): click objects, NPCs, props and buildings in the game and move, turn
+  and scale them with handles. `WorldEdit_*` Lua functions drive it (`WoW/Source/Ui/WorldEdit_Scripts.cpp`); the server
+  module `AIO_Server/WorldEdit` stores each change and sends it to every player on the map.
 - **Dev remote** (`-DWOWDECOMP_DEV_REMOTE=ON`): each client listens on a local named pipe,
   `\\.\pipe\wowdecomp-dev-<pid>`, and runs Lua, console and state requests from it on the main thread, so test tools
   can drive the client. Pipe commands count as user activity, so a driven client is not logged out as idle.

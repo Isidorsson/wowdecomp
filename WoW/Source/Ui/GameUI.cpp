@@ -140,6 +140,7 @@
 #include "WoW/Source/Ui/UILCD/LCD.h"
 #include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/Ui/VideoOptions.h"
+#include "WoW/Source/Ui/WorldEdit.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -1814,6 +1815,9 @@ void CGGameUI::InitializeFrameXML() {
 
     BugReportRegister();
     RetailBrowserRegister();
+#if defined(WOWDECOMP_WORLD_EDIT)
+    WorldEdit::Register();
+#endif
     LoadAddOns(&status);
     FrameXML_RegisterLoadProgressCallback(nullptr, nullptr, 0);
     CGGameUI::Initialize();

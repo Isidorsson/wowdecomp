@@ -82,6 +82,7 @@
 #include "WoW/Source/Ui/TabardModelFrame.h"
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/UIMacros.h"
+#include "WoW/Source/Ui/WorldEdit.h"
 #include "WoW/Source/WorldClient/Barrier.h"
 #include "WoW/Source/WorldClient/DayNight.h"
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
@@ -1835,6 +1836,9 @@ void CGWorldFrame::OnWorldRender() {
 #ifdef WOWDECOMP_TOOL_FEATURES
     GxuDebugDrawTestQueue();
 #endif
+#if defined(WOWDECOMP_WORLD_EDIT)
+    WorldEdit::Render(this);
+#endif
     GxuDebugDrawRender(CWorldScene::s_activeWorldView);
 #endif
 
@@ -2479,6 +2483,12 @@ int32_t CGWorldFrame::OnLayerMouseDown(const CMouseEvent& evt, const char* btn) 
         return 1;
     }
 
+#if defined(WOWDECOMP_WORLD_EDIT)
+    if (WorldEdit::MouseDown(this, evt)) {
+        return 1;
+    }
+#endif
+
     KEYDOWNSTATE& state = this->m_mouseDown[MouseButtonToIndex(evt.m_data.m_button)];
 
     if (!CGUIBindings::MouseEventToString(evt, state.m_keyString, sizeof(state.m_keyString))) {
@@ -2495,6 +2505,12 @@ int32_t CGWorldFrame::OnLayerMouseUp(const CMouseEvent& evt, const char* btn) {
     if (this->CSimpleFrame::OnLayerMouseUp(evt, btn)) {
         return 1;
     }
+
+#if defined(WOWDECOMP_WORLD_EDIT)
+    if (WorldEdit::MouseUp(this, evt)) {
+        return 1;
+    }
+#endif
 
     KEYDOWNSTATE& state = this->m_mouseDown[MouseButtonToIndex(evt.m_data.m_button)];
     int32_t result = 0;
