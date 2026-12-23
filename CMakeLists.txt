@@ -54,8 +54,8 @@ if (WOWDECOMP_DISABLE_SIGNATURE_CHECKS)
     add_compile_definitions(DISABLE_SIGNATURE_CHECKS=1)
 endif ()
 
-# Off by default: preserve the original second moon lighting unless explicitly enabled.
-option(WOWDECOMP_FIX_SECOND_MOON "Fix second moon color and flash lighting" OFF)
+# On by default: 3.3.5 never sets the second moon's color, so it stays invisible. OFF keeps that behavior.
+option(WOWDECOMP_FIX_SECOND_MOON "Fix second moon color and flash lighting" ON)
 if (WOWDECOMP_FIX_SECOND_MOON)
     add_compile_definitions(FIX_SECOND_MOON=1)
 endif ()
