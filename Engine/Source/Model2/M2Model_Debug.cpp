@@ -40,12 +40,12 @@ void CM2Model::HideBounds() {
 }
 
 // 0.5.3 reference: ModelIsShowingBoundingBox (0x00440060): a bounds model without the sphere bit.
-BOOL CM2Model::IsShowingBoundingBox() const {
+int32_t CM2Model::IsShowingBoundingBox() const {
     return this->m_debugBounds == DEBUG_BOUNDS_BOX;
 }
 
 // 0.5.3 reference: ModelIsShowingBoundingSphere (0x00440030): a bounds model with the sphere bit.
-BOOL CM2Model::IsShowingBoundingSphere() const {
+int32_t CM2Model::IsShowingBoundingSphere() const {
     return this->m_debugBounds == DEBUG_BOUNDS_SPHERE;
 }
 
@@ -247,7 +247,7 @@ void CM2Model::DebugDraw(const C44Matrix& viewInv) const {
     C44Matrix world = this->m_matrixF4 * viewInv;
 
     if (this->m_debugBounds != DEBUG_BOUNDS_NONE) {
-        DrawBounds(data, this->m_debugBounds, world);
+        DrawBounds(data, static_cast<DEBUG_BOUNDS>(this->m_debugBounds), world);
     }
 
     if (collision & DEBUG_COLLISION_MESH) {
@@ -318,7 +318,7 @@ void CM2Model::HideHitTestGeometry() {
     this->m_debugCollision &= ~DEBUG_HIT_TEST;
 }
 
-BOOL CM2Model::IsShowingHitTestGeometry() const {
+int32_t CM2Model::IsShowingHitTestGeometry() const {
     return (this->m_debugCollision & DEBUG_HIT_TEST) != 0;
 }
 

@@ -298,23 +298,27 @@ class CM2Model {
     /* 02E0 */ void* m_hitTestOwner;
     /* 02E4 */ uint32_t m_hitTestGroup; // Hit priority; the higher value wins among overlapping hits.
     /* 02E8 */ uint32_t m_handle;
-    /* 02EC */ uint32_t unused_02EC;
 #ifdef WOWDECOMP_DEBUG_FEATURES
     // Debug feature: which bounds the model shows (0.5.3 CModelBase::m_boundsModel, with m_flags bit 1 telling a
-    // sphere from a box). Appended after the 3.3.5 layout.
+    // sphere from a box). Kept in the unused last field: WarcraftXL checks the size of this class.
     enum DEBUG_BOUNDS : uint32_t {
         DEBUG_BOUNDS_NONE = 0,
         DEBUG_BOUNDS_SPHERE = 1,
         DEBUG_BOUNDS_BOX = 2,
     };
-    DEBUG_BOUNDS m_debugBounds;
     // Debug feature: collision displays (0.5.3 CModelBase::m_collideModel and m_aaBoxCustGeoId).
     enum DEBUG_COLLISION : uint32_t {
         DEBUG_COLLISION_MESH = 0x1, // collision triangles and face normals
         DEBUG_COLLISION_AABOX = 0x2, // collision bounds box
         DEBUG_HIT_TEST = 0x4, // the geometry object picking tests (ShowHitTestGeometry); per model only
     };
-    uint32_t m_debugCollision;
+    union {
+        /* 02EC */ uint32_t unused_02EC;
+        struct {
+            uint32_t m_debugBounds : 8; // DEBUG_BOUNDS
+            uint32_t m_debugCollision : 24; // DEBUG_COLLISION bits
+        };
+    };
     // World-wide collision displays (DEBUG_COLLISION bits), synced from CWorld::enables every frame.
     static uint32_t s_debugWorldCollision;
     // Debug feature: while set, SetBoneSequence calls it for every sequence a model starts, with the requested
@@ -322,6 +326,8 @@ class CM2Model {
     // anim debug target (animDebug, Unit_C_Debug.cpp) and filters by model.
     typedef void (*DebugSequenceCallback)(CM2Model* model, uint32_t boneId, uint32_t requestedId, uint32_t playedId);
     static DebugSequenceCallback s_debugSequenceCallback;
+#else
+    /* 02EC */ uint32_t unused_02EC;
 #endif
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
