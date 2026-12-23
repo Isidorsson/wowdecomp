@@ -12,6 +12,7 @@
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/LiquidSystem/Liquid.h"
+#include "WoW/Source/Ui/WorldEdit.h"
 #include "WoW/Source/WorldClient/CMapBaseObjLink.h"
 #include "WoW/Source/WorldClient/CWorldMath.h"
 #include "WoW/Source/WorldClient/Map.h"
@@ -21,6 +22,10 @@
 #include "WoW/Source/WorldClient/MapObj.h"
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/World.h"
+
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+#include "WoW/Source/WorldClient/ModernWmo.h"
+#endif
 
 namespace MapEdits {
     static const float MAP_ORIGIN = 17066.666f;
@@ -135,6 +140,78 @@ namespace MapEdits {
         }
 
         return out;
+    }
+
+    static bool HasRoomFiles(const char* file, const uint8_t* root, uint32_t size) {
+        static const uint32_t HEADER_TAG = 0x4D4F4844; // MOHD: material count, room count, ...
+        uint32_t rooms = 0;
+
+        for (uint32_t at = 0; size - at >= 16;) {
+            uint32_t chunk[4]; // tag, length and the first two values
+            memcpy(chunk, root + at, sizeof(chunk));
+
+            if (chunk[0] == HEADER_TAG) {
+                rooms = chunk[3];
+                break;
+            }
+
+            if (chunk[1] > size - at - 8) {
+                return false;
+            }
+
+            at += 8 + chunk[1];
+        }
+
+        if (!rooms) {
+            return false;
+        }
+
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+        // The building of a later client is rebuilt, and a room of it that is missing is left empty.
+        if (!ModernWmo::IsClientRoot(root, size)) {
+            return true;
+        }
+#endif
+
+        std::string stem(file, strrchr(file, '.') - file);
+
+        for (uint32_t i = 0; i < rooms; i++) {
+            char end[20];
+            SStrPrintf(end, sizeof(end), "_%03u.wmo", i);
+
+            if (!SFile::FileExists((stem + end).c_str())) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool HasBuildingFiles(const char* file) {
+        static std::map<std::string, bool> s_known; // every chunk under a building asks again
+        const char* extension = SStrChrR(file, '.');
+
+        if (!extension || SStrCmpI(extension, ".wmo", STORM_MAX_STR)) {
+            return false;
+        }
+
+        auto known = s_known.find(file);
+
+        if (known != s_known.end()) {
+            return known->second;
+        }
+
+        void* root = nullptr;
+        uint32_t size = 0;
+        bool complete = false;
+
+        if (SFile::FileExists(file) && SFile::LoadFile(file, &root, &size, 0, nullptr)) {
+            complete = HasRoomFiles(file, static_cast<const uint8_t*>(root), size);
+            SFile::Unload(root);
+        }
+
+        s_known[file] = complete;
+        return complete;
     }
 
     static bool FindFileEntry(KIND kind, uint32_t id, Edit* out) {
@@ -334,6 +411,7 @@ namespace MapEdits {
         }
     }
 
+    // Null for a building the client cannot load.
     static CMapBaseObj* Create(const Edit& edit) {
         C3Vector center(MAP_ORIGIN, MAP_ORIGIN, 0.0f);
 
@@ -347,6 +425,10 @@ namespace MapEdits {
             doodad->m_diffuseLightScale = 1.0f;
             Unsettle(edit.m_id);
             return doodad;
+        }
+
+        if (!HasBuildingFiles(edit.m_file.c_str())) {
+            return nullptr;
         }
 
         CAaBox bounds = UsableBounds(edit);
@@ -518,6 +600,11 @@ namespace MapEdits {
 
         if (!object) {
             object = Create(edit);
+
+            if (!object) {
+                return;
+            }
+
             LinkToLoadedChunks(edit.m_kind, object, UsableBounds(edit));
             PurgeIfLoose(edit.m_kind, object);
             return;
@@ -636,7 +723,11 @@ namespace MapEdits {
             }
 
             CMapBaseObj* object = Find(edit.m_kind, edit.m_id);
-            LinkToChunk(edit.m_kind, object ? object : Create(edit), chunk);
+            object = object ? object : Create(edit);
+
+            if (object) {
+                LinkToChunk(edit.m_kind, object, chunk);
+            }
         }
     }
 
@@ -646,7 +737,7 @@ namespace MapEdits {
         ready = true;
 
         for (CMapObjDef* building = CMap::mapObjDefHash.m_fulllist.Head(); building; building = CMap::mapObjDefHash.m_fulllist.Next(building)) {
-            if (!building->m_bbox.Intersects(box)) {
+            if (WorldEdit::IsGhost(building) || !building->m_bbox.Intersects(box)) {
                 continue;
             }
 

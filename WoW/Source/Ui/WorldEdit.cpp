@@ -119,6 +119,12 @@ namespace WorldEdit {
         return C3Vector(0.0f, 0.0f, 0.0f);
     }
 
+    // What is placed faces the camera.
+    static float PlacingYaw(CGWorldFrame* frame) {
+        C3Vector direction = ViewDirection(frame);
+        return atan2f(-direction.y, -direction.x);
+    }
+
     static bool Snapping() {
         return (Input::s_metaKeyState & META_KEY_CONTROL) != 0;
     }
@@ -130,6 +136,8 @@ namespace WorldEdit {
     }
 
     void SetEnabled(bool enabled) {
+        ClearGhost();
+
         if (s_enabled == enabled) {
             return;
         }
@@ -173,6 +181,7 @@ namespace WorldEdit {
         Ray mouse;
 
         if (!MouseRay(frame, mouse)) {
+            HideGhost();
             return;
         }
 
@@ -195,7 +204,11 @@ namespace WorldEdit {
         C3Vector point;
 
         if (s_placing && IntersectGround(mouse, nullptr, point)) {
-            DrawPlacingMark(point);
+            if (!ShowGhost(point, PlacingYaw(frame))) {
+                DrawPlacingMark(point);
+            }
+        } else {
+            HideGhost();
         }
     }
 
@@ -262,7 +275,7 @@ namespace WorldEdit {
             C3Vector point;
 
             if (IntersectGround(mouse, nullptr, point)) {
-                SendPlace(point, atan2f(-direction.y, -direction.x));
+                SendPlace(point, PlacingYaw(frame));
             }
         } else {
             Select(PickNearMouse(frame));

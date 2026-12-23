@@ -13,6 +13,7 @@
 #include "WoW/Source/WorldClient/MapEdits.h"
 
 class CGWorldFrame;
+class CMapObjDef;
 class CMouseEvent;
 
 namespace WorldEdit {
@@ -81,6 +82,18 @@ namespace WorldEdit {
     bool EndDrag(MapEdits::Placement& before, MapEdits::Placement& after);
     void CancelDrag();
     bool IsDragging();
+
+    // WorldEdit_Ghost.cpp: what is about to be placed, shown under the mouse. One at a time; each Set replaces the last,
+    // and leaves none when there is no such model. SetGhostModel then returns false.
+    bool SetGhostModel(TARGET kind, const char* file);
+    void SetGhostObject(uint32_t displayId, float scale, uint32_t type);
+    void SetGhostCreature(uint32_t displayId, float scale, int32_t family, int32_t level);
+    // Once a frame. False while there is nothing of it to see.
+    bool ShowGhost(const C3Vector& point, float yaw);
+    void HideGhost();
+    void ClearGhost();
+    // The world has to leave the building that is only shown out of what is inside what.
+    bool IsGhost(const CMapObjDef* building);
 
     // WorldEdit_Scripts.cpp
     void Register();

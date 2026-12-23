@@ -2,6 +2,7 @@
 
 #if defined(WOWDECOMP_WORLD_EDIT)
 
+#include "WorldEdit_Preview.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -159,9 +160,43 @@ namespace WorldEdit {
         return 0;
     }
 
-    // WorldEdit_SetPlacing(on)
+    static double NumberOr(lua_State* L, int32_t index, double other) {
+        return lua_isnumber(L, index) ? lua_tonumber(L, index) : other;
+    }
+
+    // WorldEdit_SetPlacing(on[, kind, model[, scale[, extra[, level]]]]): what is placed shows under the mouse.
+    // "doodad" and "building": model is a file. "gameobject": a GameObjectDisplayInfo id; scale and extra are the size and
+    // type of its template. "creature": a CreatureDisplayInfo id; scale, extra and level are the scale, family and lowest
+    // level of its template. A mark shows instead when there is no such model, which is no error. Only a building that
+    // cannot be loaded is not placed at all: it returns false then, else nothing.
     static int32_t Script_SetPlacing(lua_State* L) {
         s_placing = lua_toboolean(L, 1) != 0;
+        ClearGhost();
+
+        if (!s_placing || !s_enabled || !lua_isstring(L, 2) || !lua_isstring(L, 3)) {
+            return 0;
+        }
+
+        const char* kind = lua_tostring(L, 2);
+        uint32_t displayId = static_cast<uint32_t>(NumberOr(L, 3, 0.0));
+        float scale = static_cast<float>(NumberOr(L, 4, 1.0));
+        int32_t extra = static_cast<int32_t>(NumberOr(L, 5, 0.0));
+        int32_t level = static_cast<int32_t>(NumberOr(L, 6, 0.0));
+
+        if (!strcmp(kind, TARGET_NAMES[TARGET_DOODAD])) {
+            SetGhostModel(TARGET_DOODAD, lua_tostring(L, 3));
+        } else if (!strcmp(kind, TARGET_NAMES[TARGET_BUILDING])) {
+            if (!SetGhostModel(TARGET_BUILDING, lua_tostring(L, 3))) {
+                s_placing = false;
+                lua_pushboolean(L, 0);
+                return 1;
+            }
+        } else if (!strcmp(kind, TARGET_NAMES[TARGET_GAMEOBJECT])) {
+            SetGhostObject(displayId, scale, static_cast<uint32_t>(extra));
+        } else if (!strcmp(kind, TARGET_NAMES[TARGET_CREATURE])) {
+            SetGhostCreature(displayId, scale, extra, level);
+        }
+
         return 0;
     }
 
@@ -313,10 +348,15 @@ namespace WorldEdit {
         return text.size() >= length && !text.compare(text.size() - length, length, end);
     }
 
-    // House_001.wmo is a room of House.wmo and cannot be placed alone.
+    // House_001.wmo is a room of House.wmo and House_001_lod1.wmo a simpler copy of it: neither can be placed alone.
     static bool IsRoomFile(const std::string& name) {
-        size_t length = name.size();
-        return length > 8 && name[length - 8] == '_' && isdigit(static_cast<unsigned char>(name[length - 7])) && isdigit(static_cast<unsigned char>(name[length - 6])) && isdigit(static_cast<unsigned char>(name[length - 5]));
+        size_t end = name.size() - 4; // without .wmo
+
+        if (end > 5 && !name.compare(end - 5, 4, "_lod") && isdigit(static_cast<unsigned char>(name[end - 1]))) {
+            end -= 5;
+        }
+
+        return end > 4 && name[end - 4] == '_' && isdigit(static_cast<unsigned char>(name[end - 3])) && isdigit(static_cast<unsigned char>(name[end - 2])) && isdigit(static_cast<unsigned char>(name[end - 1]));
     }
 
     static int32_t AddModel(const char* fileName, void* param) {
@@ -536,6 +576,7 @@ namespace WorldEdit {
         FrameScript_RegisterFunction("WorldEdit_GetMap", Script_GetMap);
         FrameScript_RegisterFunction("WorldEdit_GetMapObject", Script_GetMapObject);
         FrameScript_RegisterFunction("WorldEdit_FindModels", Script_FindModels);
+        RegisterPreview();
     }
 }
 

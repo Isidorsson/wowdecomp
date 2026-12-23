@@ -87,6 +87,9 @@
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
 #include "WoW/Source/DB/Rec/TerrainTypeRec.h"
+#if defined(WOWDECOMP_WORLD_EDIT)
+#include "WoW/Source/Ui/WorldEdit.h"
+#endif
 
 static const int32_t MAXALPHA = 127;
 static const float FOOTPRINT_FADEOUT_RATE = 0.00016666666f;
@@ -2261,7 +2264,14 @@ void CMap::PrepareMapObjDefs(bool addToScene) {
 
                     if (!(defGroup->m_flags & MAPOBJ_FLAG_REFS_CREATED)) {
                         CMapObj::CreateRefs(mapObj, group, mapObjDef, defGroup);
+#if defined(WOWDECOMP_WORLD_EDIT)
+                        // What stands there does not move into a building that is only shown.
+                        if (!WorldEdit::IsGhost(mapObjDef)) {
+                            CMap::FreeBaseObjLinksInBounds(&box);
+                        }
+#else
                         CMap::FreeBaseObjLinksInBounds(&box);
+#endif
                     }
                 }
             }
@@ -3664,6 +3674,12 @@ bool CMap::LinkIntersectMapObjDefs(C3Vector& start, C3Vector& end, C3Vector& mid
         }
     } else {
         for (CMapObjDef* mapObjDef = CMap::mapObjDefHash.m_fulllist.Head(); mapObjDef; mapObjDef = CMap::mapObjDefHash.Next(mapObjDef)) {
+#if defined(WOWDECOMP_WORLD_EDIT)
+            if (WorldEdit::IsGhost(mapObjDef)) {
+                continue;
+            }
+
+#endif
             if (!(mapObjDef->m_flags & MAPOBJ_FLAG_DISABLED) && mapObjDef->TestAABox(start, end)) {
                 CMap::LinkIntersectMapObjDef(mapObjDef, start, end, mid, interiorHit, groundHit);
             }
@@ -3836,6 +3852,12 @@ void CMap::LinkStaticEntitySingle2(CMapStaticEntity* entity) {
 // OFFSET: 0x007C2BF0
 void CMap::LinkStaticEntityMultiple2ToMapObjDefExterior(CMapStaticEntity* entity) {
     for (CMapObjDef* mapObjDef = CMap::mapObjDefHash.m_fulllist.Head(); mapObjDef; mapObjDef = CMap::mapObjDefHash.Next(mapObjDef)) {
+#if defined(WOWDECOMP_WORLD_EDIT)
+        if (WorldEdit::IsGhost(mapObjDef)) {
+            continue;
+        }
+
+#endif
         if (mapObjDef->m_flags & MAPOBJ_FLAG_DISABLED) {
             continue;
         }
@@ -4070,6 +4092,13 @@ bool CMap::LocateViewerMapObjs(C3Vector& start, C3Vector& end, float dist, CMapO
     outGroups[2] = 0xFFFF;
 
     for (CMapObjDef* mapObjDef = CMap::mapObjDefHash.m_fulllist.Head(); mapObjDef; mapObjDef = CMap::mapObjDefHash.m_fulllist.Next(mapObjDef)) {
+#if defined(WOWDECOMP_WORLD_EDIT)
+        // The building found here is kept as a pointer until the frame is drawn, and this one can be freed before that.
+        if (WorldEdit::IsGhost(mapObjDef)) {
+            continue;
+        }
+
+#endif
         if (mapObjDef->m_flags & MAPOBJ_FLAG_DISABLED) {
             continue;
         }
@@ -5926,6 +5955,9 @@ void CMap::RenderFootprints() {
 // VERIFY: 331b297f manual
 // OFFSET: 0x007C3830
 void CMap::Unload() {
+#if defined(WOWDECOMP_WORLD_EDIT)
+    WorldEdit::ClearGhost();
+#endif
     wxl::seam::Map::Unload::Before();
     CMap::PurgeMaps();
     CMap::s_lowDetail.Unload();

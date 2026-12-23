@@ -56,6 +56,10 @@ namespace MapEdits {
     void Clear(int32_t mapId);
     uint32_t Count(int32_t mapId);
 
+    // Whether a building's file and those of its rooms are all there. The client closes when it reads one that is not, so
+    // an edit with such a building is not shown.
+    bool HasBuildingFiles(const char* file);
+
     // Called by CMapChunk once its doodad and building references exist.
     void OnChunkRefs(CMapChunk* chunk);
     // Once a frame, before the world updates.

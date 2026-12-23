@@ -83,6 +83,7 @@
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/Ui/WorldEdit.h"
+#include "WoW/Source/Ui/WorldEdit_Preview.h"
 #include "WoW/Source/WorldClient/Barrier.h"
 #include "WoW/Source/WorldClient/DayNight.h"
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
@@ -1319,6 +1320,9 @@ void CGWorldFrame::RegisterFrames() {
     FrameXML_RegisterFactory("DressUpModel", CGDressUpModelFrame::Create, false);
     FrameXML_RegisterFactory("TabardModel", CGTabardModelFrame::Create, false);
     FrameXML_RegisterFactory("QuestPOIFrame", CGQuestPOIFrame::Create, false);
+#if defined(WOWDECOMP_WORLD_EDIT)
+    WorldEdit::RegisterPreviewFrame();
+#endif
 }
 
 // VERIFY: d1740d14 manual
