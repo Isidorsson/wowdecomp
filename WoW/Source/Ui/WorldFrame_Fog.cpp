@@ -43,6 +43,8 @@ static const float MOOD_SECONDS = 4.0f;
 static const float INDOOR_SECONDS = 1.0f;
 // The clock starts over after this many seconds, for the program's floats.
 static const float CLOCK_SECONDS = 14400.0f;
+// The mist is thin, for the view's sake: with its true share of the sun, shafts of light between trees would not show.
+static const float BEAM_BOOST = 6.5f;
 // A building at least this wide is a city: its streets are the ground, and not the terrain under them.
 static const float CITY_RADIUS = 150.0f;
 
@@ -1159,6 +1161,10 @@ void WorldFogDraw(const C3Vector& camera) {
         fog.rings = std::min(rings.count, GxWorldFog::MAX_RINGS);
         memcpy(fog.ringTex, rings.tex, sizeof(fog.ringTex));
         memcpy(fog.ringRows, rings.rows, sizeof(fog.ringRows));
+
+        if (fog.rings) {
+            fog.beams *= BEAM_BOOST;
+        }
     }
 
     // Without shadows there are no beams, only a glow all over the picture.

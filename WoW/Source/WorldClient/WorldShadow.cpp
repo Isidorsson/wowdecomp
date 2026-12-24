@@ -49,7 +49,7 @@ static CVar* RegisterShadow(const char* name, const char* help, CVAR_FLAGS flags
 
 void WorldShadowRegisterCVars() {
     s_cvShadow = RegisterShadow("worldShadow", "The sun's shadows over the whole world (Vulkan only): 0 off, 1 low, 2 medium, 3 high", CVAR_FLAGS::CVAR_ARCHIVE, "0");
-    s_cvStrength = RegisterShadow("worldShadowStrength", "The sun's shadows: how much of its light they take (0 - 1)", CVAR_FLAGS::CVAR_ARCHIVE, "0.8");
+    s_cvStrength = RegisterShadow("worldShadowStrength", "The sun's shadows: how much of its light they take (0 - 1)", CVAR_FLAGS::CVAR_ARCHIVE, "0.6");
     s_cvDebug = RegisterShadow("worldShadowDebug", "The sun's shadows: 1 shows how well the maps agree with the world, 2 the rings", CVAR_FLAGS::CVAR_NONE, "0");
 }
 
@@ -614,8 +614,18 @@ static void MarkOff() {
     }
 }
 
+// The part of a shadow's strength left at night: the moon is most of the light there is, and streets would go black.
+static const float MOON_STRENGTH = 0.6f;
+
+static float Smooth(float low, float high, float value) {
+    const float t = std::clamp((value - low) / (high - low), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 static float Strength() {
-    return std::clamp(s_cvStrength->m_floatValue, 0.0f, 1.0f) * WorldSunShare();
+    const float hour = DayNight::GetInfo()->m_dayProgression * 24.0f;
+    const float night = std::max(Smooth(20.0f, 22.0f, hour), 1.0f - Smooth(4.5f, 6.5f, hour));
+    return std::clamp(s_cvStrength->m_floatValue, 0.0f, 1.0f) * WorldSunShare() * (1.0f - (1.0f - MOON_STRENGTH) * night);
 }
 
 static void AllocCasters() {
