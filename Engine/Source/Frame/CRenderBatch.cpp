@@ -15,12 +15,13 @@ static uint16_t s_quadIndices[6] = { 0, 1, 2, 2, 1, 3 };
 
 // VERIFY: d7a68913 auto
 // OFFSET: 0x00482770
+// Not in the original: pointers are compared, as their difference does not fit in 32 bits on x64.
 static int32_t SortByTexture(const void* elem1, const void* elem2) {
     const CSimpleBatchedMesh* mesh1 = static_cast<const CSimpleBatchedMesh*>(elem1);
     const CSimpleBatchedMesh* mesh2 = static_cast<const CSimpleBatchedMesh*>(elem2);
 
     if (mesh1->m_textureID != mesh2->m_textureID) {
-        return static_cast<int32_t>(reinterpret_cast<uintptr_t>(mesh1->m_textureID) - reinterpret_cast<uintptr_t>(mesh2->m_textureID));
+        return reinterpret_cast<uintptr_t>(mesh1->m_textureID) < reinterpret_cast<uintptr_t>(mesh2->m_textureID) ? -1 : 1;
     }
 
     int32_t alphaMode1 = (mesh1->m_color && mesh1->m_alphaMode < GxBlend_Alpha) ? GxBlend_Alpha : mesh1->m_alphaMode;
@@ -30,7 +31,11 @@ static int32_t SortByTexture(const void* elem1, const void* elem2) {
         return alphaMode1 - alphaMode2;
     }
 
-    return static_cast<int32_t>(reinterpret_cast<uintptr_t>(mesh1->m_shader) - reinterpret_cast<uintptr_t>(mesh2->m_shader));
+    if (mesh1->m_shader != mesh2->m_shader) {
+        return reinterpret_cast<uintptr_t>(mesh1->m_shader) < reinterpret_cast<uintptr_t>(mesh2->m_shader) ? -1 : 1;
+    }
+
+    return 0;
 }
 
 // VERIFY: 2cc3a1bc auto
