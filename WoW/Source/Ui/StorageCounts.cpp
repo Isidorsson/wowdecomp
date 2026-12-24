@@ -38,12 +38,18 @@ std::unordered_set<int32_t> GetStoredItems(const StorageCounts& counts) {
     return items;
 }
 
-// CGActionBar::UpdateItem looks at every button, so it is only asked about the reagents that are on one, not about
-// every stored item.
+// CGActionBar::UpdateItem looks at every button, so it is only asked about the items and reagents that are on one, not
+// about every stored item.
 static void UpdateActionBar(const std::unordered_set<int32_t>& items) {
-    std::unordered_set<int32_t> reagents;
+    std::unordered_set<int32_t> used;
 
     for (uint32_t slot = 0; slot < CGActionBar::NUM_ACTION_SLOTS; slot++) {
+        int32_t itemId = CGActionBar::GetItem(slot);
+
+        if (items.count(itemId)) {
+            used.insert(itemId);
+        }
+
         int32_t petSpell;
         SpellRec spell;
 
@@ -53,19 +59,19 @@ static void UpdateActionBar(const std::unordered_set<int32_t>& items) {
 
         for (int32_t reagent : spell.m_reagent) {
             if (items.count(reagent)) {
-                reagents.insert(reagent);
+                used.insert(reagent);
             }
         }
     }
 
-    for (int32_t reagent : reagents) {
-        CGActionBar::UpdateItem(reagent);
+    for (int32_t itemId : used) {
+        CGActionBar::UpdateItem(itemId);
     }
 
     CGActionBar::UpdateUsable();
 }
 
-void UpdateReagentUses(const std::unordered_set<int32_t>& items) {
+void UpdateItemUses(const std::unordered_set<int32_t>& items) {
     // Without the player there is nothing to count for; EnterWorld of the storages catches up
     if (items.empty() || !ClntObjMgrGetActivePlayerObj()) {
         return;

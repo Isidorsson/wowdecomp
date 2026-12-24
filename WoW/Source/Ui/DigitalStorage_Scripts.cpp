@@ -53,7 +53,7 @@ static int32_t Script_DigitalStorage_IsAvailable(lua_State* L) {
 
 static int32_t Script_DigitalStorage_Request(lua_State* L) {
     if (!lua_isnumber(L, 1) || !lua_isnumber(L, 5)) {
-        luaL_error(L, "Usage: DigitalStorage_Request(action, itemGuid, count, offset, pageSize [, category, sort, text, search, destBag, destSlot, target, itemId])");
+        luaL_error(L, "Usage: DigitalStorage_Request(action, itemGuid, count, offset, pageSize [, category, sort, text, search, destBag, destSlot, target, itemId, flags])");
         return 0;
     }
 
@@ -65,13 +65,21 @@ static int32_t Script_DigitalStorage_Request(lua_State* L) {
     request.pageSize = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 5, "pageSize", 1, UINT8_MAX, 0));
     request.category = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 6, "category", 0, NUM_DIGITAL_STORAGE_CATEGORIES - 1, 0));
     request.sort = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 7, "sort", 0, NUM_DIGITAL_STORAGE_SORTS - 1, 0));
+
+    if (request.sort == DIGITAL_STORAGE_SORT_UNUSED) {
+        luaL_error(L, "%s: there is no sort %d", FUNCTION, static_cast<int32_t>(request.sort));
+    }
+
     request.text = GetText(L, 8, "text");
     request.search = GetText(L, 9, "search");
     GetBagSlotArguments(L, FUNCTION, 10, "destBag", 11, "destSlot", request.destBag, request.destSlot);
     request.target = GetTarget(L, 12);
+    // Without an item the count says which kind
+    uint32_t itemId = GetWholeArgument(L, FUNCTION, 13, "itemId", 0, INT32_MAX, request.item || request.count > INT32_MAX ? 0 : request.count);
+    request.flags = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 14, "flags", 0, DIGITAL_STORAGE_REVERSE, 0));
 
     if (CGDigitalStorage::IsAvailable()) {
-        lua_pushnumber(L, CGDigitalStorage::Send(request, static_cast<int32_t>(GetWholeArgument(L, FUNCTION, 13, "itemId", 0, INT32_MAX, 0))));
+        lua_pushnumber(L, CGDigitalStorage::Send(request, static_cast<int32_t>(itemId)));
     } else {
         lua_pushnil(L);
     }
@@ -88,7 +96,7 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
     }
 
     lua_checkstack(L, 4);
-    lua_createtable(L, 0, 10);
+    lua_createtable(L, 0, 11);
     SetNumberField(L, "request", page->request);
     SetNumberField(L, "capacity", page->capacity);
     SetNumberField(L, "used", page->used);
@@ -116,11 +124,45 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
         SetStringField(L, "link", row.link);
         SetStringField(L, "name", row.name);
         SetStringField(L, "icon", row.icon);
-        SetStringField(L, "tag", row.tag);
+        SetNumberField(L, "newSerial", row.newSerial);
         lua_rawseti(L, -2, i + 1);
     }
 
     lua_setfield(L, -2, "rows");
+    lua_createtable(L, static_cast<int32_t>(page->parts.size()), 0);
+
+    for (uint32_t i = 0; i < page->parts.size(); i++) {
+        lua_createtable(L, 0, 2);
+        SetNumberField(L, "id", page->parts[i].group);
+        SetNumberField(L, "count", page->parts[i].count);
+        lua_rawseti(L, -2, i + 1);
+    }
+
+    lua_setfield(L, -2, "groups");
+    return 1;
+}
+
+static int32_t Script_DigitalStorage_GetArrangement(lua_State* L) {
+    const DigitalStorageArrangement* arrangement = CGDigitalStorage::GetArrangement();
+
+    if (!arrangement) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    lua_checkstack(L, 4);
+    lua_createtable(L, 0, 2);
+    SetBooleanField(L, "hasOwnOrder", arrangement->hasOwnOrder);
+    lua_createtable(L, static_cast<int32_t>(arrangement->groups.size()), 0);
+
+    for (uint32_t i = 0; i < arrangement->groups.size(); i++) {
+        lua_createtable(L, 0, 2);
+        SetNumberField(L, "id", arrangement->groups[i].id);
+        SetStringField(L, "name", arrangement->groups[i].name);
+        lua_rawseti(L, -2, i + 1);
+    }
+
+    lua_setfield(L, -2, "groups");
     return 1;
 }
 
@@ -184,6 +226,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "DigitalStorage_IsAvailable", &Script_DigitalStorage_IsAvailable },
     { "DigitalStorage_Request", &Script_DigitalStorage_Request },
     { "DigitalStorage_GetPage", &Script_DigitalStorage_GetPage },
+    { "DigitalStorage_GetArrangement", &Script_DigitalStorage_GetArrangement },
     { "DigitalStorage_GetCount", &Script_DigitalStorage_GetCount },
     { "DigitalStorage_IsFavorite", &Script_DigitalStorage_IsFavorite },
     { "DigitalStorage_GetCraftSource", &Script_DigitalStorage_GetCraftSource },

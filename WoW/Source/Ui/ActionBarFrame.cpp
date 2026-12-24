@@ -18,6 +18,7 @@
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
+#include "WoW/Source/Ui/DigitalStorage.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/PetInfo.h"
@@ -714,7 +715,7 @@ int32_t CGActionBar::CalculateItemCount(int32_t itemId) {
         return 0;
     }
 
-    int32_t count = player->GetBag()->GetItemTypeCount(itemId, 128);
+    int32_t count = player->GetBag()->GetItemTypeCountWithStorage(itemId, 128);
 
     if (!count) {
         return 0;
@@ -731,7 +732,9 @@ int32_t CGActionBar::CalculateItemCount(int32_t itemId) {
     int32_t charges = item ? item->GetUsableSpellCharges() : CGItem_C::NumBaseCharges(itemId);
 
     if (charges < 0) {
-        return player->GetBag()->GetItemTypeCharges(itemId, 0);
+        // A stored item counts as unused: how many charges it has left is not known
+        int32_t storedCharges = CGDigitalStorage::GetCount(itemId) * -CGItem_C::NumBaseCharges(itemId);
+        return player->GetBag()->GetItemTypeCharges(itemId, 0) + (storedCharges > 0 ? storedCharges : 0);
     }
 
     int32_t spellId = item ? item->GetEnchantmentSpell(SPELL_EFFECT_NONE) : CGItem_C::GetUseSpell(itemId);
@@ -1352,6 +1355,8 @@ void CGActionBar::UseAction(int32_t slot, const WOWGUID& target, const char* but
 
                 if ((((flags & 0x20) && (item = player->m_bag.FindItemOfType(itemId, container, itemSlot, 32)) != nullptr) || (item = player->m_bag.FindItemOfType(itemId, container, itemSlot, 128)) != nullptr) && !(item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
                     player->AutoEquipItem(container, itemSlot, 0);
+                } else if (!item) {
+                    CGDigitalStorage::EquipStoredItem(itemId, -1);
                 }
 
                 return;
@@ -1365,6 +1370,7 @@ void CGActionBar::UseAction(int32_t slot, const WOWGUID& target, const char* but
             }
 
             if (!item) {
+                CGDigitalStorage::UseStoredItem(itemId, target);
                 return;
             }
         }

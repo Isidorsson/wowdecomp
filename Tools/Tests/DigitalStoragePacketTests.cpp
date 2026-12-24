@@ -27,7 +27,7 @@ static bool Read(const Bytes& data, DigitalStorageMessage& message) {
 }
 
 static Bytes PageOfTwo() {
-    Bytes data = { 1, 1 };
+    Bytes data = { 2, 1 };
     AddU32(data, 0x01020304);
     for (uint32_t value : { 256u, 2u, 2u, 0u, 1000000u, 256u }) {
         AddU32(data, value);
@@ -42,9 +42,10 @@ static Bytes PageOfTwo() {
     Add(data, { 1, 1, 3, 0, 0 });
     AddU32(data, 0);
     AddU32(data, 0);
-    for (const char* text : { "item:2589:0:0:0:0:0:0:0", "Linen Cloth", "INV_Fabric_Linen_01", "cloth" }) {
+    for (const char* text : { "item:2589:0:0:0:0:0:0:0", "Linen Cloth", "INV_Fabric_Linen_01" }) {
         AddText(data, text);
     }
+    AddU32(data, 0x0A0B0C0D);
 
     AddU32(data, 7);
     AddU32(data, 25);
@@ -52,24 +53,38 @@ static Bytes PageOfTwo() {
     Add(data, { 2, 0, 1, 13, 1 });
     AddU32(data, 19);
     AddU32(data, 20);
-    for (const char* text : { "item:25", "Worn Shortsword", "", "" }) {
+    for (const char* text : { "item:25", "Worn Shortsword", "" }) {
         AddText(data, text);
     }
+    AddU32(data, 0);
+
+    Add(data, { 2, 7 });
+    AddU32(data, 70000);
+    Add(data, { 0 });
+    AddU32(data, 1);
+    return data;
+}
+
+static Bytes Arrangement() {
+    Bytes data = { 2, 5, 1, 2, 255 };
+    AddText(data, "Raid");
+    Add(data, { 1 });
+    AddText(data, "Kr\xC3\xA4uter");
     return data;
 }
 
 TEST(AStorageHelloSaysWhetherThereIsAStorage) {
     DigitalStorageMessage message;
 
-    CHECK(Read({ 1, 0, 1 }, message));
+    CHECK(Read({ 2, 0, 1 }, message));
     CHECK(message.type == DigitalStorageMessage::HELLO && message.enabled);
-    CHECK(Read({ 1, 0, 0 }, message));
+    CHECK(Read({ 2, 0, 0 }, message));
     CHECK(!message.enabled);
 }
 
 TEST(StorageFavoritesAreAListOfItems) {
     DigitalStorageMessage message;
-    Bytes data = { 1, 3, 2, 0 };
+    Bytes data = { 2, 3, 2, 0 };
     AddU32(data, 2589);
     AddU32(data, 25);
     CHECK(Read(data, message));
@@ -82,10 +97,10 @@ TEST(StorageFavoritesAreAListOfItems) {
 TEST(AStorageSaysWhereCraftingTakesFrom) {
     DigitalStorageMessage message;
 
-    CHECK(Read({ 1, 4, 2 }, message));
+    CHECK(Read({ 2, 4, 2 }, message));
     CHECK(message.type == DigitalStorageMessage::CRAFTING && message.craftSource == DIGITAL_STORAGE_CRAFT_ACCOUNT_BANK);
-    CHECK(!Read({ 1, 4 }, message));
-    CHECK(!Read({ 1, 4, 1, 0 }, message));
+    CHECK(!Read({ 2, 4 }, message));
+    CHECK(!Read({ 2, 4, 1, 0 }, message));
 }
 
 TEST(AStoragePageHoldsItsHeaderAndEveryRow) {
@@ -107,16 +122,45 @@ TEST(AStoragePageHoldsItsHeaderAndEveryRow) {
     CHECK(cloth.guid == 0xFFFFFFFE && cloth.entry == 2589 && cloth.count == 1000);
     CHECK(cloth.quality == 1 && cloth.favorite == 1 && cloth.category == 3 && cloth.inventoryType == 0 && cloth.soulbound == 0);
     CHECK(cloth.link == "item:2589:0:0:0:0:0:0:0" && cloth.name == "Linen Cloth");
-    CHECK(cloth.icon == "INV_Fabric_Linen_01" && cloth.tag == "cloth");
+    CHECK(cloth.icon == "INV_Fabric_Linen_01" && cloth.newSerial == 0x0A0B0C0D);
 
     const DigitalStorageRow& sword = page.rows[1];
     CHECK(sword.guid == 7 && sword.inventoryType == 13 && sword.soulbound == 1);
     CHECK(sword.durability == 19 && sword.maxDurability == 20);
-    CHECK(sword.name == "Worn Shortsword" && sword.icon.empty() && sword.tag.empty());
+    CHECK(sword.name == "Worn Shortsword" && sword.icon.empty() && sword.newSerial == 0);
+
+    CHECK(page.parts.size() == 2);
+    if (page.parts.size() != 2) {
+        return;
+    }
+    CHECK(page.parts[0].group == 7 && page.parts[0].count == 70000);
+    CHECK(page.parts[1].group == 0 && page.parts[1].count == 1);
+}
+
+TEST(AStorageArrangementHoldsTheGroupsInTheirOrder) {
+    DigitalStorageMessage message;
+    CHECK(Read(Arrangement(), message));
+    CHECK(message.type == DigitalStorageMessage::ARRANGEMENT && message.arrangement.hasOwnOrder);
+    CHECK(message.arrangement.groups.size() == 2);
+    if (message.arrangement.groups.size() != 2) {
+        return;
+    }
+    CHECK(message.arrangement.groups[0].id == 255 && message.arrangement.groups[0].name == "Raid");
+    CHECK(message.arrangement.groups[1].id == 1 && message.arrangement.groups[1].name == "Kr\xC3\xA4uter");
+
+    CHECK(Read({ 2, 5, 0, 0 }, message));
+    CHECK(!message.arrangement.hasOwnOrder && message.arrangement.groups.empty());
+}
+
+TEST(AStorageSaysThatItChangedWithoutAnythingMore) {
+    DigitalStorageMessage message;
+    CHECK(Read({ 2, 6 }, message));
+    CHECK(message.type == DigitalStorageMessage::CHANGED);
+    CHECK(!Read({ 2, 6, 0 }, message));
 }
 
 TEST(StorageCountsHoldEveryEntry) {
-    Bytes data = { 1, 2, 2, 0 };
+    Bytes data = { 2, 2, 2, 0 };
     for (uint32_t value : { 2589u, 70000u, 0u, 5956u, 1u, 162u }) {
         AddU32(data, value);
     }
@@ -133,15 +177,15 @@ TEST(StorageCountsHoldEveryEntry) {
 
 // However a message is cut short, it is refused and the last good one stays.
 TEST(ACutStorageMessageChangesNothing) {
-    Bytes counts = { 1, 2, 1, 0 };
+    Bytes counts = { 2, 2, 1, 0 };
     for (uint32_t value : { 1u, 2u, 3u }) {
         AddU32(counts, value);
     }
 
     DigitalStorageMessage message;
-    CHECK(Read({ 1, 0, 1 }, message));
+    CHECK(Read({ 2, 0, 1 }, message));
 
-    for (const Bytes& whole : { PageOfTwo(), counts, Bytes{ 1, 0, 0 } }) {
+    for (const Bytes& whole : { PageOfTwo(), counts, Arrangement(), Bytes{ 2, 0, 0 }, Bytes{ 2, 6 } }) {
         for (std::size_t size = 0; size < whole.size(); size++) {
             // A buffer of exactly this size, so that a checked build notices a read past it
             Bytes cut(whole.begin(), whole.begin() + size);
@@ -155,12 +199,16 @@ TEST(ACutStorageMessageChangesNothing) {
 
 TEST(AStorageMessageOfAnotherShapeIsRefused) {
     DigitalStorageMessage message;
-    CHECK(!Read({ 2, 0, 1 }, message));
-    CHECK(!Read({ 1, 3, 1 }, message));
-    CHECK(!Read({ 1, 0, 1, 0 }, message));
+    CHECK(!Read({ 1, 0, 1 }, message));
+    CHECK(!Read({ 2, 7 }, message));
+    CHECK(!Read({ 2, 3, 1 }, message));
+    CHECK(!Read({ 2, 0, 1, 0 }, message));
 
     // More rows and more counts than there are bytes
-    CHECK(!Read({ 1, 2, 0xFF, 0xFF, 1, 0, 0, 0 }, message));
+    CHECK(!Read({ 2, 2, 0xFF, 0xFF, 1, 0, 0, 0 }, message));
+
+    // More groups than there are bytes
+    CHECK(!Read({ 2, 5, 0, 2, 1, 'a', 0 }, message));
 }
 
 TEST(AStorageRequestIsWrittenFieldByField) {
@@ -178,8 +226,9 @@ TEST(AStorageRequestIsWrittenFieldByField) {
     request.target = 0xF130000000000102;
     request.text = "ab";
     request.search = "c";
+    request.flags = DIGITAL_STORAGE_REVERSE;
 
-    Bytes expected = { 1, 3, 1, 2, 3, 4, 5, 6, 7, 8, 20, 0, 0, 0, 100, 0, 0, 0, 50, 5, 2, 19, 253, 2, 1, 0, 0, 0, 0, 0x30, 0xF1, 'a', 'b', 0, 'c', 0 };
+    Bytes expected = { 2, 3, 1, 2, 3, 4, 5, 6, 7, 8, 20, 0, 0, 0, 100, 0, 0, 0, 50, 5, 2, 19, 253, 2, 1, 0, 0, 0, 0, 0x30, 0xF1, 'a', 'b', 0, 'c', 0, 1 };
     CHECK(WriteDigitalStorageRequest(request) == expected);
 }
 
@@ -187,6 +236,7 @@ TEST(AStorageRequestLeavesThePlaceToTheServerUnlessToldOtherwise) {
     DigitalStorageRequest request;
     Bytes data = WriteDigitalStorageRequest(request);
 
-    CHECK(data.size() == 33);
+    CHECK(data.size() == 34);
     CHECK(data[21] == 255 && data[22] == 255);
+    CHECK(data[33] == 0);
 }

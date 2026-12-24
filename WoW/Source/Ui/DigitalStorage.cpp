@@ -1,4 +1,6 @@
 #include "WoW/Source/Ui/DigitalStorage.h"
+#include <algorithm>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -10,15 +12,18 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/DB/Rec/ItemRec.h"
 #include "WoW/Source/DB/Rec/TotemCategoryRec.h"
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/DigitalStoragePacket.h"
 #include "WoW/Source/Ui/GameUI.h"
+#include "WoW/Source/Ui/PaperDollInfoFrame.h"
 #include "WoW/Source/Ui/QuestLog.h"
 #include "WoW/Source/Ui/StorageCounts.h"
 #include "WoW/Source/Ui/Types.h"
+#include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 
 static bool s_available;
@@ -28,17 +33,31 @@ static StorageCounts s_counts;
 static std::unordered_set<int32_t> s_totemCategories;
 static std::unordered_set<int32_t> s_favorites;
 static uint8_t s_craftSource;
+static DigitalStorageArrangement s_arrangement;
 
-// The stored item that is to be used, from the request until it is in the bags
+// The filters of the last browse, for a request that the window did not make: the server answers each with a page
+static DigitalStorageRequest s_browse;
+static std::string s_browseSearch;
+
+// The stored items that are to be used or put on. One to use is kept until it is in the bags and could be used there.
 static constexpr uint32_t USE_CHECK_MS = 50;
 static constexpr uint32_t USE_WAIT_MS = 3000;
-static uint32_t s_useRequest;
-static int32_t s_useItemId;
-static uint32_t s_useStartTime;
+
+struct WaitingUse {
+    uint32_t request;
+    uint8_t action;
+    int32_t itemId;
+    WOWGUID target;
+    uint32_t startTime;  // of the request, and from its answer on of the wait for the item
+};
+
+static std::vector<WaitingUse> s_waitingUses;
 
 static void Clear() {
-    s_useRequest = 0;
-    s_useItemId = 0;
+    s_waitingUses.clear();
+    s_arrangement = {};
+    s_browse = {};
+    s_browseSearch.clear();
     s_available = false;
     s_hasPage = false;
     s_page = {};
@@ -69,6 +88,44 @@ static void UpdateQuestLog(const std::unordered_set<int32_t>& items) {
     }
 }
 
+// Those that name an item the client did not know until now. Entering the world does it for all.
+static void UpdateMacros() {
+    if (CGGameUI::s_inWorld) {
+        CGUIMacros::UpdateMacroSpells();
+    }
+}
+
+static void StoredItemStatsCallback(int32_t id, const WOWGUID& guid, void* param, bool success) {
+    if (success) {
+        CGItem_C::AddNameToCache(id);
+        UpdateMacros();
+    }
+}
+
+// The client knows an item by name once it has an object of it, which a stored one is not. Macros need the name, so it
+// comes from the item cache, and what is not in there is asked for.
+static void LearnNames(const std::unordered_set<int32_t>& items) {
+    for (int32_t itemId : items) {
+        WOWGUID none = WOWGUID();
+
+        if (g_itemDBCache.GetRecord(itemId, none, StoredItemStatsCallback, nullptr, true)) {
+            CGItem_C::AddNameToCache(itemId);
+        }
+    }
+
+    if (!items.empty()) {
+        UpdateMacros();
+    }
+}
+
+static void UpdateAmmo(const std::unordered_set<int32_t>& items) {
+    // Entering the world counts it anyway
+    if (CGGameUI::s_inWorld && items.count(CGCharacterInfo::GetActivePlayerAmmoID(ClntObjMgrGetActivePlayerObj()))) {
+        CGCharacterInfo::UpdateInventoryAlerts();
+        FrameScript_SignalEvent(SCRIPT_EVENT_UNIT_INVENTORY_CHANGED, "%s", "player");
+    }
+}
+
 static void SetCounts(const std::vector<DigitalStorageCount>& counts) {
     StorageCounts before = std::move(s_counts);
     s_counts.clear();
@@ -83,42 +140,98 @@ static void SetCounts(const std::vector<DigitalStorageCount>& counts) {
     }
 
     std::unordered_set<int32_t> changed = CompareStorageCounts(before, s_counts);
-    UpdateReagentUses(changed);
+    std::unordered_set<int32_t> added;
+
+    for (int32_t itemId : changed) {
+        if (!before.count(itemId)) {
+            added.insert(itemId);
+        }
+    }
+
+    LearnNames(added);
+    UpdateItemUses(changed);
 
     if (ClntObjMgrGetActivePlayerObj()) {
         UpdateQuestLog(changed);
+        UpdateAmmo(changed);
     }
 
     FrameScript_SignalEvent(SCRIPT_EVENT_DIGITAL_STORAGE_COUNTS, nullptr);
 }
 
+// The server puts these on instead of placing them in the bags to be used. The client's own table has no row for a new
+// item, and the cache may not have been asked yet.
+static bool IsWearable(int32_t itemId) {
+    WOWGUID none = WOWGUID();
+    ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, none, nullptr, nullptr, false);
+
+    if (stats) {
+        return stats->m_inventoryType != INVTYPE_NON_EQUIP;
+    }
+
+    ItemRec* rec = g_itemDB.GetRecord(itemId);
+    return rec && rec->m_inventoryType != INVTYPE_NON_EQUIP;
+}
+
+static std::vector<WaitingUse>::iterator FindWaitingUse(uint32_t request) {
+    return std::find_if(s_waitingUses.begin(), s_waitingUses.end(), [request](const WaitingUse& use) {
+        return use.request == request;
+    });
+}
+
 // A bag item is used by the client, not by the server: it opens the loot window or the quest, asks for a target and
-// says what is wrong. The answer to the request comes before the item is in its slot.
+// says what is wrong. The answer to the request comes before the item is in its slot. param is the number of the
+// request; its use is gone when the world was left in the meantime.
 static int32_t UseWhenInBags(const void* data, void* param) {
+    auto use = FindWaitingUse(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(param)));
+
+    if (use == s_waitingUses.end()) {
+        return 1;
+    }
+
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
-    if (!s_useItemId || !player || OsGetAsyncTimeMs() - s_useStartTime > USE_WAIT_MS) {
-        s_useItemId = 0;
+    if (!player || OsGetAsyncTimeMs() - use->startTime > USE_WAIT_MS) {
+        s_waitingUses.erase(use);
         return 1;
     }
 
-    CGItem_C* item = player->m_bag.FindItemOfType(s_useItemId, BAG_SEARCH_BACKPACK | BAG_SEARCH_BAG_SLOTS);
-
-    if (!item || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
-        EventSetTimer(USE_CHECK_MS, UseWhenInBags, nullptr);
-        return 1;
-    }
-
-    s_useItemId = 0;
+    CGItem_C* item = player->m_bag.FindItemOfType(use->itemId, BAG_SEARCH_BACKPACK | BAG_SEARCH_BAG_SLOTS);
     WOWGUID none = WOWGUID();
-    ItemStats_C* stats = g_itemDBCache.GetRecord(item->m_obj->m_entryID, none, nullptr, nullptr, false);
+    ItemStats_C* stats = g_itemDBCache.GetRecord(use->itemId, none, nullptr, nullptr, false);
 
-    if (stats && stats->m_class == ITEM_CLASS::ITEM_CLASS_GLYPH) {
+    // An item without stats does nothing when it is used; its object has asked for them
+    if (!item || !stats || (item->m_itemFlags & CGItem_C::ITEM_CLIENT_FLAGS::ITEM_CLIENT_LOCKED)) {
+        EventSetTimer(USE_CHECK_MS, UseWhenInBags, param);
+        return 1;
+    }
+
+    // Not in the list any more when an event of the use makes Lua ask for the next one
+    WOWGUID target = use->target;
+    s_waitingUses.erase(use);
+
+    if (stats->m_class == ITEM_CLASS::ITEM_CLASS_GLYPH) {
         FrameScript_SignalEvent(SCRIPT_EVENT_USE_GLYPH, nullptr);
     }
 
-    item->UseItem(&none, 0);
+    item->UseItem(&target, 0);
     return 1;
+}
+
+static void AnswerWaitingUse(const DigitalStoragePage& page) {
+    auto use = FindWaitingUse(page.request);
+
+    if (use == s_waitingUses.end()) {
+        return;
+    }
+
+    if (page.status || use->action != DIGITAL_STORAGE_USE || IsWearable(use->itemId)) {
+        s_waitingUses.erase(use);
+        return;
+    }
+
+    use->startTime = OsGetAsyncTimeMs();
+    EventSetTimer(0, UseWhenInBags, reinterpret_cast<void*>(static_cast<uintptr_t>(use->request)));
 }
 
 int32_t CGDigitalStorage::MessageHandler(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
@@ -169,20 +282,20 @@ int32_t CGDigitalStorage::MessageHandler(void* param, NETMESSAGE msgId, uint32_t
         return 1;
     }
 
-    s_page = std::move(message.page);
-    s_hasPage = true;
-
-    if (s_useRequest && s_page.request == s_useRequest) {
-        s_useRequest = 0;
-
-        if (!s_page.status) {
-            s_useStartTime = OsGetAsyncTimeMs();
-            EventSetTimer(0, UseWhenInBags, nullptr);
-        } else {
-            s_useItemId = 0;
-        }
+    if (message.type == DigitalStorageMessage::ARRANGEMENT) {
+        s_arrangement = std::move(message.arrangement);
+        FrameScript_SignalEvent(SCRIPT_EVENT_DIGITAL_STORAGE_ARRANGEMENT, nullptr);
+        return 1;
     }
 
+    if (message.type == DigitalStorageMessage::CHANGED) {
+        FrameScript_SignalEvent(SCRIPT_EVENT_DIGITAL_STORAGE_CHANGED, nullptr);
+        return 1;
+    }
+
+    s_page = std::move(message.page);
+    s_hasPage = true;
+    AnswerWaitingUse(s_page);
     FrameScript_SignalEvent(SCRIPT_EVENT_DIGITAL_STORAGE_PAGE, "%u", s_page.request);
     return 1;
 }
@@ -197,7 +310,8 @@ void CGDigitalStorage::ShutdownGame() {
 }
 
 void CGDigitalStorage::EnterWorld() {
-    UpdateReagentUses(GetStoredItems(s_counts));
+    UpdateMacros();
+    UpdateItemUses(GetStoredItems(s_counts));
 }
 
 void CGDigitalStorage::LeaveWorld() {
@@ -215,8 +329,27 @@ const DigitalStoragePage* CGDigitalStorage::GetPage() {
     return s_hasPage ? &s_page : nullptr;
 }
 
+const DigitalStorageArrangement* CGDigitalStorage::GetArrangement() {
+    return s_available ? &s_arrangement : nullptr;
+}
+
 int32_t CGDigitalStorage::GetCount(int32_t itemId) {
     return GetStorageCount(s_counts, itemId);
+}
+
+int32_t CGDigitalStorage::GetLimitCategoryCount(int32_t category) {
+    int32_t total = 0;
+
+    for (const auto& [itemId, count] : s_counts) {
+        WOWGUID none = WOWGUID();
+        ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, none, nullptr, nullptr, false);
+
+        if (stats && static_cast<int32_t>(stats->m_itemLimitCategory) == category) {
+            total += count;
+        }
+    }
+
+    return total;
 }
 
 bool CGDigitalStorage::IsFavorite(int32_t itemId) {
@@ -243,6 +376,14 @@ bool CGDigitalStorage::HasTotemCategory(int32_t type, int32_t mask) {
     return false;
 }
 
+// The server may leave a request without an answer
+static void ForgetOldUses() {
+    uint32_t now = OsGetAsyncTimeMs();
+    s_waitingUses.erase(std::remove_if(s_waitingUses.begin(), s_waitingUses.end(), [now](const WaitingUse& use) {
+        return now - use.startTime > USE_WAIT_MS;
+    }), s_waitingUses.end());
+}
+
 uint32_t CGDigitalStorage::Send(DigitalStorageRequest& request, int32_t itemId) {
     // 0 is the number of a page nobody asked for
     static uint32_t s_lastRequest;
@@ -253,9 +394,20 @@ uint32_t CGDigitalStorage::Send(DigitalStorageRequest& request, int32_t itemId) 
 
     request.request = s_lastRequest;
 
-    if (request.action == DIGITAL_STORAGE_USE) {
-        s_useRequest = request.request;
-        s_useItemId = itemId;
+    if (request.action == DIGITAL_STORAGE_BROWSE) {
+        s_browse.offset = request.offset;
+        s_browse.pageSize = request.pageSize;
+        s_browse.category = request.category;
+        s_browse.sort = request.sort;
+        s_browse.flags = request.flags;
+        s_browseSearch = request.search;
+    }
+
+    if (itemId && (request.action == DIGITAL_STORAGE_USE || request.action == DIGITAL_STORAGE_EQUIP)) {
+        WOWGUID target;
+        target.m_guid = request.target;
+        ForgetOldUses();
+        s_waitingUses.push_back({ request.request, request.action, itemId, target, OsGetAsyncTimeMs() });
     }
 
     std::vector<uint8_t> data = WriteDigitalStorageRequest(request);
@@ -265,4 +417,65 @@ uint32_t CGDigitalStorage::Send(DigitalStorageRequest& request, int32_t itemId) 
     msg.Finalize();
     ClientServices::Send2(&msg);
     return request.request;
+}
+
+// Whether one of this item is on its way
+static bool IsAskedFor(int32_t itemId) {
+    ForgetOldUses();
+    return std::any_of(s_waitingUses.begin(), s_waitingUses.end(), [itemId](const WaitingUse& use) {
+        return use.itemId == itemId;
+    });
+}
+
+// A stack of this item without saying which: the client knows only how many are stored
+static void SendForItem(DigitalStorageRequest& request, int32_t itemId) {
+    request.count = itemId;
+    request.offset = s_browse.offset;
+    request.pageSize = s_browse.pageSize ? s_browse.pageSize : 1;
+    request.category = s_browse.category;
+    request.sort = s_browse.sort;
+    request.flags = s_browse.flags;
+    request.search = s_browseSearch.c_str();
+    CGDigitalStorage::Send(request, itemId);
+}
+
+void CGDigitalStorage::UseStoredItem(int32_t itemId, const WOWGUID& target) {
+    if (!CGDigitalStorage::GetCount(itemId)) {
+        return;
+    }
+
+    if (IsWearable(itemId)) {
+        CGDigitalStorage::EquipStoredItem(itemId, -1);
+        return;
+    }
+
+    // The item is used later and not from Lua, so an addon has to be stopped here where the use of a carried one would be
+    if (CGItem_C::GetUseSpell(itemId) && !CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_CAST_SPELL)) {
+        return;
+    }
+
+    if (!IsAskedFor(itemId)) {
+        DigitalStorageRequest request;
+        request.action = DIGITAL_STORAGE_USE;
+        request.target = target.m_guid;
+        SendForItem(request, itemId);
+    }
+}
+
+void CGDigitalStorage::EquipStoredItem(int32_t itemId, int32_t slot) {
+    if (!CGDigitalStorage::GetCount(itemId) || !CGGameUI::CanPerformAction(UI_ACTION::UI_ACTION_EQUIP_ITEM)) {
+        return;
+    }
+
+    if (!IsAskedFor(itemId)) {
+        DigitalStorageRequest request;
+        request.action = DIGITAL_STORAGE_EQUIP;
+
+        if (slot >= 0) {
+            request.destBag = INVENTORY_BAG_PLAYER;
+            request.destSlot = static_cast<uint8_t>(slot);
+        }
+
+        SendForItem(request, itemId);
+    }
 }

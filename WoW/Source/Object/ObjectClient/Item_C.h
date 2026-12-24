@@ -63,6 +63,7 @@ class CGItem_C : public CGObject_C, public CGItem {
     static int32_t IsMetal(int32_t materialId);
     static int32_t NumBaseCharges(int32_t itemId);
     static void RemoveNameFromCache(const char* name);
+    static void AddNameToCache(int32_t itemId);
     static const char* GetInventoryArt(int32_t displayId);
     const char* GetInventoryArt() const;
     static bool InventoryDisplayId(int32_t itemId, int32_t& displayId);

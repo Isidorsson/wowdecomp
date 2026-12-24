@@ -15,7 +15,7 @@ static uint32_t s_numTabs;
 static uint32_t s_slotsPerTab;
 static bool s_hasTab;
 static AccountBankTab s_tab;
-static StorageCounts s_reagents;
+static StorageCounts s_counts;
 
 static void Clear() {
     s_available = false;
@@ -23,7 +23,19 @@ static void Clear() {
     s_slotsPerTab = 0;
     s_hasTab = false;
     s_tab = {};
-    s_reagents.clear();
+    s_counts.clear();
+}
+
+static void SetCounts(const std::vector<AccountBankCount>& counts) {
+    StorageCounts before = std::move(s_counts);
+    s_counts.clear();
+
+    for (const AccountBankCount& count : counts) {
+        s_counts[count.entry] = count.count;
+    }
+
+    UpdateItemUses(CompareStorageCounts(before, s_counts));
+    FrameScript_SignalEvent(SCRIPT_EVENT_ACCOUNT_BANK_COUNTS, nullptr);
 }
 
 int32_t CGAccountBank::MessageHandler(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
@@ -39,6 +51,9 @@ int32_t CGAccountBank::MessageHandler(void* param, NETMESSAGE msgId, uint32_t ti
 
     if (message.type == AccountBankMessage::HELLO) {
         if (!message.enabled) {
+            // Not available before SetCounts sends its event, and the old counts only gone after it compared them
+            s_available = false;
+            SetCounts({});
             Clear();
             return 1;
         }
@@ -56,14 +71,7 @@ int32_t CGAccountBank::MessageHandler(void* param, NETMESSAGE msgId, uint32_t ti
     }
 
     if (message.type == AccountBankMessage::COUNTS) {
-        StorageCounts before = std::move(s_reagents);
-        s_reagents.clear();
-
-        for (const AccountBankCount& count : message.counts) {
-            s_reagents[count.entry] = count.count;
-        }
-
-        UpdateReagentUses(CompareStorageCounts(before, s_reagents));
+        SetCounts(message.counts);
         return 1;
     }
 
@@ -89,7 +97,7 @@ void CGAccountBank::ShutdownGame() {
 }
 
 void CGAccountBank::EnterWorld() {
-    UpdateReagentUses(GetStoredItems(s_reagents));
+    UpdateItemUses(GetStoredItems(s_counts));
 }
 
 void CGAccountBank::LeaveWorld() {
@@ -115,8 +123,8 @@ const AccountBankTab* CGAccountBank::GetTab() {
     return s_hasTab ? &s_tab : nullptr;
 }
 
-int32_t CGAccountBank::GetReagentCount(int32_t itemId) {
-    return GetStorageCount(s_reagents, itemId);
+int32_t CGAccountBank::GetCount(int32_t itemId) {
+    return GetStorageCount(s_counts, itemId);
 }
 
 uint32_t CGAccountBank::Send(AccountBankRequest& request) {

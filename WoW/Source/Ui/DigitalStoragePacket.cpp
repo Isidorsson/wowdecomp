@@ -2,7 +2,7 @@
 #include <utility>
 #include "WoW/Source/Ui/StoragePacketStream.h"
 
-static const uint8_t VERSION = 1;
+static const uint8_t VERSION = 2;
 
 static void ReadRow(StoragePacketReader& reader, DigitalStorageRow& row) {
     reader.Number(row.guid);
@@ -18,7 +18,7 @@ static void ReadRow(StoragePacketReader& reader, DigitalStorageRow& row) {
     reader.String(row.link);
     reader.String(row.name);
     reader.String(row.icon);
-    reader.String(row.tag);
+    reader.Number(row.newSerial);
 }
 
 static void ReadPage(StoragePacketReader& reader, DigitalStoragePage& page) {
@@ -37,6 +37,29 @@ static void ReadPage(StoragePacketReader& reader, DigitalStoragePage& page) {
     for (uint32_t i = 0; i < rows && reader.Ok(); i++) {
         page.rows.emplace_back();
         ReadRow(reader, page.rows.back());
+    }
+
+    uint8_t parts;
+    reader.Number(parts);
+
+    for (uint32_t i = 0; i < parts && reader.Ok(); i++) {
+        page.parts.emplace_back();
+        reader.Number(page.parts.back().group);
+        reader.Number(page.parts.back().count);
+    }
+}
+
+static void ReadArrangement(StoragePacketReader& reader, DigitalStorageArrangement& arrangement) {
+    uint8_t hasOwnOrder;
+    reader.Number(hasOwnOrder);
+    arrangement.hasOwnOrder = hasOwnOrder != 0;
+    uint8_t groups;
+    reader.Number(groups);
+
+    for (uint32_t i = 0; i < groups && reader.Ok(); i++) {
+        arrangement.groups.emplace_back();
+        reader.Number(arrangement.groups.back().id);
+        reader.String(arrangement.groups.back().name);
     }
 }
 
@@ -98,6 +121,15 @@ bool ReadDigitalStorageMessage(const uint8_t* data, std::size_t size, DigitalSto
             break;
         }
 
+        case DigitalStorageMessage::ARRANGEMENT: {
+            ReadArrangement(reader, read.arrangement);
+            break;
+        }
+
+        case DigitalStorageMessage::CHANGED: {
+            break;
+        }
+
         default: {
             return false;
         }
@@ -127,5 +159,6 @@ std::vector<uint8_t> WriteDigitalStorageRequest(const DigitalStorageRequest& req
     writer.Number(request.target);
     writer.String(request.text);
     writer.String(request.search);
+    writer.Number(request.flags);
     return writer.Data();
 }

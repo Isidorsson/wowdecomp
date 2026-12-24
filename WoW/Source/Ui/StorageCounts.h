@@ -15,7 +15,7 @@ std::unordered_set<int32_t> CompareStorageCounts(const StorageCounts& before, co
 
 std::unordered_set<int32_t> GetStoredItems(const StorageCounts& counts);
 
-// The spells and recipes that show how often their reagents suffice
-void UpdateReagentUses(const std::unordered_set<int32_t>& items);
+// The action buttons with these items, and the spells and recipes that show how often their reagents suffice
+void UpdateItemUses(const std::unordered_set<int32_t>& items);
 
 #endif

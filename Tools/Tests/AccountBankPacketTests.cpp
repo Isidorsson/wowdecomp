@@ -178,6 +178,33 @@ TEST(AnAccountBankRequestIsWrittenFieldByField) {
     CHECK(WriteAccountBankRequest(request) == expected);
 }
 
+TEST(AnAccountBankDepositCanComeFromNoBagSlot) {
+    AccountBankRequest request;
+    request.action = ACCOUNT_BANK_DEPOSIT;
+    request.request = 1;
+    request.item = 7;
+    request.bag = ACCOUNT_BANK_ANYWHERE;
+    request.bagSlot = ACCOUNT_BANK_ANYWHERE;
+    request.destSlot = ACCOUNT_BANK_ANYWHERE;
+
+    Bytes expected = { 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 255 };
+    CHECK(WriteAccountBankRequest(request) == expected);
+}
+
+TEST(AnAccountBankRequestForAllMaterialsIsActionFive) {
+    AccountBankRequest request;
+    request.action = ACCOUNT_BANK_DEPOSIT_MATERIALS;
+    request.request = 1;
+    request.view = 2;
+
+    Bytes expected(24);
+    expected[0] = 2;
+    expected[1] = 5;
+    expected[2] = 1;
+    expected[6] = 2;
+    CHECK(WriteAccountBankRequest(request) == expected);
+}
+
 TEST(AnAccountBankRequestIsZeroWhereItIsNotFilled) {
     Bytes expected(24);
     expected[0] = 2;

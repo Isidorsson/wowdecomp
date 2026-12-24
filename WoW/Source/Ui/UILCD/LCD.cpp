@@ -677,7 +677,7 @@ static int32_t GetAmmoCount() {
     }
 
     if (ammoId) {
-        return CGLCD::m_player->m_bag.GetItemTypeCount(ammoId, 0);
+        return CGLCD::m_player->m_bag.GetItemTypeCountWithStorage(ammoId, 0);
     }
 
     return 0;

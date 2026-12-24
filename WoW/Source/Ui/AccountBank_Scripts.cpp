@@ -70,10 +70,6 @@ static int32_t Script_AccountBank_Request(lua_State* L) {
     if (request.action == ACCOUNT_BANK_DEPOSIT || request.action == ACCOUNT_BANK_WITHDRAW) {
         bool given = GetBagSlotArguments(L, FUNCTION, 7, "bag", 8, "bagSlot", request.bag, request.bagSlot);
 
-        if (!given && request.action == ACCOUNT_BANK_DEPOSIT) {
-            luaL_error(L, "%s: a deposit needs bag and bagSlot", FUNCTION);
-        }
-
         if (!given) {
             request.bag = ACCOUNT_BANK_ANYWHERE;
             request.bagSlot = ACCOUNT_BANK_ANYWHERE;
@@ -143,11 +139,22 @@ static int32_t Script_AccountBank_GetTab(lua_State* L) {
     return 1;
 }
 
+static int32_t Script_AccountBank_GetCount(lua_State* L) {
+    if (!lua_isnumber(L, 1)) {
+        luaL_error(L, "Usage: AccountBank_GetCount(itemId)");
+        return 0;
+    }
+
+    lua_pushnumber(L, CGAccountBank::GetCount(static_cast<int32_t>(lua_tonumber(L, 1))));
+    return 1;
+}
+
 static FrameScript_Method s_ScriptFunctions[] = {
     { "AccountBank_IsAvailable", &Script_AccountBank_IsAvailable },
     { "AccountBank_GetInfo", &Script_AccountBank_GetInfo },
     { "AccountBank_Request", &Script_AccountBank_Request },
     { "AccountBank_GetTab", &Script_AccountBank_GetTab },
+    { "AccountBank_GetCount", &Script_AccountBank_GetCount },
 };
 
 void AccountBankRegisterScriptFunctions() {

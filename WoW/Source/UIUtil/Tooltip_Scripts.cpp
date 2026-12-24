@@ -60,6 +60,7 @@
 #include "WoW/Source/Ui/CurrencyTypes.h"
 #include "WoW/Source/DB/Rec/SpellItemEnchantmentRec.h"
 #include "WoW/Source/DB/Rec/CurrencyTypesRec.h"
+#include "WoW/Source/Ui/DigitalStorage.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
 #include "WoW/Source/Ui/LFGInfo.h"
 #include "WoW/Source/DB/Rec/LfgDungeonsRec.h"
@@ -750,6 +751,10 @@ static int32_t Script_SetInventoryItem(lua_State* L) {
             WOWGUID itemGuid = ammo->m_obj->m_guid;
             WOWGUID requester = unit->m_obj->m_guid;
             tooltip->SetItem(ammoId, &requester, &itemGuid, 0, 0, 0, 0, WOWGUID{ 0 }, 0, nullptr, 0, nullptr, 0, 0, 0);
+            lua_pushnumber(L, 1.0);
+        } else if (ammoId && CGDigitalStorage::GetCount(ammoId)) {
+            WOWGUID none = { 0 };
+            tooltip->SetItem(ammoId, &none, &none, 0, 0, 0, 0, WOWGUID{ 0 }, 0, nullptr, 0, nullptr, 0, 0, 0);
             lua_pushnumber(L, 1.0);
         } else {
             lua_pushnil(L);

@@ -18,12 +18,18 @@ enum DIGITAL_STORAGE_ACTION : uint8_t {
     DIGITAL_STORAGE_MERGE = 5,
     DIGITAL_STORAGE_EXPAND = 6,
     DIGITAL_STORAGE_FAVORITE = 7,
-    DIGITAL_STORAGE_SET_TAG = 8,
+    // 8 was the tag of an item, which the server refuses now
     DIGITAL_STORAGE_USE = 9,
     DIGITAL_STORAGE_EQUIP = 10,
     DIGITAL_STORAGE_SELL = 11,
     DIGITAL_STORAGE_DESTROY = 12,
     DIGITAL_STORAGE_SET_CRAFT_SOURCE = 13,  // count is a DIGITAL_STORAGE_CRAFT_SOURCE
+    DIGITAL_STORAGE_PLACE = 14,  // count is the item it goes in front of
+    DIGITAL_STORAGE_SET_GROUP = 15,  // count is the group, 0 for none
+    DIGITAL_STORAGE_SAVE_GROUP = 16,  // count is the group, 0 for a new one; text its name, empty to delete it
+    DIGITAL_STORAGE_MOVE_GROUP = 17,  // count is the group, item the group it goes in front of, 0 for the end
+    DIGITAL_STORAGE_KEEP_ORDER = 18,
+    DIGITAL_STORAGE_SELL_JUNK = 19,  // target is the vendor
     NUM_DIGITAL_STORAGE_ACTIONS,
 };
 
@@ -34,8 +40,12 @@ enum DIGITAL_STORAGE_CRAFT_SOURCE : uint8_t {
     DIGITAL_STORAGE_CRAFT_ACCOUNT_BANK = 2,
 };
 
-constexpr uint8_t NUM_DIGITAL_STORAGE_CATEGORIES = 6;
-constexpr uint8_t NUM_DIGITAL_STORAGE_SORTS = 6;
+constexpr uint8_t NUM_DIGITAL_STORAGE_CATEGORIES = 8;
+constexpr uint8_t NUM_DIGITAL_STORAGE_SORTS = 7;
+constexpr uint8_t DIGITAL_STORAGE_SORT_UNUSED = 4;  // was by tag; the server does not answer a request with it
+
+// flags
+constexpr uint8_t DIGITAL_STORAGE_REVERSE = 1;
 
 // Longest text and search the server takes, without the NUL
 constexpr std::size_t DIGITAL_STORAGE_MAX_TEXT = 80;
@@ -46,7 +56,7 @@ constexpr uint8_t DIGITAL_STORAGE_ANYWHERE = 255;
 struct DigitalStorageRequest {
     uint8_t action = DIGITAL_STORAGE_BROWSE;
     uint32_t request = 0;
-    uint32_t item = 0;  // low GUID
+    uint32_t item = 0;  // low GUID; 0 for DIGITAL_STORAGE_USE and _EQUIP takes any stack of the item id in count
     uint32_t count = 0;  // the quoted price for DIGITAL_STORAGE_EXPAND
     uint32_t offset = 0;
     uint8_t pageSize = 0;
@@ -57,6 +67,7 @@ struct DigitalStorageRequest {
     uint64_t target = 0;
     const char* text = "";
     const char* search = "";
+    uint8_t flags = 0;
 };
 
 struct DigitalStorageRow {
@@ -73,7 +84,13 @@ struct DigitalStorageRow {
     std::string link;
     std::string name;
     std::string icon;
-    std::string tag;
+    uint32_t newSerial;  // 0 when it is not new, else higher for what came later
+};
+
+// A part of the filtered list; the parts follow each other in the order of the list
+struct DigitalStoragePart {
+    uint8_t group;  // 0 for what is in no group
+    uint32_t count;
 };
 
 struct DigitalStoragePage {
@@ -87,6 +104,18 @@ struct DigitalStoragePage {
     uint8_t status;
     std::string message;
     std::vector<DigitalStorageRow> rows;
+    std::vector<DigitalStoragePart> parts;
+};
+
+struct DigitalStorageGroup {
+    uint8_t id;
+    std::string name;
+};
+
+// How the player arranged the list
+struct DigitalStorageArrangement {
+    bool hasOwnOrder = false;
+    std::vector<DigitalStorageGroup> groups;  // in their order
 };
 
 struct DigitalStorageCount {
@@ -102,6 +131,8 @@ struct DigitalStorageMessage {
         COUNTS = 2,
         FAVORITES = 3,
         CRAFTING = 4,
+        ARRANGEMENT = 5,
+        CHANGED = 6,  // the list is not what it was; whoever shows it asks for a page
     };
 
     // Only the part that belongs to the type is filled
@@ -111,6 +142,7 @@ struct DigitalStorageMessage {
     std::vector<DigitalStorageCount> counts;
     std::vector<uint32_t> favorites;  // item ids
     uint8_t craftSource = DIGITAL_STORAGE_CRAFT_BAGS;
+    DigitalStorageArrangement arrangement;
 };
 
 // False, and message untouched, unless data is exactly one well-formed message

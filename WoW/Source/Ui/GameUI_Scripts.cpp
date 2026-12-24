@@ -5013,7 +5013,7 @@ static int32_t Script_IsUsableItem(lua_State* L) {
     bool noMana = false;
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
-    if (player && itemId && player->m_bag.GetItemTypeCount(itemId, 0) && !Spell_C_NeedsCooldownEvent(itemId)) {
+    if (player && itemId && player->m_bag.GetItemTypeCountWithStorage(itemId, 0) && !Spell_C_NeedsCooldownEvent(itemId)) {
         WOWGUID none = WOWGUID();
         ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, none, nullptr, nullptr, false);
         bool check = true;
@@ -5258,6 +5258,19 @@ static int32_t Script_IsItemInRange(lua_State* L) {
     return 1;
 }
 
+// Not in the original. The item that the first argument names when the player's storage has one, else 0
+static int32_t GetStoredItem(lua_State* L) {
+    int32_t itemId = 0;
+
+    if (lua_isnumber(L, 1)) {
+        itemId = lua_tointeger(L, 1);
+    } else if (lua_isstring(L, 1)) {
+        itemId = GetItemIDByName(lua_tolstring(L, 1, nullptr));
+    }
+
+    return CGDigitalStorage::GetCount(itemId) ? itemId : 0;
+}
+
 // VERIFY: 6d6ce396 manual
 // OFFSET: 0x0051CD00
 static int32_t Script_UseItemByName(lua_State* L) {
@@ -5272,11 +5285,17 @@ static int32_t Script_UseItemByName(lua_State* L) {
             item = player->m_bag.FindItemByFullName(lua_tolstring(L, 1, nullptr), 0);
         }
 
-        if (item) {
+        int32_t storedItemId = item ? 0 : GetStoredItem(L);
+
+        if (item || storedItemId) {
             WOWGUID target;
 
             if (Script_GetGUIDFromToken(lua_tolstring(L, 2, nullptr), target, true)) {
-                item->UseItem(&target, 0);
+                if (item) {
+                    item->UseItem(&target, 0);
+                } else {
+                    CGDigitalStorage::UseStoredItem(storedItemId, target);
+                }
             }
         }
     }
@@ -5313,6 +5332,7 @@ static int32_t Script_EquipItemByName(lua_State* L) {
         }
 
         if (!container) {
+            CGDigitalStorage::EquipStoredItem(GetStoredItem(L), -1);
             return 0;
         }
 
@@ -5368,6 +5388,7 @@ static int32_t Script_EquipItemByName(lua_State* L) {
     }
 
     if (!item) {
+        CGDigitalStorage::EquipStoredItem(GetStoredItem(L), dstSlot);
         return 0;
     }
 

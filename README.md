@@ -52,7 +52,8 @@ Setup, every config key, what converts and what does not yet are in [docs/RETAIL
   `ITEM_END + 0x1FE`).
 - **Digital storage**: items a server keeps for the player without a bag slot (`CMSG_DIGITAL_STORAGE` 0x51F,
   `SMSG_DIGITAL_STORAGE` 0x520), with the `DigitalStorage_*` Lua functions and `DIGITAL_STORAGE_*` events for an addon.
-  Stored items count as carried for `GetItemCount`, reagents, tools and quest items.
+  Stored items count as carried for `GetItemCount`, reagents, tools, quest items, action buttons, ammunition and the
+  limits of unique items. A macro or an action button can use and equip them.
 - **Account bank**: a bank that all characters of a game account share (`CMSG_ACCOUNT_BANK` 0x521, `SMSG_ACCOUNT_BANK`
   0x522), with the `AccountBank_*` Lua functions and `ACCOUNT_BANK_*` events for an addon.
 - **Item icons without a client DBC row**: bags, action bars and `GetItemIcon` fall back to the display id the server

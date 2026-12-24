@@ -642,7 +642,7 @@ int32_t CGBag_C::GetItemTypeCountWithStorage(int32_t itemId, uint32_t flags) {
 
 int32_t CGBag_C::GetReagentCount(const SpellRec* spell, int32_t itemId) {
     int32_t count = this->GetItemTypeCountWithStorage(itemId, 0);
-    return (spell->m_attributes & SPELL_ATTR0_IS_TRADESKILL) ? count + CGAccountBank::GetReagentCount(itemId) : count;
+    return (spell->m_attributes & SPELL_ATTR0_IS_TRADESKILL) ? count + CGAccountBank::GetCount(itemId) : count;
 }
 
 bool CGBag_C::HasItemOfTypeWithStorage(int32_t itemId, uint32_t flags) {
@@ -899,7 +899,7 @@ bool CGBag_C::ItemCountValid(int32_t itemId, const ItemStats_C* stats, int32_t c
             WOWGUID container;
             uint32_t slot;
             this->FindItem(GetItemTypeCountCallback, data, container, slot, 79);
-            current = data[1];
+            current = data[1] + CGDigitalStorage::GetCount(itemId);
         }
 
         if (count + current > static_cast<int32_t>(stats->m_maxCount)) {
@@ -917,6 +917,11 @@ bool CGBag_C::ItemCountValid(int32_t itemId, const ItemStats_C* stats, int32_t c
         WOWGUID container;
         uint32_t slot;
         this->FindItem(GetItemLimitCategoryCallback, data, container, slot, 79);
+
+        // The others only limit how many are worn, and the server lets the player own more of them
+        if (!(category->m_flags & ITEM_LIMIT_CATEGORY_FLAG_MULTIPLE)) {
+            data[1] += CGDigitalStorage::GetLimitCategoryCount(data[0]);
+        }
 
         if (count + data[1] > category->m_quantity) {
             if (showError) {

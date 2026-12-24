@@ -1055,6 +1055,17 @@ void CGItem_C::RemoveNameFromCache(const char* name) {
     }
 }
 
+// Not in the original: PostInitWithStats does this for an item that the client has an object of. For one that the server
+// keeps without a slot, so that a macro can name it. Without its stats it has no name yet.
+void CGItem_C::AddNameToCache(int32_t itemId) {
+    char name[1024];
+
+    if (CGItem_C::BuildItemName(name, sizeof(name), itemId, 0) && !s_itemByName.Ptr(name)) {
+        ITEMBYNAME* entry = s_itemByName.New(name, 0, 0);
+        entry->m_itemId = itemId;
+    }
+}
+
 // VERIFY: 22bc7913 auto
 // OFFSET: 0x00707E90
 void CGItem_C::GetSpellCooldownInfo(uint32_t& cooldown, uint32_t& categoryCooldown, uint32_t& category) {

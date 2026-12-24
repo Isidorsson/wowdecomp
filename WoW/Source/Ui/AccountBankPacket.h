@@ -15,10 +15,12 @@ enum ACCOUNT_BANK_ACTION : uint8_t {
     ACCOUNT_BANK_WITHDRAW = 2,
     ACCOUNT_BANK_MOVE = 3,
     ACCOUNT_BANK_SORT = 4,
+    ACCOUNT_BANK_DEPOSIT_MATERIALS = 5,  // all that the player carries or has stored
     NUM_ACCOUNT_BANK_ACTIONS,
 };
 
-// destSlot, or bag and bagSlot, when the server may choose the place. Without a destSlot destTab says nothing.
+// destSlot when the server may choose the place, destTab then says nothing. bag and bagSlot too when the item goes to
+// no certain slot, or for ACCOUNT_BANK_DEPOSIT comes from none because it is in the digital storage.
 constexpr uint8_t ACCOUNT_BANK_ANYWHERE = 255;
 
 // A field that the action does not use stays 0
