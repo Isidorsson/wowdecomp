@@ -1124,6 +1124,15 @@ int32_t CGxDevice::TexCreate(EGxTexTarget target, uint32_t width, uint32_t heigh
 // VERIFY: ff832600 manual
 // OFFSET: 0x00687980
 void CGxDevice::TexDestroy(CGxTex* texId) {
+    // Not in the original: RsPop must not bring back a texture that is gone.
+    for (uint32_t i = 0; i < this->m_pushedStates.Count(); i++) {
+        CGxPushedRenderState& pushed = this->m_pushedStates[i];
+
+        if (pushed.m_which >= GxRs_Texture0 && pushed.m_which <= GxRs_Texture15 && pushed.m_value.m_data.p == texId) {
+            pushed.m_value.m_data.p = nullptr;
+        }
+    }
+
     texId->m_link.Unlink();
     delete texId;
 }
