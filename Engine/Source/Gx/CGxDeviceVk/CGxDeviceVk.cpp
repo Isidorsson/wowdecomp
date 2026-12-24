@@ -926,6 +926,32 @@ bool CGxDeviceVk::DepthFadeSet(const float* rows) {
     return true;
 }
 
+bool CGxDeviceVk::PsxSupported() const {
+    return this->m_vkMade && this->m_vk->struct_size >= offsetof(wxl_gx_vk_backend, psx_end) + sizeof(this->m_vk->psx_end) &&
+           this->m_vk->psx_begin && this->m_vk->psx_end;
+}
+
+void CGxDeviceVk::PsxBegin(const GxPsxLook* look) {
+    if (!look) {
+        this->m_vk->psx_begin(nullptr);
+        return;
+    }
+
+    wxl_gx_vk_psx psx = {};
+    psx.struct_size = sizeof(psx);
+    psx.enabled = 1;
+    psx.lines = look->lines;
+    psx.color_bits = look->colorBits;
+    psx.dither = look->dither;
+    psx.wobble = look->wobble;
+    psx.warp = look->warp;
+    this->m_vk->psx_begin(&psx);
+}
+
+void CGxDeviceVk::PsxEnd() {
+    this->m_vk->psx_end();
+}
+
 // The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers
 // takes the same rows, marked to be sent, as D3D9's take the bones.
 void CGxDeviceVk::BonePaletteSet(const C34Matrix* bones, uint32_t count) {

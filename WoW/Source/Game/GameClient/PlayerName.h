@@ -69,6 +69,8 @@ void PlayerNameInitialize();
 void PlayerNameShutdown();
 void PlayerNameUpdateEarly();
 void PlayerNameUpdateLate();
+// Not in the original: draws the names the PlayStation look held back, after its screen pass, so that they stay sharp.
+void PlayerNameRenderHeld();
 void PlayerNameUpdateWorldText();
 
 bool ObjectNameShowCallback(CVar* var, const char* oldValue, const char* value, void* arg);

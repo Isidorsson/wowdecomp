@@ -134,6 +134,18 @@ void GxBonePaletteSet(const C34Matrix* bones, uint32_t count);
 // Not in the original: the depth fade of the draws after it (wxl_gx_vk_backend::depth_fade: three rows of 4 floats,
 // M2DepthFadeRule::Rows), or null for none. False when the device has none: only the Vulkan one does.
 bool GxDepthFadeSet(const float* rows);
+// Not in the original: the PlayStation look of the world drawn between GxPsxBegin and GxPsxEnd
+// (wxl_gx_vk_backend::psx_begin and psx_end). Begin with null, or false from it: none. Only the Vulkan device has it.
+struct GxPsxLook {
+    uint32_t lines;
+    uint32_t colorBits;
+    bool dither;
+    float wobble;
+    float warp;
+};
+bool GxPsxSupported();
+bool GxPsxBegin(const GxPsxLook* look);
+void GxPsxEnd();
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);

@@ -324,6 +324,33 @@ bool GxDepthFadeSet(const float* rows) {
     return false;
 }
 
+bool GxPsxSupported() {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        return static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->PsxSupported();
+    }
+#endif
+    return false;
+}
+
+bool GxPsxBegin(const GxPsxLook* look) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (GxPsxSupported()) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->PsxBegin(look);
+        return look != nullptr;
+    }
+#endif
+    return false;
+}
+
+void GxPsxEnd() {
+#if defined(WOWDECOMP_ARCH_64)
+    if (GxPsxSupported()) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->PsxEnd();
+    }
+#endif
+}
+
 // Not in the original: a vertex range in 32 bits over a 32-bit index buffer, as CGxBatch holds it otherwise.
 void GxDrawIndexRange(CGxBatch* batch, uint32_t minIndex, uint32_t maxIndex) {
     CGxBuf* indices = g_theGxDevicePtr->m_primIndexBuf;

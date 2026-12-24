@@ -16,6 +16,7 @@
 #include "WoW/Source/Ui/RaidInfo.h"
 #include "WoW/Source/Game/GameClient/WorldText.h"
 #include <cstring>
+#include <vector>
 #include "Engine/Source/Frame/CSimpleRender.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/Types.h"
@@ -28,6 +29,8 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/WorldFrame.h"
+#include "WoW/Source/Ui/WorldFrame_Psx.h"
+#include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "WoW/Source/UIUtil/Camera.h"
 #include "Engine/Source/Tempest/CWFrustum.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -40,6 +43,12 @@ static uint32_t s_lastRenderFrame;
 
 // STATIC: 0x00D380A8
 static CGxStringBatch* s_playerNameBatch;
+
+// Not in the original: the names held back while the world is drawn in the PlayStation look (PlayerNameRenderHeld),
+// and the camera they were to be drawn with.
+static std::vector<PLAYERNAMEDESC*> s_heldNames;
+static C44Matrix s_heldView;
+static C44Matrix s_heldProjection;
 
 // STATIC: 0x00D380AC
 static CGxFont* s_playerNameFont;
@@ -488,8 +497,58 @@ void PLAYERNAMEDESC::RenderIfVisible(CM2Model* model, const CM2Lighting* lightin
     CGObject_C* object = ClntObjMgrObjectPtr(desc->m_guid, TYPE_OBJECT, __FILE__, __LINE__);
 
     if (object && object->m_worldModel->IsDrawable(0, 0)) {
+        if (PsxWorldIsOpen()) {
+            GxXformView(s_heldView);
+            GxXformProjection(s_heldProjection);
+            s_heldNames.push_back(desc);
+            return;
+        }
+
         desc->Render();
     }
+}
+
+void PlayerNameRenderHeld() {
+    if (s_heldNames.empty()) {
+        return;
+    }
+
+    C44Matrix projection;
+    C44Matrix view;
+    GxXformProjection(projection);
+    GxXformView(view);
+
+    // The state CM2SceneRender::BeginFixed gives the names in the world: no programs, the world's matrix none.
+    g_theGxDevicePtr->RsPush();
+    g_theGxDevicePtr->RsSet(GxRs_VertexShader, nullptr);
+    g_theGxDevicePtr->RsSet(GxRs_PixelShader, nullptr);
+    GxRsSet(GxRs_ColorWrite, 15);
+    GxRsSet(GxRs_ClipPlaneMask, 0);
+    g_theGxDevicePtr->XformPush(GxXform_World);
+
+    CGxMatrixStack& world = g_theGxDevicePtr->m_xforms[GxXform_World];
+    world.m_dirty = 1;
+    world.m_flags[world.m_level] &= ~CGxMatrixStack::F_Identity;
+    world.m_mtx[world.m_level] = C44Matrix();
+
+    GxXformSetProjection(s_heldProjection);
+    GxXformSetView(s_heldView);
+
+    for (PLAYERNAMEDESC* desc : s_heldNames) {
+        desc->Render();
+    }
+
+    s_heldNames.clear();
+
+    if (world.m_level) {
+        world.m_level--;
+    }
+
+    world.m_dirty = 1;
+    g_theGxDevicePtr->RsPop();
+    GxXformSetView(view);
+    GxXformSetProjection(projection);
+    CShaderEffect::UpdateProjMatrix();
 }
 
 // VERIFY: c2e11c04 manual

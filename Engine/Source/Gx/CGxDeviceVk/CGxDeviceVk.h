@@ -18,6 +18,8 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Tempest/C34Matrix.h"
 
+struct GxPsxLook;
+
 struct wxl_gx_vk_backend;
 
 class CGxDeviceVk : public CGxDevice {
@@ -96,6 +98,11 @@ class CGxDeviceVk : public CGxDevice {
 
     // GxDepthFadeSet: the depth fade of the draws after it, or null for none. False when the runtime has none.
     bool DepthFadeSet(const float* rows);
+
+    // GxPsxBegin and GxPsxEnd: the PlayStation look of the world between them, on a runtime that has it.
+    bool PsxSupported() const;
+    void PsxBegin(const GxPsxLook* look);
+    void PsxEnd();
 
     // GxDraw32: a draw over the bound 32-bit index buffer, its vertex range in 32 bits.
     void Draw32(CGxBatch32* batch, int32_t count);

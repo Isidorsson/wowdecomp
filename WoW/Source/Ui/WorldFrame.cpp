@@ -21,6 +21,7 @@
 #include "Engine/Source/Gxu/Gxu.h"
 #include "Engine/Source/Gxu/GxuDebugDraw.h"
 #include "WoW/Source/Ui/WorldFrame_DebugDrawTest.h"
+#include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Os/Time.h"
@@ -1765,6 +1766,7 @@ void CGWorldFrame::OnWorldRender() {
     CM2Model::SetDebugWorldCollision((CWorld::enables & Enables::Enable_Collision) != 0, (CWorld::enables & Enables::Enable_AABoxes) != 0);
 #endif
 
+    PsxWorldBegin();
     CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
     CMap::RenderFootprints();
     ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
@@ -1781,6 +1783,7 @@ void CGWorldFrame::OnWorldRender() {
     CM2Scene* scene = World::s_m2Scene;
 
     if (!scene) {
+        PsxWorldCancel();
         return;
     }
 
@@ -1826,6 +1829,11 @@ void CGWorldFrame::OnWorldRender() {
     GxuSortDrawList(GxuCat_1, GxuSort_B2F, *World::GetCamPos());
     GxuFlushDrawList(GxuCat_1, *World::GetCamPos());
     DayNight::RenderGlares();
+
+    // Not in the original: the world's colour in the PlayStation look. The depth stays, so the debug shapes, the world
+    // editor's gizmo and the names after it are hidden by the world as before, and stay sharp.
+    PsxWorldEnd();
+    PlayerNameRenderHeld();
 
 #ifdef WOWDECOMP_DEBUG_FEATURES
     // Debug feature: world debug overlays (portal planes, query facets) and the collision info display, drawn after

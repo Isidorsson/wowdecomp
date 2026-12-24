@@ -529,6 +529,17 @@ static int32_t Script_SetMultisampleFormat(lua_State* L) {
     return 0;
 }
 
+// Not in the original: whether the device draws the PlayStation look (the psxShader CVar): only the Vulkan one does.
+static int32_t Script_IsPsxShaderSupported(lua_State* L) {
+    if (GxPsxSupported()) {
+        lua_pushnumber(L, 1.0);
+    } else {
+        lua_pushnil(L);
+    }
+
+    return 1;
+}
+
 // STATIC: 0x00ACD320
 static FrameScript_Method s_scriptFunctions[] = {
     { "GetScreenResolutions", &Script_GetScreenResolutions },
@@ -546,6 +557,7 @@ static FrameScript_Method s_scriptFunctions[] = {
     { "SetTerrainMip", &Script_SetTerrainMip },
     { "IsStereoVideoAvailable", &Script_IsStereoVideoAvailable },
     { "IsPlayerResolutionAvailable", &Script_IsPlayerResolutionAvailable },
+    { "IsPsxShaderSupported", &Script_IsPsxShaderSupported },
 };
 
 // VERIFY: 9fc618b7 auto
