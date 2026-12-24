@@ -2258,6 +2258,12 @@ namespace M2Repeat {
         return s_fogModes[r->m_curMaterial->m_blendMode];
     }
 
+    // Whether the sun's shadows (WorldShadow.h) leave the piece alone, as SetLocalLighting and SetShadowMapGenericInterior
+    // tell it: the mark is one for a draw with all its copies.
+    bool Shaded(const CM2SceneRender* r, int32_t localLighting) {
+        return !localLighting || (r->m_curLighting->m_flags & 8);
+    }
+
     bool SamePiece(const M2Element* a, const M2Element* b) {
         return b->m_type == M2_ELEMENT_BATCH && b->m_model && b->m_model != a->m_model && b->m_model->m_shared == a->m_model->m_shared &&
                b->m_batch == a->m_batch && b->m_skinSection == a->m_skinSection && b->m_effect == a->m_effect &&
@@ -2285,6 +2291,7 @@ namespace M2Repeat {
         Fields kept;
         Save(r, kept);
         uint32_t taken = 0;
+        const bool shaded = Shaded(r, r->m_curLocalLighting);
 
         for (uint32_t j = s_at + 1; j < s_count && taken < kMaxCopies; j++) {
             M2Element* element = &s_elements[s_indices[j]];
@@ -2326,6 +2333,9 @@ namespace M2Repeat {
             // Everything but the vertex registers and the bones must be the first piece's.
             bool same = memcmp(s_try.rs, s_first.rs, sizeof(s_try.rs)) == 0 && memcmp(s_try.ps, s_first.ps, sizeof(s_try.ps)) == 0;
             if (same && s_try.rs[GxRs_ClipPlaneMask] && memcmp(&s_try.clip, &s_first.clip, sizeof(C4Plane)) != 0) {
+                same = false;
+            }
+            if (CShadowCache::s_markCallback && Shaded(r, r->m_curLocalLighting) != shaded) {
                 same = false;
             }
             if (!same) {
