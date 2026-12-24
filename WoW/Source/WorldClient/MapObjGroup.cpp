@@ -729,11 +729,38 @@ void VBBList_Block::Set(uint32_t itemSize, uint32_t itemCount, uint32_t offset) 
     this->m_buffer->m_hasData = 0;
 }
 
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+// Not in the original: a UNIFIED_RENDER group without vertex colours is filled black, for its light is added to them.
+// An unlit batch gets no light, only the texture times the colour, so it drew black: the window panes of every later
+// client's building whose shell has no colours (Goldshire's inn). Its vertices get the grey of the other buildings.
+// `color` is the first vertex's.
+static void FillUnlitBatchColors(const CMapObjGroup* group, CImVector* color, uint32_t stride) {
+    if (group->m_colorVertexList || !(group->m_parent->m_header->m_flags & SMOHeader::FLAGS::UNIFIED_RENDER)) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(group->m_batchListCount); i++) {
+        const SMOBatch& batch = group->m_batchList[i];
+
+        if (!(group->m_parent->m_materialList[batch.m_texture].m_flags & SMOMaterial::F_UNLIT)) {
+            continue;
+        }
+
+        for (uint32_t v = batch.m_vertexStart; v <= batch.m_vertexEnd && v < static_cast<uint32_t>(group->m_vertexListCount); v++) {
+            *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(color) + v * stride) = 0xFF7F7F7F;
+        }
+    }
+}
+#endif
+
 // VERIFY: 79b8e8c1 manual
 // OFFSET: 0x007C8560
 void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
     if (format == GxVBF_PNCT) {
         CGxVertexPNCT* vertex = reinterpret_cast<CGxVertexPNCT*>(g_theGxDevicePtr->BufLock(buf));
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+        CImVector* firstColor = &vertex->m_color;
+#endif
 
         if (this->m_colorVertexList) {
             for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_vertexListCount); i++, vertex++) {
@@ -787,6 +814,9 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
             }
         }
 
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+        FillUnlitBatchColors(this, firstColor, sizeof(CGxVertexPNCT));
+#endif
         g_theGxDevicePtr->BufUnlock(buf, 0);
         buf->m_hasData = 1;
         return;
@@ -797,6 +827,9 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
     }
 
     CGxVertexPNC2T2* vertex = reinterpret_cast<CGxVertexPNC2T2*>(g_theGxDevicePtr->BufLock(buf));
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    CImVector* firstColor = &vertex->m_color[0];
+#endif
 
     if (this->m_colorVertexList) {
         for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_vertexListCount); i++, vertex++) {
@@ -890,6 +923,9 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
         }
     }
 
+#if defined(WOWDECOMP_RETAIL_ASSETS)
+    FillUnlitBatchColors(this, firstColor, sizeof(CGxVertexPNC2T2));
+#endif
     g_theGxDevicePtr->BufUnlock(buf, 0);
     buf->m_hasData = 1;
 }
