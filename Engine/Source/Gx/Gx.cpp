@@ -359,6 +359,14 @@ void GxWorldTexels(float texels) {
 #endif
 }
 
+void GxWorldShadeDraw(const GxWorldShade& shade) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldShade(shade);
+    }
+#endif
+}
+
 void GxWorldLookMark() {
 #if defined(WOWDECOMP_ARCH_64)
     if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
