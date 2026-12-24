@@ -22,6 +22,7 @@
 #include "Engine/Source/Gxu/Gxu.h"
 #include "Engine/Source/Gxu/GxuDebugDraw.h"
 #include "WoW/Source/Ui/WorldFrame_DebugDrawTest.h"
+#include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -1769,6 +1770,7 @@ void CGWorldFrame::OnWorldRender() {
     CM2Model::SetDebugWorldCollision((CWorld::enables & Enables::Enable_Collision) != 0, (CWorld::enables & Enables::Enable_AABoxes) != 0);
 #endif
 
+    WorldLookBegin();
     PsxWorldBegin();
     {
         WXL_CORE_ZONE("World.Scene");
@@ -1793,6 +1795,7 @@ void CGWorldFrame::OnWorldRender() {
 
     if (!scene) {
         PsxWorldCancel();
+        WorldLookCancel();
         return;
     }
 
@@ -1825,6 +1828,7 @@ void CGWorldFrame::OnWorldRender() {
     if (World::SceneCamLiquidStatus(nullptr)) {
         WXL_GPU_SECTION("gpu: weather and barriers");
         CWorldScene::RenderBarriers(this->m_elapsedSec);
+        WorldLookMark();
         WXL_GPU_SECTION("gpu: models, see-through (pass 1)");
         scene->Draw(M2PASS_1);
         WXL_GPU_SECTION("gpu: weather and barriers");
@@ -1840,6 +1844,7 @@ void CGWorldFrame::OnWorldRender() {
         { WXL_CORE_ZONE("World.Liquid"); CWorldScene::RenderLiquidPass(); }
         WXL_GPU_SECTION("gpu: weather and barriers");
         { WXL_CORE_ZONE("World.Weather"); CWorldScene::RenderWeather(); CWorldScene::RenderBarriers(this->m_elapsedSec); }
+        WorldLookMark();
         WXL_GPU_SECTION("gpu: models, see-through (pass 1)");
         scene->Draw(M2PASS_1);
     }
@@ -1871,8 +1876,9 @@ void CGWorldFrame::OnWorldRender() {
     WXL_GPU_SECTION("gpu: sun glares and names");
     { WXL_CORE_ZONE("World.Glares"); DayNight::RenderGlares(); }
 
-    // Not in the original: the world's colour in the PlayStation look. The depth stays, so the debug shapes, the world
+    // Not in the original: a look over the world (WorldFrame_Look.h), then the world's colour in the PlayStation look. The depth stays, so the debug shapes, the world
     // editor's gizmo and the names after it are hidden by the world as before, and stay sharp.
+    WorldLookEnd(this->m_camera->m_position);
     PsxWorldEnd();
     PlayerNameRenderHeld();
 

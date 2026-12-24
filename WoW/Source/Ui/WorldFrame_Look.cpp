@@ -1,0 +1,98 @@
+#include "WoW/Source/Ui/WorldFrame_Look.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include "Engine/Source/ConsoleBase/ConsoleVar.h"
+#include "Engine/Source/ConsoleBase/Types.h"
+#include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Os/Time.h"
+#include "Engine/Source/Tempest/C3Vector.h"
+#include "WoW/Source/Object/ObjectClient/Player_C.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+
+static const uint32_t LOOK_SPIRIT = 2;
+static const uint32_t LOOK_PIXEL = 11;
+// The clock starts over after this many seconds, for the programs' floats.
+static const uint32_t CLOCK_SECONDS = 3600;
+
+static CVar* s_cvLook;
+static CVar* s_cvStrength;
+static CVar* s_cvDetail;
+static CVar* s_cvColor;
+static CVar* s_cvGhost;
+
+// The look of the world being drawn; 0 outside it.
+static uint32_t s_look;
+
+static CVar* RegisterLook(const char* name, const char* help, const char* value) {
+    return CVar::Register(name, help, CVAR_FLAGS::CVAR_ARCHIVE, value, nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+}
+
+void WorldLookRegisterCVars() {
+    s_cvLook = RegisterLook("worldLook", "Look of the world by number, 0 for none (Vulkan only)", "0");
+    s_cvStrength = RegisterLook("worldLookStrength", "Look of the world: how much of it shows (0 - 1)", "1");
+    s_cvDetail = RegisterLook("worldLookDetail", "Look of the world: how fine its marks are (0 - 1)", "0.5");
+    s_cvColor = RegisterLook("worldLookColor", "Look of the world: how much of the world's colour stays (0 - 1)", "0.5");
+    s_cvGhost = RegisterLook("worldLookGhost", "Look of the world: the spirit look while dead", "0");
+}
+
+void WorldLookBegin() {
+    s_look = 0;
+
+    if (!s_cvLook || !GxPsxSupported()) {
+        return;
+    }
+
+    CGPlayer_C* player = s_cvGhost->m_intValue ? ClntObjMgrGetActivePlayerObj() : nullptr;
+    s_look = player && player->IsDeadOrGhost() ? LOOK_SPIRIT : static_cast<uint32_t>(std::max(s_cvLook->m_intValue, 0));
+
+    if (s_cvStrength->m_floatValue <= 0.0f) {
+        s_look = 0;
+    }
+
+    // The pixel look's texels are the textures' own too, so that they stay on what moves: 32 to 128 wide.
+    if (s_look == LOOK_PIXEL) {
+        GxWorldTexels(32.0f * std::exp2(2.0f * std::clamp(s_cvDetail->m_floatValue, 0.0f, 1.0f)));
+    }
+}
+
+// The world's draws are over, with or without a look on them.
+static void Close() {
+    if (s_look == LOOK_PIXEL) {
+        GxWorldTexels(0.0f);
+    }
+
+    s_look = 0;
+}
+
+void WorldLookMark() {
+    if (s_look) {
+        GxWorldLookMark();
+    }
+}
+
+void WorldLookEnd(const C3Vector& camera) {
+    if (!s_look) {
+        return;
+    }
+
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    GxWorldLook look;
+    look.look = s_look;
+    look.strength = std::clamp(s_cvStrength->m_floatValue, 0.0f, 1.0f);
+    look.detail = std::clamp(s_cvDetail->m_floatValue, 0.0f, 1.0f);
+    look.color = std::clamp(s_cvColor->m_floatValue, 0.0f, 1.0f);
+    look.seconds = static_cast<float>(OsGetAsyncTimeMs() % (CLOCK_SECONDS * 1000)) * 0.001f;
+    look.camera = camera;
+    look.player = player ? player->GetPosition() : camera;
+    GxWorldLookDraw(look);
+    Close();
+}
+
+void WorldLookCancel() {
+    Close();
+}
+
+bool WorldLookIsOpen() {
+    return s_look != 0;
+}

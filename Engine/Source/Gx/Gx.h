@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Gx/CGxDevice/Types.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Gx/CGxTex.h"
@@ -146,6 +147,23 @@ struct GxPsxLook {
 bool GxPsxSupported();
 bool GxPsxBegin(const GxPsxLook* look);
 void GxPsxEnd();
+// Not in the original: a look drawn over the 3D world (wxl_gx_vk_backend::world_look) with the world's view, projection
+// and viewport still set. False when the device has none: only the Vulkan one does.
+struct GxWorldLook {
+    uint32_t look;
+    float strength;
+    float detail;
+    float color;
+    float seconds;
+    C3Vector camera;
+    C3Vector player;
+};
+bool GxWorldLookDraw(const GxWorldLook& look);
+// Not in the original: before the world's spells, fires and glows are drawn, so that the look can keep them in sight.
+void GxWorldLookMark();
+// Not in the original: the world's textures drawn from now on read about this many texels wide, as hard squares; 0 as
+// ever (wxl_gx_vk_backend::world_texels).
+void GxWorldTexels(float texels);
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);
