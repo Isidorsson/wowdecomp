@@ -5820,10 +5820,23 @@ FMOD_RESULT SystemI::update()
         mUpdateTimeStamp.setPaused(false);
     }
 
-    FMOD_OS_CheckDriverList(&devicelistchanged);
-    if (devicelistchanged && mCallback[FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED])
+    /*
+        Not in the original: asking the OS for the devices is slow, so 4 times a second instead of at every update.
+    */
+    if (mCallback[FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED])
     {
-        mCallback[FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED]((FMOD_SYSTEM *)this, FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED, 0, 0);
+        static unsigned int lastdevicecheck = 0;
+
+        if (currenttimestamp - lastdevicecheck >= 250)
+        {
+            lastdevicecheck = currenttimestamp;
+
+            FMOD_OS_CheckDriverList(&devicelistchanged);
+            if (devicelistchanged)
+            {
+                mCallback[FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED]((FMOD_SYSTEM *)this, FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED, 0, 0);
+            }
+        }
     }
 
     for (count = 0; count < mNumListeners; count++)
