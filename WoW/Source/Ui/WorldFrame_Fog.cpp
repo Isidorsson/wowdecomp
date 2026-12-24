@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Gx/Gx.h"
@@ -309,6 +310,10 @@ static const uint32_t MAX_ROOF_TESTS = 4;
 // The number of a model's light and that of a lamp model without one; a building's lights have their place in its list.
 static const uint32_t MODEL_LIGHT = 0xFFFFFFFF;
 static const uint32_t LAMP_MODEL = 0xFFFFFFFE;
+// The number of the first lamp in a building's mesh.
+static const uint32_t MESH_LAMP = 0x80000000;
+// A lamp without a colour of its own.
+static const C3Vector WARM_LAMP(1.0f, 0.68f, 0.34f);
 
 struct Lamp {
     const void* owner; // only to know it again: a model may be gone
@@ -352,8 +357,8 @@ static void SeeLamp(const void* owner, uint32_t index, const C3Vector& at, C3Vec
 
         if (known.owner == owner && known.index == index) {
             lamp = &known;
-        } else if (index < LAMP_MODEL && known.index >= LAMP_MODEL && DistanceSquared(known.at, at) < 6.0f) {
-            // A building often has a light of its own where one of its lamp models stands.
+        } else if (index < LAMP_MODEL && known.index >= (index < MESH_LAMP ? MESH_LAMP : LAMP_MODEL) && DistanceSquared(known.at, at) < 6.0f) {
+            // A building often has a light of its own where one of its lamps stands.
             return;
         } else if (index == LAMP_MODEL && (known.index == MODEL_LIGHT || (known.index == LAMP_MODEL && known.owner < owner)) && DistanceSquared(known.at, at) < 1.0f) {
             // A flame in a brazier, or candles side by side.
@@ -365,7 +370,7 @@ static void SeeLamp(const void* owner, uint32_t index, const C3Vector& at, C3Vec
     if (lamp && DistanceSquared(lamp->at, at) > 100.0f) {
         *lamp = {};
     } else if (!lamp) {
-        if (s_lampCount == MAX_KNOWN_LAMPS || (index < LAMP_MODEL && s_lampCount >= MAX_BUILDING_LIGHTS)) {
+        if (s_lampCount == MAX_KNOWN_LAMPS || (index < MESH_LAMP && s_lampCount >= MAX_BUILDING_LIGHTS)) {
             return;
         }
 
@@ -494,7 +499,7 @@ static C3Vector BulbColor(C3Vector color, const char* texture) {
             return C3Vector(0.75f, 0.45f, 1.0f);
         }
 
-        return C3Vector(1.0f, 0.68f, 0.34f);
+        return WARM_LAMP;
     }
 
     // The light is paler than the card, whose colour is laid over a coloured picture.
@@ -709,7 +714,165 @@ static void SeeLampModels(const C3Vector& camera) {
     }
 }
 
+// The lamps in the mesh of a building's file, in the building's space. Nothing of the file itself is kept.
+struct MeshFile {
+    uint32_t name; // the hash of the file's name
+    uint32_t usedMs;
+    bool glass[256]; // the materials that are lamp glass
+    bool any;
+    uint32_t next; // the group to look at next
+    uint32_t left; // how many are not looked through yet
+    std::vector<bool> done;
+    std::vector<C3Vector> lamps;
+};
+
+static const uint32_t MESH_KEEP_MS = 60000;
+// How many groups of a building are asked for each frame. Only one a frame has its triangles read.
+static const uint32_t MESH_GROUPS = 32;
+static const uint32_t MAX_GROUP_LAMPS = 128;
+static std::vector<MeshFile> s_meshFiles;
+
+static MeshFile& MeshFileOf(const CMapObj& building, uint32_t now) {
+    for (MeshFile& file : s_meshFiles) {
+        if (file.name == building.m_hashval && file.done.size() == static_cast<uint32_t>(building.m_groupInfoCount)) {
+            file.usedMs = now;
+            return file;
+        }
+    }
+
+    MeshFile file = {};
+    file.name = building.m_hashval;
+    file.usedMs = now;
+    file.left = building.m_groupInfoCount;
+    file.done.resize(file.left);
+
+    for (int32_t i = 0; building.m_materialList && i < std::min(building.m_materialsCount, 256); i++) {
+        static const char* const glass[] = { "lampglass" };
+        const uint32_t name = building.m_materialList[i].m_texture1;
+        file.glass[i] = name < static_cast<uint32_t>(building.m_texturesSize) && NameHas(&building.m_textureNameList[name], glass);
+        file.any = file.any || file.glass[i];
+    }
+
+    s_meshFiles.push_back(std::move(file));
+    return s_meshFiles.back();
+}
+
+// Adds a group's lamps: the panes of glass that lie together are one. False if it has no glass.
+static bool FindMeshLamps(const CMapObjGroup& group, MeshFile& file) {
+    static const float JOIN_YARDS = 0.5f;
+    CAaBox lamps[MAX_GROUP_LAMPS];
+    uint32_t count = 0;
+    bool found = false;
+
+    for (int32_t i = 0; group.m_batchList && group.m_indices && group.m_vertexList && i < group.m_batchListCount; i++) {
+        const SMOBatch& batch = group.m_batchList[i];
+
+        if (!file.glass[batch.m_texture] || batch.m_indexStart + batch.m_indexCount > static_cast<uint32_t>(group.m_indicesCount)) {
+            continue;
+        }
+
+        found = true;
+
+        for (uint32_t j = 0; j + 2 < batch.m_indexCount; j += 3) {
+            const uint16_t* corner = &group.m_indices[batch.m_indexStart + j];
+
+            if (std::max({ corner[0], corner[1], corner[2] }) >= group.m_vertexListCount) {
+                continue;
+            }
+
+            const C3Vector& a = group.m_vertexList[corner[0]];
+            const C3Vector& b = group.m_vertexList[corner[1]];
+            const C3Vector& c = group.m_vertexList[corner[2]];
+            CAaBox box;
+            box.b = C3Vector(std::min({ a.x, b.x, c.x }), std::min({ a.y, b.y, c.y }), std::min({ a.z, b.z, c.z }));
+            box.t = C3Vector(std::max({ a.x, b.x, c.x }), std::max({ a.y, b.y, c.y }), std::max({ a.z, b.z, c.z }));
+
+            // It can close the gap between several.
+            for (uint32_t k = 0; k < count;) {
+                const CAaBox& lamp = lamps[k];
+
+                if (box.b.x > lamp.t.x + JOIN_YARDS || box.b.y > lamp.t.y + JOIN_YARDS || box.b.z > lamp.t.z + JOIN_YARDS || box.t.x < lamp.b.x - JOIN_YARDS || box.t.y < lamp.b.y - JOIN_YARDS || box.t.z < lamp.b.z - JOIN_YARDS) {
+                    k++;
+                    continue;
+                }
+
+                box.b = C3Vector(std::min(box.b.x, lamp.b.x), std::min(box.b.y, lamp.b.y), std::min(box.b.z, lamp.b.z));
+                box.t = C3Vector(std::max(box.t.x, lamp.t.x), std::max(box.t.y, lamp.t.y), std::max(box.t.z, lamp.t.z));
+                lamps[k] = lamps[--count];
+                k = 0;
+            }
+
+            if (count < MAX_GROUP_LAMPS) {
+                lamps[count++] = box;
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        const C3Vector size = lamps[i].t - lamps[i].b;
+        const float largest = std::max({ size.x, size.y, size.z });
+
+        // A splinter is no lamp, and a large pane is a window.
+        if (largest > 0.15f && largest < 2.0f) {
+            file.lamps.push_back((lamps[i].b + lamps[i].t) * 0.5f);
+        }
+    }
+
+    return found;
+}
+
+// The street lamps that are part of a building's mesh, as a city's: known by the name of their glass.
+static void SeeMeshLamps(const C3Vector& camera) {
+    const uint32_t now = OsGetAsyncTimeMs();
+    bool read = false;
+
+    for (CMapObjDef* def = CMap::mapObjDefHash.m_fulllist.Head(); def; def = CMap::mapObjDefHash.m_fulllist.Next(def)) {
+        CMapObj* owner = def->m_owner;
+
+        if ((def->m_flags & (MAPOBJ_FLAG_DISABLED | MAPOBJ_FLAG_NO_HITTEST)) || !owner || !owner->m_isGroupLoaded || owner->m_groupInfoCount <= 0) {
+            continue;
+        }
+
+        const float within = LAMP_YARDS + def->m_sphere.r;
+
+        if (DistanceSquared(def->m_sphere.c, camera) > within * within) {
+            continue;
+        }
+
+        MeshFile& file = MeshFileOf(*owner, now);
+
+        if (!file.any) {
+            continue;
+        }
+
+        const uint32_t groups = static_cast<uint32_t>(file.done.size());
+
+        for (uint32_t i = 0; i < std::min(MESH_GROUPS, groups) && file.left && !read; i++) {
+            const uint32_t index = file.next;
+            file.next = (index + 1) % groups;
+            const CMapObjGroup* group = file.done[index] ? nullptr : owner->GetGroup(index, 0);
+
+            if (group) {
+                read = (group->m_flags & CMapObjGroup::MOGP_FLAGS::F_EXTERIOR_CLASSIFICATION_MASK) && FindMeshLamps(*group, file);
+                file.done[index] = true;
+                file.left--;
+            }
+        }
+
+        for (uint32_t i = 0; i < file.lamps.size(); i++) {
+            const C3Vector at = file.lamps[i] * def->m_mat;
+
+            if (DistanceSquared(at, camera) <= LAMP_YARDS * LAMP_YARDS) {
+                SeeLamp(def, MESH_LAMP + i, at, WARM_LAMP, 10.0f);
+            }
+        }
+    }
+
+    s_meshFiles.erase(std::remove_if(s_meshFiles.begin(), s_meshFiles.end(), [now](const MeshFile& file) { return now - file.usedMs > MESH_KEEP_MS; }), s_meshFiles.end());
+}
+
 static void ForgetLamps() {
+    s_meshFiles.clear();
     s_lampCount = 0;
     s_placedCount = 0;
     s_placedSlot = 0;
@@ -777,6 +940,7 @@ static uint32_t GatherLamps(const GxWorldFog& fog, const C3Vector& camera, const
 
     SeeModelLights(camera);
     SeeLampModels(camera);
+    SeeMeshLamps(camera);
     SeeBuildingLights(camera);
     uint32_t tests = 0;
     uint32_t order[MAX_KNOWN_LAMPS];
