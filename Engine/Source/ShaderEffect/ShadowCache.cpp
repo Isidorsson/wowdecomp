@@ -52,6 +52,8 @@ EShadowMode CShadowCache::s_shadowMode;
 // STATIC: 0x00D43158
 ShadowMatrixCallback CShadowCache::s_matrixCallback;
 
+void (*CShadowCache::s_markCallback)(int32_t interior);
+
 // STATIC: 0x00D4315C
 ShadowFrustumCallback CShadowCache::s_frustumCallback;
 
@@ -373,6 +375,10 @@ void CShadowCache::SetShadowMapGenericGlobal() {
 // VERIFY: 23abd6bb auto
 // OFFSET: 0x008745D0
 void CShadowCache::SetShadowMapGenericInterior(int32_t interior) {
+    if (CShadowCache::s_markCallback) {
+        CShadowCache::s_markCallback(interior);
+    }
+
     if (CShadowCache::s_recreateTextures) {
         return;
     }
@@ -401,6 +407,10 @@ void CShadowCache::SetShadowMapGenericInterior(int32_t interior) {
 // VERIFY: f70f0371 auto
 // OFFSET: 0x00874660
 void CShadowCache::SetShadowMapTerrain() {
+    if (CShadowCache::s_markCallback) {
+        CShadowCache::s_markCallback(0);
+    }
+
     if (CShadowCache::s_recreateTextures) {
         return;
     }
@@ -426,6 +436,10 @@ void CShadowCache::SetShadowMapTerrain() {
 // VERIFY: 0b31ef9c auto
 // OFFSET: 0x00874760
 void CShadowCache::SetShadowMapDetailDoodad() {
+    if (CShadowCache::s_markCallback) {
+        CShadowCache::s_markCallback(0);
+    }
+
     if (CShadowCache::s_recreateTextures) {
         return;
     }

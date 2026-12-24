@@ -35,6 +35,7 @@
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WoW/Source/WorldClient/CMapBaseObjLink.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 
 // STATIC: 0x00D25300
 uint8_t CShadowQuery::s_stamp;
@@ -102,6 +103,11 @@ static void GetViewerPosition(C3Vector* position) {
 // VERIFY: aa0465cc auto
 // OFFSET: 0x007BB570
 void CShadowQuery::Update() {
+    // Not in the original: the shadows over the whole world take the place of these (WorldShadow.h).
+    if (WorldShadowUpdate()) {
+        return;
+    }
+
     C3Vector direction = CMap::s_mapLight->m_light.m_dir;
     int32_t useCullFrustum = CWorldScene::frustumPortalView.m_maxViewDepth >= 0.0f || CWorldScene::s_hasPendingExteriorGroups;
     float z = direction.z * 5.0f;

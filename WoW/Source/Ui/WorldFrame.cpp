@@ -27,6 +27,7 @@
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "WoW/Source/Ui/WorldFrame_Shade.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Os/Time.h"
@@ -1824,6 +1825,9 @@ void CGWorldFrame::OnWorldRender() {
         WXL_GPU_SECTION("gpu: grass and ground clutter");
         CWorldScene::RenderDetailDoodads();
     }
+    // Not in the original: the sun's shadows (WorldShadow.h), on the grass too.
+    WXL_GPU_SECTION("gpu: sun's shadows");
+    { WXL_CORE_ZONE("World.Shadow"); WorldShadowDraw(); }
 #if defined(WOWDECOMP_ARCH_64)
     // Not in the original: the depth of the world's solid parts copied, for leaving out what is hidden. Before the
     // see-through models, the water, the names and the world editor's shapes, which may write depth but hide nothing.

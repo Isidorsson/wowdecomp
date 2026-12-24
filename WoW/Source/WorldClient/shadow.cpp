@@ -12,6 +12,7 @@
 #include "Engine/Source/Tempest/CiRect.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Tempest/CAaBox.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
@@ -249,7 +250,7 @@ CGxTex* ProjectTex2dGetAddFadeTex() {
 // VERIFY: ff93aa7d auto
 // OFFSET: 0x007E49E0
 void CWorldScene::RequestModelStreaming(CM2Model* model, const CAaBox* box) {
-    if (model && model->IsDrawable(0, 0) && !(model->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_4000) && !box->IsEmpty() && s_cvExtShadowQuality->m_intValue <= 0 && s_shadowLOD == 1) {
+    if (model && model->IsDrawable(0, 0) && !(model->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_4000) && !box->IsEmpty() && s_cvExtShadowQuality->m_intValue <= 0 && s_shadowLOD == 1 && !WorldShadowIsOn()) {
         CWorldScene::RenderStreamingRequestDecal(model, box, 0.4f);
     }
 }

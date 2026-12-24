@@ -546,6 +546,10 @@ void CShaderEffect::SetLocalLighting(CM2Lighting* lighting, int32_t enabled, con
     }
 
     if (!enabled) {
+        if (CShadowCache::s_markCallback) {
+            CShadowCache::s_markCallback(1);
+        }
+
         return;
     }
 

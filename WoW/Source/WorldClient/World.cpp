@@ -1,5 +1,6 @@
 #include "WarcraftXL/Profile.h"
 #include "World.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
 #if defined(WOWDECOMP_ARCH_64)
 #include "Engine/Source/Model2/M2WorkPool.h"
@@ -5273,7 +5274,7 @@ void CMap::UpdateEntity(CMapEntity* entity) {
     color.r = static_cast<uint8_t>(static_cast<int32_t>(r));
     entity->m_targetAmbientColor = color;
 
-    if (CShadowCache::GetShadowMode() > 1 || (entity->m_flags & MAPOBJ_FLAG_IN_MAPOBJ) || !CMap::QueryShadow(&entity->m_position)) {
+    if (CShadowCache::GetShadowMode() > 1 || WorldShadowIsOn() || (entity->m_flags & MAPOBJ_FLAG_IN_MAPOBJ) || !CMap::QueryShadow(&entity->m_position)) {
         entity->m_targetDiffuseLightScale = 2.5f;
     } else {
         entity->m_staticFlags |= MAP_STATIC_FLAGS::MAP_STATIC_FLAG_SHADOWED;

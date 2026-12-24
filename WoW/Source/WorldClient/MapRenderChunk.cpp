@@ -1,6 +1,7 @@
 #include "WarcraftXL/Seams.h"
 #include "MapRenderChunk.h"
 #include "Engine/Source/Tempest/Color.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
 #include <cmath>
 #include <cstring>
@@ -134,6 +135,11 @@ CMapRenderChunk::SVertexShaderConstants CMapRenderChunk::s_vertexShaderConsts;
 
 // STATIC: 0x00D252F0
 TSGrowableArray<CMapChunkBufBlock> CMapRenderChunk::s_chunkBlockArray;
+
+// Not in the original: where the sun casts real shadows (WorldShadow.h), those painted on the terrain go.
+static bool PaintedShadows() {
+    return (CWorld::enables & Enables::Enable_Shadow) && !WorldShadowIsOn();
+}
 
 // VERIFY: b7c2a1ad auto
 // OFFSET: 0x007B7320
@@ -1642,7 +1648,7 @@ void CMapRenderChunk::CreateChunkLayerTex(CMapRenderChunkLayer* layer) {
     uint32_t chunkFlags = chunk->m_header->m_flags;
     uint8_t* shadowMap = nullptr;
 
-    if ((chunkFlags & SMChunk::FLAGS::HAS_SHADOW_MAP) && (CWorld::enables & Enables::Enable_Shadow)) {
+    if ((chunkFlags & SMChunk::FLAGS::HAS_SHADOW_MAP) && PaintedShadows()) {
         shadowMap = chunk->m_shadowMap;
     }
 
@@ -1704,7 +1710,7 @@ void CMapRenderChunk::CreateShaderTexture() {
 
     uint32_t chunkFlags = chunk->m_header->m_flags;
 
-    if ((chunkFlags & SMChunk::FLAGS::HAS_SHADOW_MAP) && (CWorld::enables & Enables::Enable_Shadow)) {
+    if ((chunkFlags & SMChunk::FLAGS::HAS_SHADOW_MAP) && PaintedShadows()) {
         shadowMap = chunk->m_shadowMap;
     }
 
@@ -1761,7 +1767,7 @@ void CMapRenderChunk::CreateShaderTexture() {
     uint32_t chunk2Flags = header->m_flags;
     uint8_t* shadowMap2 = nullptr;
 
-    if ((chunk2Flags & SMChunk::FLAGS::HAS_SHADOW_MAP) && (CWorld::enables & Enables::Enable_Shadow)) {
+    if ((chunk2Flags & SMChunk::FLAGS::HAS_SHADOW_MAP) && PaintedShadows()) {
         shadowMap2 = this->m_mapChunks[1]->m_shadowMap;
     }
 
@@ -1881,7 +1887,7 @@ void CMapRenderChunk::AllocShadowTexture() {
 
     this->m_shadowTexture = nullptr;
 
-    if (!(CWorld::enables & Enables::Enable_Shadow)) {
+    if (!PaintedShadows()) {
         return;
     }
 
@@ -2318,7 +2324,7 @@ void CMapRenderChunk::RenderMultiPassAlpha(CMapRenderChunk* renderChunk) {
         }
     }
 
-    if (renderChunk->m_shadowTexture && (CWorld::enables & Enables::Enable_Shadow)) {
+    if (renderChunk->m_shadowTexture && PaintedShadows()) {
         GxRsSet(GxRs_BlendingMode, GxBlend_Alpha);
         GxUpdateAlphaRef(GxRs_AlphaRef);
         g_theGxDevicePtr->RsSet(GxRs_Texture0, TextureGetGxTex(CWorld::shadowModTexture, 1, nullptr));

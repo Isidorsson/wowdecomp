@@ -28,6 +28,7 @@
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "WoW/Source/Ui/WorldFrame_Shade.h"
+#include "WoW/Source/WorldClient/WorldShadow.h"
 #include "WoW/Source/WorldClient/WorldSun.h"
 
 // STATIC: 0x00AB6004
@@ -673,6 +674,7 @@ void ClientRegisterConsoleCommands() {
     PsxRegisterCVars();
     WorldLookRegisterCVars();
     WorldShadeRegisterCVars();
+    WorldShadowRegisterCVars();
     WorldSunRegisterCVars();
     WorldFogRegisterCVars();
 #ifdef WOWDECOMP_DEBUG_FEATURES
