@@ -1,15 +1,25 @@
--- The Shaders page of the Video options, listed after Effects: the client's PlayStation 1 style.
+-- The Shaders page of the Video options, listed after Effects: the client's looks of the world (WorldFrame_Look.h) and
+-- its PlayStation 1 style (WorldFrame_Psx.h). All of them are off until the player turns one on.
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
 -- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
-for _, cvar in ipairs({ "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp" }) do
+for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp" }) do
 	if not pcall(GetCVar, cvar) then return end
 end
 
 -- By CVar, as BlizzardOptionsPanel_OnEvent reads them. format: how the value is written beside the slider's name.
 local OPTIONS = {
-	psxShader = { text = "PlayStation 1 Style",
+	worldLook = { text = "World Look" },
+	worldLookStrength = { text = "Strength", minValue = 0.1, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How much of the look shows over the normal picture." },
+	worldLookDetail = { text = "Detail", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How fine the look's lines, strokes or tiles are." },
+	worldLookColor = { text = "World Color", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How much of the world's own color stays." },
+	worldLookGhost = { text = "Spirit Sight While Dead",
+		tooltip = "Shows the world in Spirit Sight while you are dead, whatever look is chosen." },
+	psxShader = { text = "Enable",
 		tooltip = "Draws the world the way a PlayStation 1 would. The interface stays sharp." },
 	psxResolution = { text = "Resolution", minValue = 120, maxValue = 480, valueStep = 40, format = "%d",
 		tooltip = "How many lines the world is drawn with. Lower gives bigger pixels. The PlayStation 1 used 240." },
@@ -21,6 +31,22 @@ local OPTIONS = {
 		tooltip = "How much models and terrain shake as they move." },
 	psxWarp = { text = "Texture Warping", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
 		tooltip = "How much textures bend on large surfaces seen at an angle." },
+}
+
+-- The looks by their number in the CVar, in the order of the menu; 0 is none. The numbers are the runtime's.
+local LOOKS = {
+	{ 0, "None", "The world as it is." },
+	{ 1, "Living Map", "An old map drawn in ink on parchment, with height lines on the hills." },
+	{ 2, "Spirit Sight", "The pale world the dead see, with living colors burning through the mist." },
+	{ 3, "Ink Comic", "Clean ink lines and calm, bright colors, like a fantasy comic." },
+	{ 4, "One-Bit Ink", "Two colors only: ink dots on paper." },
+	{ 5, "Oil Painting", "Thick brush strokes that follow the shapes." },
+	{ 6, "Rune Mosaic", "Small stone tiles, many carved with glowing runes." },
+	{ 7, "Tapestry", "Dyed wool threads, woven over everything." },
+	{ 8, "Paper Diorama", "Layers of cut paper with soft shadows between them." },
+	{ 9, "Ley Lines", "Dusk, with streams of magic running through the land." },
+	{ 10, "Endless Winter", "Snow and frost over the whole world." },
+	{ 11, "Pixel Textures", "Chunky, hand-pixeled surfaces with few colors, like early 3D games." },
 }
 
 local PANEL = "VideoOptionsShadersPanel"
@@ -107,6 +133,64 @@ local function addCheckbox(suffix, cvar, box, x, y)
 	return check
 end
 
+-- Updates what depends on the look: its description, and the sliders, which do nothing without one.
+local function showLook(control)
+	local shown = control.newValue or control.value
+	for _, look in ipairs(LOOKS) do
+		if look[1] == shown then
+			UIDropDownMenu_SetText(control, look[2])
+			control.description:SetText(look[3])
+		end
+	end
+	local used = shown ~= 0 or GetCVarBool("worldLookGhost")
+	for _, slider in ipairs(control.sliders) do
+		if used then BlizzardOptionsPanel_Slider_Enable(slider) else BlizzardOptionsPanel_Slider_Disable(slider) end
+	end
+end
+
+local function onLookPicked(button, control)
+	control.newValue = button.value
+	BlizzardOptionsPanel_SetCVarSafe(control.cvar, button.value)
+	showLook(control)
+	VideoOptionsFrameApply:Enable()
+end
+
+local function addLookMenu(suffix, cvar, box, x, y)
+	local menu = CreateFrame("Frame", PANEL .. suffix, panel, "UIDropDownMenuTemplate")
+	menu:SetPoint("TOPLEFT", box, "TOPLEFT", x, y)
+	menu.type = CONTROLTYPE_DROPDOWN
+	menu.cvar = cvar
+	menu.defaultValue = 0
+	menu.sliders = {}
+	menu.description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	menu.description:SetPoint("TOPLEFT", box, "TOPLEFT", 190, y)
+	menu.description:SetWidth(178)
+	menu.description:SetHeight(28)
+	menu.description:SetJustifyH("LEFT")
+	menu.description:SetJustifyV("MIDDLE")
+	menu.GetValue = function(self) return tonumber(GetCVar(self.cvar)) or 0 end
+	menu.SetValue = function(self, value)
+		self.value, self.newValue = value, nil
+		BlizzardOptionsPanel_SetCVarSafe(self.cvar, value)
+		showLook(self)
+	end
+	menu.RefreshValue = function(self)
+		self.value, self.newValue = self:GetValue(), nil
+		showLook(self)
+	end
+	UIDropDownMenu_SetWidth(menu, 130)
+	UIDropDownMenu_Initialize(menu, function()
+		for _, look in ipairs(LOOKS) do
+			local info = UIDropDownMenu_CreateInfo()
+			info.text, info.value, info.func, info.arg1 = look[2], look[1], onLookPicked, menu
+			info.checked = look[1] == (menu.newValue or menu.value)
+			UIDropDownMenu_AddButton(info)
+		end
+	end)
+	BlizzardOptionsPanel_RegisterControl(menu, panel)
+	return menu
+end
+
 local function addSlider(suffix, cvar, box, x, y)
 	local slider = CreateFrame("Slider", PANEL .. suffix, panel, "OptionsSliderTemplate")
 	slider:SetWidth(SLIDER_WIDTH)
@@ -137,20 +221,24 @@ subText:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
 subText:SetHeight(32)
 subText:SetJustifyH("LEFT")
 subText:SetJustifyV("TOP")
-local SUBTEXT = "These controls change the look of the whole world. The interface stays as it is."
-local SUBTEXT_NO_VULKAN = "These controls only work with the Vulkan renderer, which is not running now."
+local SUBTEXT = "Changes how the world is drawn. All of it is off by default."
+local SUBTEXT_NO_VULKAN = "Only works with the Vulkan renderer, which is not running now."
 
-local styleBox = addBox("Style", nil, 44)
-local enabled = addCheckbox("Enabled", "psxShader", styleBox, 12, -9)
+local lookBox = addBox("Look", "World Look", 134)
+local look = addLookMenu("LookMenu", "worldLook", lookBox, -4, -10)
+look.sliders[1] = addSlider("LookStrength", "worldLookStrength", lookBox, 16, -60)
+look.sliders[2] = addSlider("LookDetail", "worldLookDetail", lookBox, 204, -60)
+look.sliders[3] = addSlider("LookColor", "worldLookColor", lookBox, 16, -102)
+local ghost = addCheckbox("LookGhost", "worldLookGhost", lookBox, 200, -96)
+ghost:HookScript("OnClick", function() showLook(look) end)
 
-local pictureBox = addBox("Picture", "Picture", 96, styleBox)
-local resolution = addSlider("Resolution", "psxResolution", pictureBox, 16, -26)
-local colorBits = addSlider("ColorBits", "psxColorBits", pictureBox, 204, -26)
-local dither = addCheckbox("Dither", "psxDither", pictureBox, 12, -62)
-
-local shapeBox = addBox("Shapes", "Models and Textures", 68, pictureBox)
-local wobble = addSlider("Wobble", "psxWobble", shapeBox, 16, -26)
-local warp = addSlider("Warp", "psxWarp", shapeBox, 204, -26)
+local psxBox = addBox("Psx", "PlayStation 1 Style", 138, lookBox)
+local enabled = addCheckbox("Enabled", "psxShader", psxBox, 12, -9)
+local dither = addCheckbox("Dither", "psxDither", psxBox, 200, -9)
+local resolution = addSlider("Resolution", "psxResolution", psxBox, 16, -58)
+local colorBits = addSlider("ColorBits", "psxColorBits", psxBox, 204, -58)
+local wobble = addSlider("Wobble", "psxWobble", psxBox, 16, -104)
+local warp = addSlider("Warp", "psxWarp", psxBox, 204, -104)
 
 -- The stock checkbox code greys these out while it is off.
 enabled.dependentControls = { resolution, colorBits, dither, wobble, warp }
@@ -182,6 +270,7 @@ local function refresh(self)
 			showValue(control)
 		end
 	end
+	showLook(look)
 end
 
 BlizzardOptionsPanel_OnLoad(panel, nil, nil, setDefaults, refresh)

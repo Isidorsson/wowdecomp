@@ -351,6 +351,31 @@ void GxPsxEnd() {
 #endif
 }
 
+void GxWorldTexels(float texels) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldTexels(texels);
+    }
+#endif
+}
+
+void GxWorldLookMark() {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldLookMark();
+    }
+#endif
+}
+
+bool GxWorldLookDraw(const GxWorldLook& look) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        return static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldLook(look);
+    }
+#endif
+    return false;
+}
+
 // Not in the original: a vertex range in 32 bits over a 32-bit index buffer, as CGxBatch holds it otherwise.
 void GxDrawIndexRange(CGxBatch* batch, uint32_t minIndex, uint32_t maxIndex) {
     CGxBuf* indices = g_theGxDevicePtr->m_primIndexBuf;

@@ -29,6 +29,7 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/WorldFrame.h"
+#include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -44,7 +45,7 @@ static uint32_t s_lastRenderFrame;
 // STATIC: 0x00D380A8
 static CGxStringBatch* s_playerNameBatch;
 
-// Not in the original: the names held back while the world is drawn in the PlayStation look (PlayerNameRenderHeld),
+// Not in the original: the names held back while the world is drawn for a look over it (PlayerNameRenderHeld),
 // and the camera they were to be drawn with.
 static std::vector<PLAYERNAMEDESC*> s_heldNames;
 static C44Matrix s_heldView;
@@ -497,7 +498,7 @@ void PLAYERNAMEDESC::RenderIfVisible(CM2Model* model, const CM2Lighting* lightin
     CGObject_C* object = ClntObjMgrObjectPtr(desc->m_guid, TYPE_OBJECT, __FILE__, __LINE__);
 
     if (object && object->m_worldModel->IsDrawable(0, 0)) {
-        if (PsxWorldIsOpen()) {
+        if (PsxWorldIsOpen() || WorldLookIsOpen()) {
             GxXformView(s_heldView);
             GxXformProjection(s_heldProjection);
             s_heldNames.push_back(desc);

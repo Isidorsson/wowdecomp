@@ -19,6 +19,7 @@
 #include "Engine/Source/Tempest/C34Matrix.h"
 
 struct GxPsxLook;
+struct GxWorldLook;
 
 struct wxl_gx_vk_backend;
 
@@ -103,6 +104,11 @@ class CGxDeviceVk : public CGxDevice {
     bool PsxSupported() const;
     void PsxBegin(const GxPsxLook* look);
     void PsxEnd();
+
+    // GxWorldLookDraw: a look over the world just drawn; false on a runtime without them.
+    bool WorldLook(const GxWorldLook& look);
+    void WorldLookMark();
+    void WorldTexels(float texels);
 
     // GxDraw32: a draw over the bound 32-bit index buffer, its vertex range in 32 bits.
     void Draw32(CGxBatch32* batch, int32_t count);

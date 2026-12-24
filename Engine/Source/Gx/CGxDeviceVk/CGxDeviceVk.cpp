@@ -952,6 +952,75 @@ void CGxDeviceVk::PsxEnd() {
     this->m_vk->psx_end();
 }
 
+void CGxDeviceVk::WorldTexels(float texels) {
+    if (this->m_vkMade && this->m_vk->struct_size >= offsetof(wxl_gx_vk_backend, world_texels) + sizeof(this->m_vk->world_texels) && this->m_vk->world_texels) {
+        this->m_vk->world_texels(texels);
+    }
+}
+
+void CGxDeviceVk::WorldLookMark() {
+    if (this->m_vkMade && this->m_vk->struct_size >= offsetof(wxl_gx_vk_backend, world_look_mark) + sizeof(this->m_vk->world_look_mark) && this->m_vk->world_look_mark) {
+        this->m_vk->world_look_mark();
+    }
+}
+
+// The rays through the viewport's corners from the view and the projection (row vectors: the view's rotation turns the
+// world's axes into the camera's), and the depth's row as M2DepthFade reads it.
+bool CGxDeviceVk::WorldLook(const GxWorldLook& look) {
+    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, world_look) + sizeof(this->m_vk->world_look) || !this->m_vk->world_look) {
+        return false;
+    }
+
+    const CGxMatrixStack& views = this->m_xforms[GxXform_View];
+    const C44Matrix& view = views.m_mtx[views.m_level];
+    const C44Matrix& projection = this->m_projection;
+
+    if (projection.a0 == 0.0f || projection.b1 == 0.0f || projection.c3 == 0.0f) {
+        return false;
+    }
+
+    // The camera-space point one yard deep at @p x and @p y of -1 to 1, y up, as a direction in the world.
+    auto ray = [&](float x, float y, float* out) {
+        const float z = 1.0f / projection.c3;
+        const float cx = (x - z * projection.c0) / projection.a0;
+        const float cy = (y - z * projection.c1) / projection.b1;
+        out[0] = cx * view.a0 + cy * view.a1 + z * view.a2;
+        out[1] = cx * view.b0 + cy * view.b1 + z * view.b2;
+        out[2] = cx * view.c0 + cy * view.c1 + z * view.c2;
+    };
+
+    wxl_gx_vk_look out = {};
+    out.struct_size = sizeof(out);
+    out.look = look.look;
+    out.strength = look.strength;
+    out.detail = look.detail;
+    out.color = look.color;
+    out.seconds = look.seconds;
+
+    float right[3];
+    float bottom[3];
+    ray(-1.0f, 1.0f, out.corner);
+    ray(1.0f, 1.0f, right);
+    ray(-1.0f, -1.0f, bottom);
+
+    for (int32_t i = 0; i < 3; i++) {
+        out.across[i] = right[i] - out.corner[i];
+        out.down[i] = bottom[i] - out.corner[i];
+    }
+
+    const float range = this->m_viewport.m_z.m_h - this->m_viewport.m_z.m_l;
+    out.depth[0] = this->m_projNative.d2 * range;
+    out.depth[1] = this->m_viewport.m_z.m_l + this->m_projNative.c2 * range;
+    out.camera[0] = look.camera.x;
+    out.camera[1] = look.camera.y;
+    out.camera[2] = look.camera.z;
+    out.player[0] = look.player.x;
+    out.player[1] = look.player.y;
+    out.player[2] = look.player.z;
+    this->m_vk->world_look(&out);
+    return true;
+}
+
 // The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers
 // takes the same rows, marked to be sent, as D3D9's take the bones.
 void CGxDeviceVk::BonePaletteSet(const C34Matrix* bones, uint32_t count) {
