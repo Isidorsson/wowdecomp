@@ -368,6 +368,14 @@ void GxWorldShadeDraw(const GxWorldShade& shade) {
 #endif
 }
 
+void GxWorldRetro(uint32_t size, uint32_t colors, float dither) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldRetro(size, colors, dither);
+    }
+#endif
+}
+
 void GxWorldLookMark() {
 #if defined(WOWDECOMP_ARCH_64)
     if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {

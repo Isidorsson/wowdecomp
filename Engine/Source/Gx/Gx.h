@@ -173,6 +173,9 @@ struct GxWorldShade {
     float fadeEnd;
 };
 void GxWorldShadeDraw(const GxWorldShade& shade);
+// Not in the original: the world's textures drawn from now on as small pictures this many texels wide, each on a palette
+// of its own (wxl_gx_vk_backend::world_retro); size 0 as ever.
+void GxWorldRetro(uint32_t size, uint32_t colors, float dither);
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);

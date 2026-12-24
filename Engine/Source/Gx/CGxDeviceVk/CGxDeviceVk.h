@@ -113,6 +113,7 @@ class CGxDeviceVk : public CGxDevice {
     // GxWorldShadeDraw: soft shading over the solid world just drawn.
     void WorldShade(const GxWorldShade& shade);
     bool WorldRays(float (&corner)[3], float (&across)[3], float (&down)[3], float (&depth)[2]);
+    void WorldRetro(uint32_t size, uint32_t colors, float dither);
 
     // GxDraw32: a draw over the bound 32-bit index buffer, its vertex range in 32 bits.
     void Draw32(CGxBatch32* batch, int32_t count);

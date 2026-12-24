@@ -1,15 +1,16 @@
--- Two pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h) and
--- its PlayStation 1 style (WorldFrame_Psx.h). Lighting: soft shading (WorldFrame_Shade.h). All of it is off until the
--- player turns it on.
+-- Three pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h) and
+-- its PlayStation 1 style (WorldFrame_Psx.h). Textures: retro textures (WorldFrame_Look.h). Lighting: soft shading (WorldFrame_Shade.h).
+-- All of it is off until the player turns it on.
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
 -- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
-for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp" }) do
+for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp", "retroTextures", "retroTextureSize", "retroColors", "retroDither" }) do
 	if not pcall(GetCVar, cvar) then return end
 end
 
 -- By CVar, as BlizzardOptionsPanel_OnEvent reads them. format: how the value is written beside the slider's name.
+-- power: the value is a power of two, and that number is what is written.
 local OPTIONS = {
 	worldLook = { text = "World Look" },
 	worldLookStrength = { text = "Strength", minValue = 0.1, maxValue = 1, valueStep = 0.1, format = "%.1f",
@@ -38,6 +39,14 @@ local OPTIONS = {
 		tooltip = "How much models and terrain shake as they move." },
 	psxWarp = { text = "Texture Warping", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
 		tooltip = "How much textures bend on large surfaces seen at an angle." },
+	retroTextures = { text = "Enable",
+		tooltip = "Turns every texture into small pixel art with its own few colors. Models and light stay smooth." },
+	retroTextureSize = { text = "Texture Size", minValue = 4, maxValue = 8, valueStep = 1, format = "%d", power = true,
+		tooltip = "How many pixels wide a texture is. Lower gives bigger pixels. Very large textures, such as a character's skin, get more." },
+	retroColors = { text = "Colors", minValue = 4, maxValue = 64, valueStep = 4, format = "%d",
+		tooltip = "How many colors each texture gets. They are chosen for that texture alone." },
+	retroDither = { text = "Dithering", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How much neighboring pixels mix two colors in a pattern to hide the steps between them." },
 }
 
 -- The looks by their number in the CVar, in the order of the menu; 0 is none. The numbers are the runtime's.
@@ -53,7 +62,7 @@ local LOOKS = {
 	{ 8, "Paper Diorama", "Layers of cut paper with soft shadows between them." },
 	{ 9, "Ley Lines", "Dusk, with streams of magic running through the land." },
 	{ 10, "Endless Winter", "Snow and frost over the whole world." },
-	{ 11, "Pixel Textures", "Chunky, hand-pixeled surfaces with few colors, like early 3D games." },
+	{ 11, "Pixel Textures", "Chunky pixels over the whole world, with outlines." },
 }
 
 local BOX_WIDTH = 380
@@ -117,7 +126,9 @@ end
 
 local function showValue(slider)
 	local option = OPTIONS[slider.cvar]
-	_G[slider:GetName() .. "Text"]:SetText(option.text .. ": " .. option.format:format(slider:GetValue()))
+	local value = slider:GetValue()
+	if option.power then value = 2 ^ floor(value + 0.5) end
+	_G[slider:GetName() .. "Text"]:SetText(option.text .. ": " .. option.format:format(value))
 end
 
 -- The nearest step, without the float error of the slider's own value (0.3 and not 0.30000001).
@@ -263,6 +274,15 @@ local warp = addSlider("Warp", "psxWarp", psxBox, 204, -104)
 -- The stock checkbox code greys these out while it is off.
 enabled.dependentControls = { resolution, colorBits, dither, wobble, warp }
 
+local textures = addPage("Textures", "Textures")
+
+local retroBox = addBox("Retro", "Retro Textures", 138)
+local retro = addCheckbox("RetroEnabled", "retroTextures", retroBox, 12, -9)
+local retroDither = addSlider("RetroDither", "retroDither", retroBox, 16, -104)
+local retroSize = addSlider("RetroSize", "retroTextureSize", retroBox, 16, -58)
+local retroColors = addSlider("RetroColors", "retroColors", retroBox, 204, -58)
+retro.dependentControls = { retroDither, retroSize, retroColors }
+
 local lighting = addPage("Lighting", "Lighting")
 
 local shadeBox = addBox("Shade", "Soft Shading", 92)
@@ -325,7 +345,8 @@ for i, category in ipairs(categories) do
 	end
 end
 tinsert(categories, position, shaders)
-tinsert(categories, position + 1, lighting)
+tinsert(categories, position + 1, textures)
+tinsert(categories, position + 2, lighting)
 
 -- ForeverUI skins the stock pages from a fixed list of names; its own function does the same for these.
 if ForeverUI and ForeverUI.Settings and ForeverUI.Settings.Panel then

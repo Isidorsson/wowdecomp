@@ -958,6 +958,15 @@ void CGxDeviceVk::WorldTexels(float texels) {
     }
 }
 
+void CGxDeviceVk::WorldRetro(uint32_t size, uint32_t colors, float dither) {
+    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, world_retro) + sizeof(this->m_vk->world_retro) || !this->m_vk->world_retro) {
+        return;
+    }
+
+    const wxl_gx_vk_retro retro = {sizeof(retro), size, colors, dither};
+    this->m_vk->world_retro(size ? &retro : nullptr);
+}
+
 void CGxDeviceVk::WorldLookMark() {
     if (this->m_vkMade && this->m_vk->struct_size >= offsetof(wxl_gx_vk_backend, world_look_mark) + sizeof(this->m_vk->world_look_mark) && this->m_vk->world_look_mark) {
         this->m_vk->world_look_mark();

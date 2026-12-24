@@ -20,6 +20,10 @@ static CVar* s_cvStrength;
 static CVar* s_cvDetail;
 static CVar* s_cvColor;
 static CVar* s_cvGhost;
+static CVar* s_cvRetro;
+static CVar* s_cvRetroSize;
+static CVar* s_cvRetroColors;
+static CVar* s_cvRetroDither;
 
 // The look of the world being drawn; 0 outside it.
 static uint32_t s_look;
@@ -34,10 +38,19 @@ void WorldLookRegisterCVars() {
     s_cvDetail = RegisterLook("worldLookDetail", "Look of the world: how fine its marks are (0 - 1)", "0.5");
     s_cvColor = RegisterLook("worldLookColor", "Look of the world: how much of the world's colour stays (0 - 1)", "0.5");
     s_cvGhost = RegisterLook("worldLookGhost", "Look of the world: the spirit look while dead", "0");
+    s_cvRetro = RegisterLook("retroTextures", "Textures of the world as small pictures with few colours (Vulkan only)", "0");
+    s_cvRetroSize = RegisterLook("retroTextureSize", "Retro textures: size as a power of two (4 - 8, 16 to 256 texels)", "6");
+    s_cvRetroColors = RegisterLook("retroColors", "Retro textures: colours in each texture (2 - 256)", "16");
+    s_cvRetroDither = RegisterLook("retroDither", "Retro textures: how much two colours are mixed in a pattern (0 - 1)", "0.5");
 }
 
 void WorldLookBegin() {
     s_look = 0;
+
+    if (s_cvRetro && s_cvRetro->m_intValue) {
+        GxWorldRetro(1u << std::clamp(s_cvRetroSize->m_intValue, 4, 8), static_cast<uint32_t>(std::clamp(s_cvRetroColors->m_intValue, 2, 256)),
+                     std::clamp(s_cvRetroDither->m_floatValue, 0.0f, 1.0f));
+    }
 
     if (!s_cvLook || !GxPsxSupported()) {
         return;
@@ -58,6 +71,8 @@ void WorldLookBegin() {
 
 // The world's draws are over, with or without a look on them.
 static void Close() {
+    GxWorldRetro(0, 0, 0.0f);
+
     if (s_look == LOOK_PIXEL) {
         GxWorldTexels(0.0f);
     }
@@ -73,6 +88,7 @@ void WorldLookMark() {
 
 void WorldLookEnd(const C3Vector& camera) {
     if (!s_look) {
+        Close();
         return;
     }
 
