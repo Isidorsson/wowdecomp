@@ -302,6 +302,8 @@ static const float LAMP_FADE_SECONDS = 0.4f;
 // A model outside the picture is not updated: its lamp is kept this long, to be there when the camera turns back.
 static const float LAMP_KEEP_SECONDS = 20.0f;
 static const uint32_t MAX_KNOWN_LAMPS = 256;
+// Buildings' own lights leave the rest to models: a city has hundreds, nearly all of them in rooms.
+static const uint32_t MAX_BUILDING_LIGHTS = 128;
 // How many new lamps a frame are tested for a roof.
 static const uint32_t MAX_ROOF_TESTS = 4;
 // The number of a model's light and that of a lamp model without one; a building's lights have their place in its list.
@@ -363,7 +365,7 @@ static void SeeLamp(const void* owner, uint32_t index, const C3Vector& at, C3Vec
     if (lamp && DistanceSquared(lamp->at, at) > 100.0f) {
         *lamp = {};
     } else if (!lamp) {
-        if (s_lampCount == MAX_KNOWN_LAMPS) {
+        if (s_lampCount == MAX_KNOWN_LAMPS || (index < LAMP_MODEL && s_lampCount >= MAX_BUILDING_LIGHTS)) {
             return;
         }
 
