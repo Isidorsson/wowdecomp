@@ -5341,10 +5341,9 @@ uint32_t STORMAPI CCharacterComponent::ThreadProc(void* param) {
             _InterlockedOr(reinterpret_cast<volatile long*>(&request->m_flags), CComponentRequest::REQUEST_FLAGS::FINISHED);
             s_finishedList.LinkToTail(request);
             s_finishedListCritSect.Leave();
-            OsSleep(1);
         }
 
-        OsSleep(1);
+        // Not in the original: it also slept 1 ms after each texture and here, up to 15 ms each on Windows.
         s_threadBeginEvent.Wait(0xFFFFFFFF);
     }
 
