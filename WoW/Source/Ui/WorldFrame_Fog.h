@@ -16,6 +16,9 @@ class C3Vector;
 // Registers the CVars (from ClientRegisterConsoleCommands). They are read each frame: a change shows at once.
 void WorldFogRegisterCVars();
 
+// Whether there may be fog this frame. The water has to write its depth then, or it would get the fog of its bed.
+bool WorldFogIsOn();
+
 // In CGWorldFrame::OnWorldRender with the camera above water, once the solid world, the grass and the water are drawn,
 // with its view, projection and viewport still set.
 void WorldFogDraw(const C3Vector& camera);

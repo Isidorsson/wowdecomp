@@ -5,6 +5,8 @@
 #include "Engine/Source/Gx/CGxLight.h"
 #include "Engine/Source/Storm/H/storm.h"
 
+bool Liquid::s_writeDepth = false;
+
 // STATIC: 0x00B23F6C
 Liquid::CRenderer::DrawListSorter Liquid::CRenderer::s_drawListSorter[2] = {
     Liquid::CRenderer::CompareOpaque,

@@ -594,8 +594,12 @@ static float UpdatePlace(CGPlayer_C* player, const C3Vector& camera) {
     return seconds;
 }
 
+bool WorldFogIsOn() {
+    return s_cvFog && s_cvFog->m_intValue && GxWorldFogSupported();
+}
+
 void WorldFogDraw(const C3Vector& camera) {
-    if (!s_cvFog || !s_cvFog->m_intValue || !GxWorldFogSupported()) {
+    if (!WorldFogIsOn()) {
         return;
     }
 

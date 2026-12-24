@@ -345,6 +345,9 @@ namespace Liquid {
     extern CTexture* s_wmoWaterTex;
     extern CTexture* s_oceanDepthTex;
     extern CTexture* s_riverDepthTex;
+    // Not in the original: water writes its depth, as it did on devices without clip planes, for what is laid over the
+    // finished world by its depth (WorldFrame_Fog.h). Set around RenderLiquidPass.
+    extern bool s_writeDepth;
     extern VSConstants s_vsConstants;
     extern VSWaveConstants s_vsWaveConstants;
     extern PSConstants s_psConstants;
