@@ -376,6 +376,23 @@ void GxWorldRetro(uint32_t size, uint32_t colors, float dither) {
 #endif
 }
 
+bool GxWorldFogSupported() {
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {
+        return static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldFogSupported();
+    }
+#endif
+    return false;
+}
+
+void GxWorldFogDraw(const GxWorldFog& fog) {
+#if defined(WOWDECOMP_ARCH_64)
+    if (GxWorldFogSupported()) {
+        static_cast<CGxDeviceVk*>(g_theGxDevicePtr)->WorldFog(fog);
+    }
+#endif
+}
+
 void GxWorldLookMark() {
 #if defined(WOWDECOMP_ARCH_64)
     if (g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan) {

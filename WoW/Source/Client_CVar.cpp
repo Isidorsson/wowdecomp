@@ -24,6 +24,7 @@
 #include "WoW/Source/WowSysMessageOutput.h"
 #include "WoW/Source/DebugFeatures.h"
 #include "WoW/Source/Ui/WorldFrame_DebugDrawTest.h"
+#include "WoW/Source/Ui/WorldFrame_Fog.h"
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "WoW/Source/Ui/WorldFrame_Shade.h"
@@ -673,6 +674,7 @@ void ClientRegisterConsoleCommands() {
     WorldLookRegisterCVars();
     WorldShadeRegisterCVars();
     WorldSunRegisterCVars();
+    WorldFogRegisterCVars();
 #ifdef WOWDECOMP_DEBUG_FEATURES
     ClientDebugRegisterConsoleCommands();
 #endif

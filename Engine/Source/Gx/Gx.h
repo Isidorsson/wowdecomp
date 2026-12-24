@@ -176,6 +176,42 @@ void GxWorldShadeDraw(const GxWorldShade& shade);
 // Not in the original: the world's textures drawn from now on as small pictures this many texels wide, each on a palette
 // of its own (wxl_gx_vk_backend::world_retro); size 0 as ever.
 void GxWorldRetro(uint32_t size, uint32_t colors, float dither);
+// Not in the original: fog that lies in the world just drawn and is lit by the sun and lamps
+// (wxl_gx_vk_backend::world_fog, whose struct says what each value means), with the world's view, projection and
+// viewport still set. Only the Vulkan device has it.
+struct GxWorldFogLamp {
+    C3Vector at;
+    float reach;
+    C3Vector color;
+};
+struct GxWorldFog {
+    static constexpr uint32_t MAX_LAMPS = 64;
+    static constexpr uint32_t MAX_RINGS = 4;
+
+    uint32_t quality;
+    float seconds;
+    float density;
+    float ground;
+    float foot;
+    float height;
+    float patches;
+    float wind[2];
+    float start;
+    float end;
+    C3Vector color;
+    C3Vector light;
+    C3Vector travel;
+    float beams;
+    float forward;
+    uint32_t rings;
+    CGxTex* ringTex[MAX_RINGS];
+    float ringRows[MAX_RINGS][3][4];
+    const GxWorldFogLamp* lamps;
+    uint32_t lampCount;
+    C3Vector camera;
+};
+bool GxWorldFogSupported();
+void GxWorldFogDraw(const GxWorldFog& fog);
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);

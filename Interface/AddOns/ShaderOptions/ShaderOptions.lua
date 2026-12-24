@@ -1,13 +1,21 @@
--- Three pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h) and
--- its PlayStation 1 style (WorldFrame_Psx.h). Textures: retro textures and text that
--- follows the look (WorldFrame_Look.h). Lighting: soft shading (WorldFrame_Shade.h).
--- All of it is off until the player turns it on.
+-- Four pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h)
+-- and its PlayStation 1 style (WorldFrame_Psx.h). Textures: retro textures and text that follows the look
+-- (WorldFrame_Look.h). Lighting: the moving sun and moon (WorldSun.h), shadows (WorldShadow.h) and soft shading
+-- (WorldFrame_Shade.h). Fog: fog with light beams (WorldFrame_Fog.h). All of it is off until the player turns it on.
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
 -- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
 for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp", "retroTextures", "retroTextureSize", "retroColors", "retroDither", "shaderText", "shaderTextSize" }) do
 	if not pcall(GetCVar, cvar) then return end
+end
+
+-- The newer parts are left out one by one in a client that does not have them.
+local function hasCVars(...)
+	for i = 1, select("#", ...) do
+		if not pcall(GetCVar, (select(i, ...))) then return false end
+	end
+	return true
 end
 
 -- By CVar, as BlizzardOptionsPanel_OnEvent reads them. format: how the value is written beside the slider's name.
@@ -28,6 +36,24 @@ local OPTIONS = {
 		tooltip = "How dark the corners get." },
 	worldShadeReach = { text = "Reach", minValue = 0.5, maxValue = 4, valueStep = 0.5, format = "%.1f yards",
 		tooltip = "How far the shading spreads from a corner." },
+	worldSun = { text = "Enable",
+		tooltip = "The sun and moon cross the sky through the day, and light the world from where they stand." },
+	worldShadow = { text = "Quality",
+		tooltip = "Trees, buildings and creatures cast real shadows. Higher settings look sharper and cost more frames." },
+	worldShadowStrength = { text = "Strength", minValue = 0.1, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How dark the shadows are." },
+	worldFog = { text = "Enable",
+		tooltip = "Fills the air with fog that lies in the world and catches the light. There is more of it at dawn, at night and in bad weather, and each zone has its own. There is none indoors." },
+	worldFogDensity = { text = "Amount", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How thick the fog in the air is." },
+	worldFogGround = { text = "Ground Mist", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How much mist lies on low ground, mostly in the morning and at night." },
+	worldFogBeams = { text = "Light Beams", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How brightly the sun and moon shine in the fog. Turn on Shadows on the Lighting page to see beams between trees and buildings." },
+	worldFogLamps = { text = "Glowing Lamps",
+		tooltip = "Lamps, torches and fires light the fog around them, mostly when it is dark." },
+	worldFogQuality = { text = "Quality",
+		tooltip = "How finely the fog is drawn. Lower settings cost fewer frames." },
 	psxShader = { text = "Enable",
 		tooltip = "Draws the world the way a PlayStation 1 would. The interface stays sharp." },
 	psxResolution = { text = "Resolution", minValue = 120, maxValue = 480, valueStep = 40, format = "%d",
@@ -69,6 +95,10 @@ local LOOKS = {
 	{ 10, "Endless Winter", "Snow and frost over the whole world." },
 	{ 11, "Pixel Textures", "Chunky pixels over the whole world, with outlines." },
 }
+
+-- The menus with a few settings: value and name.
+local SHADOW_QUALITY = { { 0, "Off" }, { 1, "Low" }, { 2, "Medium" }, { 3, "High" } }
+local FOG_QUALITY = { { 0, "Low" }, { 1, "Medium" }, { 2, "High" } }
 
 local BOX_WIDTH = 380
 local SLIDER_WIDTH = 160
@@ -239,6 +269,76 @@ local function addLookMenu(suffix, cvar, box, x, y)
 	return menu
 end
 
+-- A menu of a few settings with its name above it. sliders: these are greyed out at 0, where that means off.
+local function addChoiceMenu(suffix, cvar, choices, box, x, y, sliders)
+	local menu = CreateFrame("Frame", PANEL .. suffix, panel, "UIDropDownMenuTemplate")
+	menu:SetPoint("TOPLEFT", box, "TOPLEFT", x - 16, y)
+	menu.type = CONTROLTYPE_DROPDOWN
+	menu.cvar = cvar
+	menu.label = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+	menu.label:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", 18, 2)
+	menu.label:SetText(OPTIONS[cvar].text)
+
+	local function show()
+		local shown = menu.newValue or menu.value
+		for _, choice in ipairs(choices) do
+			if choice[1] == shown then UIDropDownMenu_SetText(menu, choice[2]) end
+		end
+		for _, slider in ipairs(sliders or {}) do
+			if shown ~= 0 then BlizzardOptionsPanel_Slider_Enable(slider) else BlizzardOptionsPanel_Slider_Disable(slider) end
+		end
+	end
+
+	menu.GetValue = function(self) return tonumber(GetCVar(self.cvar)) or 0 end
+	menu.SetValue = function(self, value)
+		self.value, self.newValue = value, nil
+		BlizzardOptionsPanel_SetCVarSafe(self.cvar, value)
+		show()
+	end
+	menu.RefreshValue = function(self)
+		self.value, self.newValue = self:GetValue(), nil
+		show()
+	end
+	menu.Enable = function(self)
+		UIDropDownMenu_EnableDropDown(self)
+		self.label:SetTextColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
+	end
+	menu.Disable = function(self)
+		UIDropDownMenu_DisableDropDown(self)
+		self.label:SetTextColor(GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b)
+	end
+
+	local function onPicked(button)
+		menu.newValue = button.value
+		BlizzardOptionsPanel_SetCVarSafe(cvar, button.value)
+		show()
+		VideoOptionsFrameApply:Enable()
+	end
+	UIDropDownMenu_SetWidth(menu, 130)
+	UIDropDownMenu_Initialize(menu, function()
+		for _, choice in ipairs(choices) do
+			local info = UIDropDownMenu_CreateInfo()
+			info.text, info.value, info.func = choice[2], choice[1], onPicked
+			info.checked = choice[1] == (menu.newValue or menu.value)
+			UIDropDownMenu_AddButton(info)
+		end
+	end)
+
+	-- The button takes the mouse over most of the menu, the frame over the rest.
+	local function showTooltip(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(OPTIONS[cvar].tooltip, nil, nil, nil, nil, 1)
+	end
+	local function hideTooltip() GameTooltip:Hide() end
+	menu:EnableMouse(true)
+	for _, frame in ipairs({ menu, _G[menu:GetName() .. "Button"] }) do
+		frame:HookScript("OnEnter", showTooltip)
+		frame:HookScript("OnLeave", hideTooltip)
+	end
+	BlizzardOptionsPanel_RegisterControl(menu, panel)
+	return menu
+end
+
 local function addSlider(suffix, cvar, box, x, y)
 	local slider = CreateFrame("Slider", PANEL .. suffix, panel, "OptionsSliderTemplate")
 	slider:SetWidth(SLIDER_WIDTH)
@@ -292,14 +392,39 @@ local textBox = addBox("Text", "Text", 92, retroBox)
 local text = addCheckbox("TextEnabled", "shaderText", textBox, 12, -9)
 text.dependentControls = { addSlider("TextSize", "shaderTextSize", textBox, 16, -58) }
 
-local lighting = addPage("Lighting", "Lighting")
+addPage("Lighting", "Lighting")
 
-local shadeBox = addBox("Shade", "Soft Shading", 92)
+local lastBox
+if hasCVars("worldSun") then
+	lastBox = addBox("Sun", "Sun and Moon", 44)
+	addCheckbox("SunEnabled", "worldSun", lastBox, 12, -9)
+end
+if hasCVars("worldShadow", "worldShadowStrength") then
+	lastBox = addBox("Shadow", "Shadows", 74, lastBox)
+	local strength = addSlider("ShadowStrength", "worldShadowStrength", lastBox, 204, -34)
+	addChoiceMenu("ShadowQuality", "worldShadow", SHADOW_QUALITY, lastBox, 16, -28, { strength })
+end
+
+local shadeBox = addBox("Shade", "Soft Shading", 92, lastBox)
 local shade = addCheckbox("ShadeEnabled", "worldShade", shadeBox, 12, -9)
 shade.dependentControls = {
 	addSlider("ShadeStrength", "worldShadeStrength", shadeBox, 16, -58),
 	addSlider("ShadeReach", "worldShadeReach", shadeBox, 204, -58),
 }
+
+if hasCVars("worldFog", "worldFogDensity", "worldFogGround", "worldFogBeams", "worldFogLamps", "worldFogQuality") then
+	addPage("Fog", "Fog")
+
+	local fogBox = addBox("Box", "Fog and Light Beams", 144)
+	local fog = addCheckbox("Enabled", "worldFog", fogBox, 12, -9)
+	fog.dependentControls = {
+		addCheckbox("Lamps", "worldFogLamps", fogBox, 200, -9),
+		addSlider("Density", "worldFogDensity", fogBox, 16, -58),
+		addSlider("Ground", "worldFogGround", fogBox, 204, -58),
+		addSlider("Beams", "worldFogBeams", fogBox, 16, -104),
+		addChoiceMenu("Quality", "worldFogQuality", FOG_QUALITY, fogBox, 204, -102),
+	}
+end
 
 -- ------------------------------------------------------------ Page
 
@@ -353,9 +478,9 @@ for i, category in ipairs(categories) do
 		position = i + 1
 	end
 end
-tinsert(categories, position, shaders)
-tinsert(categories, position + 1, textures)
-tinsert(categories, position + 2, lighting)
+for i, page in ipairs(pages) do
+	tinsert(categories, position + i - 1, page)
+end
 
 -- ForeverUI skins the stock pages from a fixed list of names; its own function does the same for these.
 if ForeverUI and ForeverUI.Settings and ForeverUI.Settings.Panel then

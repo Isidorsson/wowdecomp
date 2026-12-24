@@ -1057,6 +1057,65 @@ void CGxDeviceVk::WorldShade(const GxWorldShade& shade) {
     this->m_vk->world_shade(&out);
 }
 
+bool CGxDeviceVk::WorldFogSupported() {
+    return this->m_vkMade && this->m_vk->struct_size >= offsetof(wxl_gx_vk_backend, world_fog) + sizeof(this->m_vk->world_fog) && this->m_vk->world_fog;
+}
+
+void CGxDeviceVk::WorldFog(const GxWorldFog& fog) {
+    if (!this->WorldFogSupported()) {
+        return;
+    }
+
+    wxl_gx_vk_fog out = {};
+
+    if (!this->WorldRays(out.corner, out.across, out.down, out.depth)) {
+        return;
+    }
+
+    auto copy = [](const C3Vector& from, float (&to)[3]) {
+        to[0] = from.x;
+        to[1] = from.y;
+        to[2] = from.z;
+    };
+
+    out.struct_size = sizeof(out);
+    out.quality = fog.quality;
+    out.seconds = fog.seconds;
+    out.density = fog.density;
+    out.ground = fog.ground;
+    out.foot = fog.foot;
+    out.height = fog.height;
+    out.patches = fog.patches;
+    out.wind[0] = fog.wind[0];
+    out.wind[1] = fog.wind[1];
+    out.start = fog.start;
+    out.end = fog.end;
+    copy(fog.color, out.color);
+    copy(fog.light, out.light);
+    copy(fog.travel, out.travel);
+    out.beams = fog.beams;
+    out.forward = fog.forward;
+    out.rings = std::min(fog.rings, GxWorldFog::MAX_RINGS);
+
+    for (uint32_t i = 0; i < out.rings; i++) {
+        out.ring_tex[i] = fog.ringTex[i];
+        memcpy(out.ring_rows[i], fog.ringRows[i], sizeof(out.ring_rows[i]));
+    }
+
+    wxl_gx_vk_lamp lamps[GxWorldFog::MAX_LAMPS] = {};
+    out.lamp_count = std::min(fog.lampCount, GxWorldFog::MAX_LAMPS);
+    out.lamps = lamps;
+
+    for (uint32_t i = 0; i < out.lamp_count; i++) {
+        copy(fog.lamps[i].at, lamps[i].at);
+        lamps[i].reach = fog.lamps[i].reach;
+        copy(fog.lamps[i].color, lamps[i].color);
+    }
+
+    copy(fog.camera, out.camera);
+    this->m_vk->world_fog(&out);
+}
+
 // The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers
 // takes the same rows, marked to be sent, as D3D9's take the bones.
 void CGxDeviceVk::BonePaletteSet(const C34Matrix* bones, uint32_t count) {

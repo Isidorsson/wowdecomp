@@ -21,6 +21,7 @@
 struct GxPsxLook;
 struct GxWorldLook;
 struct GxWorldShade;
+struct GxWorldFog;
 
 struct wxl_gx_vk_backend;
 
@@ -112,6 +113,9 @@ class CGxDeviceVk : public CGxDevice {
     void WorldTexels(float texels);
     // GxWorldShadeDraw: soft shading over the solid world just drawn.
     void WorldShade(const GxWorldShade& shade);
+    // GxWorldFogDraw: lit fog over the world just drawn; not supported on a runtime without the row.
+    bool WorldFogSupported();
+    void WorldFog(const GxWorldFog& fog);
     bool WorldRays(float (&corner)[3], float (&across)[3], float (&down)[3], float (&depth)[2]);
     void WorldRetro(uint32_t size, uint32_t colors, float dither);
 

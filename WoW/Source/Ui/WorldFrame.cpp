@@ -22,6 +22,7 @@
 #include "Engine/Source/Gxu/Gxu.h"
 #include "Engine/Source/Gxu/GxuDebugDraw.h"
 #include "WoW/Source/Ui/WorldFrame_DebugDrawTest.h"
+#include "WoW/Source/Ui/WorldFrame_Fog.h"
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "WoW/Source/Ui/WorldFrame_Shade.h"
@@ -1845,6 +1846,10 @@ void CGWorldFrame::OnWorldRender() {
         scene->Draw(M2PASS_2);
         WXL_GPU_SECTION("gpu: water (surface)");
         { WXL_CORE_ZONE("World.Liquid"); CWorldScene::RenderLiquidPass(); }
+        // Not in the original: before the rain and snow, which fall near the camera, in front of most of the fog. Under
+        // water there is none.
+        WXL_GPU_SECTION("gpu: fog in the world");
+        WorldFogDraw(this->m_camera->m_position);
         WXL_GPU_SECTION("gpu: weather and barriers");
         { WXL_CORE_ZONE("World.Weather"); CWorldScene::RenderWeather(); CWorldScene::RenderBarriers(this->m_elapsedSec); }
         WorldLookMark();
