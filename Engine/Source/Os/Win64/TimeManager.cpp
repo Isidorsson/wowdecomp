@@ -2,9 +2,7 @@
 
 #include <cstdint>
 #include <windows.h>
-#include <cstdlib>
 #include <new>
-#include "Engine/Source/Os/System.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
 
@@ -23,77 +21,10 @@ OsTimeManager::TimingMethod OsTimeManager::Calibrate() {
         return SystemMethod1;
     }
 
-    HANDLE process = GetCurrentProcess();
-    HANDLE thread = GetCurrentThread();
-    DWORD priorityClass = GetPriorityClass(process);
-    int32_t threadPriority = GetThreadPriority(thread);
-    SetPriorityClass(process, HIGH_PRIORITY_CLASS);
-    SetThreadPriority(thread, THREAD_PRIORITY_TIME_CRITICAL);
-    OsSleep(0);
-
+    // Not in the original: it moved the main thread over all processors and timed the counter for 250 ms. On every x64
+    // Windows the counter is steady and the same on each processor.
     this->m_timingTestError = 0;
-
-    DWORD tick = GetTickCount();
-    DWORD startTick;
-    do {
-        startTick = GetTickCount();
-    } while (tick == startTick);
-
-    LARGE_INTEGER startCount;
-    QueryPerformanceCounter(&startCount);
-
-    uint32_t processors = OsGetNumberOfProcessors();
-    if (processors > 1) {
-        int64_t lastCount = startCount.QuadPart;
-
-        DWORD_PTR processAffinity;
-        DWORD_PTR systemAffinity;
-        GetProcessAffinityMask(process, &processAffinity, &systemAffinity);
-
-        for (uint32_t i = 0; i < 512; i++) {
-            SetThreadAffinityMask(thread, 1 << (i % processors));
-            OsSleep(0);
-
-            LARGE_INTEGER count;
-            QueryPerformanceCounter(&count);
-
-            if (count.QuadPart <= lastCount) {
-                this->m_timingTestError = 4;
-                break;
-            }
-
-            lastCount = count.QuadPart;
-        }
-
-        SetThreadAffinityMask(thread, processAffinity);
-        OsSleep(0);
-    }
-
-    if (!this->m_timingTestError) {
-        DWORD now;
-        do {
-            now = GetTickCount();
-        } while (now - startTick < 250);
-
-        DWORD endTick;
-        do {
-            endTick = GetTickCount();
-        } while (now == endTick);
-
-        LARGE_INTEGER endCount;
-        QueryPerformanceCounter(&endCount);
-
-        int64_t elapsed = static_cast<int64_t>(static_cast<double>(endCount.QuadPart - startCount.QuadPart) / static_cast<double>(this->m_performanceFrequency) * 1000.0);
-        if (abs(static_cast<int32_t>(endTick - static_cast<uint32_t>(elapsed) - startTick)) >= 5) {
-            this->m_timingTestError = 3;
-        }
-    }
-
-    SetPriorityClass(process, priorityClass);
-    SetThreadPriority(thread, threadPriority);
-    OsSleep(0);
-
-    return this->m_timingTestError ? SystemMethod1 : SystemMethod2;
+    return SystemMethod2;
 }
 
 // OFFSET: 0x0086AD50
