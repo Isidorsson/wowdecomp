@@ -219,6 +219,12 @@ void CM2SceneRender::PrepareParticles(M2Element* elements, uint32_t* indices, ui
             if (s_found.count(emitter)) {
                 continue;
             }
+            // An emitter of several textures builds its own vertices when it is drawn (DrawLayeredParticle).
+            ParticleLayers::Layers layers;
+            CTexture* textures[ParticleLayers::LAYERS];
+            if (M2ParticleLayers::Find(elements[indices[i + k]].m_model, emitter, layers, textures)) {
+                continue;
+            }
             s_found[emitter] = s_jobs.size();
             s_jobs.push_back(Job{ emitter, frame, total });
             total += (emitter->PreparedVertexBytes() + 15) & ~static_cast<size_t>(15);
@@ -2247,7 +2253,7 @@ namespace M2Repeat {
     // The fog mode SetupLighting leaves in m_curFogMode.
     decltype(CM2SceneRender::m_curFogMode) FogMode(const CM2SceneRender* r) {
         if ((r->m_curMaterial->m_flags & 2) || r->m_curLighting->m_fogScale <= 0.0f) {
-            return FOG_NONE;
+            return CM2SceneRender::FOG_DISABLED;
         }
         return s_fogModes[r->m_curMaterial->m_blendMode];
     }
@@ -2302,7 +2308,7 @@ namespace M2Repeat {
             r->m_curModel = element->m_model;
             r->m_curShared = element->m_model->m_shared;
             r->m_curLocalLighting = 1;
-            r->m_curFogMode = FOG_LIGHTING_COLOR;
+            r->m_curFogMode = CM2SceneRender::FOG_LIGHTING_COLOR;
             r->m_curLighting = element->m_model->m_currentLighting;
             r->m_data = r->m_curShared->m_data;
             r->m_curBatch = element->m_batch;
