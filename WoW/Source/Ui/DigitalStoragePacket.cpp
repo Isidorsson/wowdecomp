@@ -2,10 +2,15 @@
 #include <utility>
 #include "WoW/Source/Ui/StoragePacketStream.h"
 
-static const uint8_t VERSION = 2;
+static const uint8_t VERSION = 3;
 
 static void ReadRow(StoragePacketReader& reader, DigitalStorageRow& row) {
     reader.Number(row.guid);
+
+    if (!row.guid) {
+        return;
+    }
+
     reader.Number(row.entry);
     reader.Number(row.count);
     reader.Number(row.quality);
@@ -19,6 +24,7 @@ static void ReadRow(StoragePacketReader& reader, DigitalStorageRow& row) {
     reader.String(row.name);
     reader.String(row.icon);
     reader.Number(row.newSerial);
+    reader.Number(row.slot);
 }
 
 static void ReadPage(StoragePacketReader& reader, DigitalStoragePage& page) {
@@ -39,13 +45,15 @@ static void ReadPage(StoragePacketReader& reader, DigitalStoragePage& page) {
         ReadRow(reader, page.rows.back());
     }
 
+    reader.Number(page.items);
     uint8_t parts;
     reader.Number(parts);
 
     for (uint32_t i = 0; i < parts && reader.Ok(); i++) {
         page.parts.emplace_back();
         reader.Number(page.parts.back().group);
-        reader.Number(page.parts.back().count);
+        reader.Number(page.parts.back().rows);
+        reader.Number(page.parts.back().items);
     }
 }
 

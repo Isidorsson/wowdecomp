@@ -24,11 +24,11 @@ enum DIGITAL_STORAGE_ACTION : uint8_t {
     DIGITAL_STORAGE_SELL = 11,
     DIGITAL_STORAGE_DESTROY = 12,
     DIGITAL_STORAGE_SET_CRAFT_SOURCE = 13,  // count is a DIGITAL_STORAGE_CRAFT_SOURCE
-    DIGITAL_STORAGE_PLACE = 14,  // count is the item it goes in front of
+    DIGITAL_STORAGE_PLACE = 14,  // count is the slot, destBag the group it is in, 0 for none
     DIGITAL_STORAGE_SET_GROUP = 15,  // count is the group, 0 for none
     DIGITAL_STORAGE_SAVE_GROUP = 16,  // count is the group, 0 for a new one; text its name, empty to delete it
     DIGITAL_STORAGE_MOVE_GROUP = 17,  // count is the group, item the group it goes in front of, 0 for the end
-    DIGITAL_STORAGE_KEEP_ORDER = 18,
+    DIGITAL_STORAGE_KEEP_ORDER = 18,  // sort and flags are the order that the slots get
     DIGITAL_STORAGE_SELL_JUNK = 19,  // target is the vendor
     NUM_DIGITAL_STORAGE_ACTIONS,
 };
@@ -46,6 +46,8 @@ constexpr uint8_t DIGITAL_STORAGE_SORT_UNUSED = 4;  // was by tag; the server do
 
 // flags
 constexpr uint8_t DIGITAL_STORAGE_REVERSE = 1;
+constexpr uint8_t DIGITAL_STORAGE_NO_GAPS = 2;  // no empty slots in the list
+constexpr uint8_t DIGITAL_STORAGE_NEW_LAST = 4;  // new items go behind the last one
 
 // Longest text and search the server takes, without the NUL
 constexpr std::size_t DIGITAL_STORAGE_MAX_TEXT = 80;
@@ -71,7 +73,7 @@ struct DigitalStorageRequest {
 };
 
 struct DigitalStorageRow {
-    uint32_t guid;
+    uint32_t guid;  // 0 for an empty slot, which has nothing else
     uint32_t entry;
     uint32_t count;
     uint8_t quality;
@@ -85,25 +87,28 @@ struct DigitalStorageRow {
     std::string name;
     std::string icon;
     uint32_t newSerial;  // 0 when it is not new, else higher for what came later
+    uint32_t slot;  // from 0, within its group
 };
 
 // A part of the filtered list; the parts follow each other in the order of the list
 struct DigitalStoragePart {
     uint8_t group;  // 0 for what is in no group
-    uint32_t count;
+    uint32_t rows;
+    uint32_t items;
 };
 
 struct DigitalStoragePage {
     uint32_t request;  // 0 when the server sent it unasked
     uint32_t capacity;
     uint32_t used;
-    uint32_t total;  // after the filters
+    uint32_t total;  // rows after the filters, empty slots included
     uint32_t offset;
     uint32_t upgradePrice;
     uint32_t upgradeSlots;
     uint8_t status;
     std::string message;
     std::vector<DigitalStorageRow> rows;
+    uint32_t items;  // after the filters
     std::vector<DigitalStoragePart> parts;
 };
 

@@ -72,11 +72,18 @@ static int32_t Script_DigitalStorage_Request(lua_State* L) {
 
     request.text = GetText(L, 8, "text");
     request.search = GetText(L, 9, "search");
-    GetBagSlotArguments(L, FUNCTION, 10, "destBag", 11, "destSlot", request.destBag, request.destSlot);
+
+    if (request.action == DIGITAL_STORAGE_PLACE) {
+        // A group and not a bag
+        request.destBag = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 10, "destBag", 0, UINT8_MAX, 0));
+    } else {
+        GetBagSlotArguments(L, FUNCTION, 10, "destBag", 11, "destSlot", request.destBag, request.destSlot);
+    }
+
     request.target = GetTarget(L, 12);
     // Without an item the count says which kind
     uint32_t itemId = GetWholeArgument(L, FUNCTION, 13, "itemId", 0, INT32_MAX, request.item || request.count > INT32_MAX ? 0 : request.count);
-    request.flags = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 14, "flags", 0, DIGITAL_STORAGE_REVERSE, 0));
+    request.flags = static_cast<uint8_t>(GetWholeArgument(L, FUNCTION, 14, "flags", 0, UINT8_MAX, 0));
 
     if (CGDigitalStorage::IsAvailable()) {
         lua_pushnumber(L, CGDigitalStorage::Send(request, static_cast<int32_t>(itemId)));
@@ -96,11 +103,12 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
     }
 
     lua_checkstack(L, 4);
-    lua_createtable(L, 0, 11);
+    lua_createtable(L, 0, 12);
     SetNumberField(L, "request", page->request);
     SetNumberField(L, "capacity", page->capacity);
     SetNumberField(L, "used", page->used);
     SetNumberField(L, "total", page->total);
+    SetNumberField(L, "items", page->items);
     SetNumberField(L, "offset", page->offset);
     SetNumberField(L, "upgradePrice", page->upgradePrice);
     SetNumberField(L, "upgradeSlots", page->upgradeSlots);
@@ -110,7 +118,15 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
 
     for (uint32_t i = 0; i < page->rows.size(); i++) {
         const DigitalStorageRow& row = page->rows[i];
-        lua_createtable(L, 0, 14);
+
+        // An empty slot. Not nil, which would leave a hole in the list.
+        if (!row.guid) {
+            lua_pushboolean(L, 0);
+            lua_rawseti(L, -2, i + 1);
+            continue;
+        }
+
+        lua_createtable(L, 0, 15);
         SetNumberField(L, "guid", row.guid);
         SetNumberField(L, "entry", row.entry);
         SetNumberField(L, "count", row.count);
@@ -125,6 +141,7 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
         SetStringField(L, "name", row.name);
         SetStringField(L, "icon", row.icon);
         SetNumberField(L, "newSerial", row.newSerial);
+        SetNumberField(L, "slot", row.slot);
         lua_rawseti(L, -2, i + 1);
     }
 
@@ -132,9 +149,10 @@ static int32_t Script_DigitalStorage_GetPage(lua_State* L) {
     lua_createtable(L, static_cast<int32_t>(page->parts.size()), 0);
 
     for (uint32_t i = 0; i < page->parts.size(); i++) {
-        lua_createtable(L, 0, 2);
+        lua_createtable(L, 0, 3);
         SetNumberField(L, "id", page->parts[i].group);
-        SetNumberField(L, "count", page->parts[i].count);
+        SetNumberField(L, "count", page->parts[i].rows);
+        SetNumberField(L, "items", page->parts[i].items);
         lua_rawseti(L, -2, i + 1);
     }
 
