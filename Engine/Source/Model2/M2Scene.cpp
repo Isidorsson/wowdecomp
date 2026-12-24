@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +25,12 @@
 #include "Engine/Source/Tempest/C3Ray.h"
 #include "Engine/Source/Tempest/NTempest.h"
 #include "WarcraftXL/Profile.h"
+#include <vector>
+#include <thread>
+#if defined(WOWDECOMP_ARCH_64)
+#include "Engine/Source/Model2/M2WorkPool.h"
+#include "WarcraftXL/AbSwitch.h"
+#endif
 
 // STATIC: 0x00A45374
 const uint32_t s_localLighting[M2BLEND_COUNT] = { 1, 1, 1, 1, 1, 0, 0, 1 };
@@ -1066,6 +1073,14 @@ int32_t CM2Scene::SortDoodadProxy(uint32_t a, uint32_t b, const void* param) {
     return keyB < keyA;
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// WraithEngine "repeated pieces" (CM2SceneRender.cpp): while on, the solid pieces are ordered by
+// piece before creature, so the same piece of many creatures comes together. A creature's own
+// pieces keep their order among themselves (every other key is the original's, in its order).
+extern bool g_wxlM2GroupRepeats;
+bool M2RepeatsWanted();
+#endif
+
 // VERIFY: 7a8c9939 manual
 // OFFSET: 0x0081EAD0
 int32_t CM2Scene::SortOpaqueGeoBatches(M2Element* a, M2Element* b) {
@@ -1082,6 +1097,14 @@ int32_t CM2Scene::SortOpaqueGeoBatches(M2Element* a, M2Element* b) {
         if (batchA->m_materialLayer > batchB->m_materialLayer) {
             return 1;
         }
+
+#if defined(WOWDECOMP_ARCH_64)
+        // Not in the original: pieces without an effect come first. Compared by model with the others, as below, the order
+        // could contradict itself, which the heap sort bears and std::sort does not.
+        if (!a->m_effect != !b->m_effect) {
+            return a->m_effect ? 1 : -1;
+        }
+#endif
 
         if (a->m_effect && b->m_effect) {
             CGxShader* vertexA = a->m_effect->m_vertexShaders[a->m_vertexPermute];
@@ -1125,6 +1148,9 @@ int32_t CM2Scene::SortOpaqueGeoBatches(M2Element* a, M2Element* b) {
             return 1;
         }
 
+#if defined(WOWDECOMP_ARCH_64)
+        if (!g_wxlM2GroupRepeats) {
+#endif
         if (a->m_model < b->m_model) {
             return -1;
         }
@@ -1132,6 +1158,9 @@ int32_t CM2Scene::SortOpaqueGeoBatches(M2Element* a, M2Element* b) {
         if (a->m_model > b->m_model) {
             return 1;
         }
+#if defined(WOWDECOMP_ARCH_64)
+        }
+#endif
 
         if (a->m_skinSection->m_boneComboIndex < b->m_skinSection->m_boneComboIndex) {
             return -1;
@@ -1194,6 +1223,11 @@ int32_t CM2Scene::SortOpaqueGeoBatches(M2Element* a, M2Element* b) {
         return -1;
     }
 
+#if defined(WOWDECOMP_ARCH_64)
+    if (g_wxlM2GroupRepeats && a->m_type == M2_ELEMENT_BATCH && batchA == batchB && a->m_model != b->m_model) {
+        return a->m_model < b->m_model ? -1 : 1;
+    }
+#endif
     return batchB < batchA;
 }
 
@@ -1716,10 +1750,549 @@ M2Element* CM2Scene::AddParticleElement(CParticleEmitter2* emitter, CM2Model* mo
     return element;
 }
 
+// The pieces (elements) one model adds to the draw lists. The original does this inline in
+// CM2Scene::Animate; it is the same code, written once for two kinds of destination: the scene's own
+// lists (as the original), or a helper thread's private lists that are joined afterwards in order.
+template <class Sink>
+static bool M2AddModelElements(CM2Scene* scene, CM2Model* model, Sink& sink, uint32_t& elementIndex) {
+    CM2Lighting* lighting = model->m_currentLighting;
+    M2Data* data = model->m_shared->m_data;
+    int32_t above = lighting->m_flags & CM2Lighting::ABOVE_LIQUID;
+    int32_t below = lighting->m_flags & CM2Lighting::BELOW_LIQUID;
+
+    if (above && below) {
+        C3Vector center((data->m_bounds.m_extent.b.x + data->m_bounds.m_extent.t.x) * 0.5f, (data->m_bounds.m_extent.t.y + data->m_bounds.m_extent.b.y) * 0.5f, 0.5f * (data->m_bounds.m_extent.t.z + data->m_bounds.m_extent.b.z));
+        const C44Matrix& matrix = model->m_matrixF4;
+        float radius = sqrtf(matrix.a2 * matrix.a2 + matrix.a1 * matrix.a1 + matrix.a0 * matrix.a0) * data->m_bounds.m_radius;
+        C3Vector position = center * matrix;
+        const C4Plane& plane = lighting->m_liquidPlane;
+        float dist = plane.n.y * position.y + plane.n.z * position.z + position.x * plane.n.x + plane.d;
+
+        above = 1;
+
+        if (-radius > dist) {
+            above = 0;
+        }
+
+        below = radius >= dist;
+
+        if (!(scene->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_CLIP_PLANES) && above && radius >= dist) {
+            below = scene->m_liquidTypeId != 0;
+            above = scene->m_liquidTypeId == 0;
+        }
+    }
+
+    M2ModelOptGeo* optGeo = model->m_optGeo;
+    M2SkinProfile* skinData = model->m_shared->m_skinData;
+    int32_t optimized = optGeo != nullptr;
+    int32_t depthSort = (scene->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_Z_FILL) && !(model->m_creationFlags & CM2Model::INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE) && (model->m_runtimeFlags & M2_FLAGS::M2_DEPTH_SORT_ALLOWED);
+    uint32_t batchCount = optGeo ? optGeo->m_batchCount : skinData->m_batches.m_count;
+
+    for (uint32_t i = 0; i < batchCount; i++) {
+        M2Batch* batch;
+        M2SkinSection* section;
+
+        if (optimized) {
+            batch = &optGeo->m_batches[i];
+            section = &optGeo->m_skinSections[batch->m_skinSectionIndex];
+        } else {
+            batch = &skinData->m_batches[i];
+            section = &model->m_shared->m_skinSections[batch->m_skinSectionIndex];
+
+            if (!model->m_skinSections[batch->m_skinSectionIndex]) {
+                continue;
+            }
+        }
+
+        if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED) {
+            continue;
+        }
+
+        float alpha = model->m_alpha;
+
+        if (batch->m_colorIndex < data->m_colors.m_count) {
+            alpha *= model->m_colors[batch->m_colorIndex].m_alphaTrack.m_currentValue;
+        }
+
+        if (batch->m_textureCount) {
+            alpha *= model->m_textureWeights[data->m_textureWeightCombos[batch->m_textureWeightComboIndex]].m_currentValue;
+        }
+
+        if (alpha < 0.000099999997f) {
+            continue;
+        }
+
+        M2Material* material = &data->m_materials[batch->m_materialIndex];
+        BOOL projected = (batch->m_flags & M2Batch::FLAGS::PROJECTED_TEXTURE) && scene->m_projectTextureCallback;
+        M2Material* baseMaterial = batch->m_materialLayer ? &data->m_materials[batch->m_materialIndex - batch->m_materialLayer] : material;
+        int32_t transparent = baseMaterial->m_blendMode > M2BLEND_ALPHA_KEY || alpha < 0.99998999f;
+        CShaderEffect* effect = optimized ? model->m_optGeo->m_effects[i] : model->m_shared->m_effects[i];
+
+        if (!effect) {
+            continue;
+        }
+
+        M2Element* element = sink.NewElement();
+
+        if (!element) {
+            return false;
+        }
+
+        if (projected) {
+            element->m_type = M2_ELEMENT_PROJECTED_BATCH;
+        } else if (!model->IsBatchDoodadCompatible(batch) || transparent) {
+            element->m_type = M2_ELEMENT_BATCH;
+        } else {
+            element->m_type = M2_ELEMENT_DOODAD_BATCH;
+        }
+
+        element->m_model = model;
+        element->m_flags = M2Element::FLAGS::NONE;
+
+        if (transparent == 1 && above && below && !projected) {
+            element->m_flags = M2Element::FLAGS::LIQUID_CLIP;
+        }
+
+        if (optimized) {
+            element->m_flags |= M2Element::FLAGS::OPTIMIZED;
+        }
+
+        element->m_alpha = alpha;
+        element->m_index = i;
+        element->m_priorityPlane = batch->m_priorityPlane;
+        element->m_batch = batch;
+        element->m_skinSection = section;
+        element->m_effect = effect;
+        CM2Scene::ComputeElementShaders(element);
+
+        float sortDepth;
+
+        if (transparent < 1) {
+            element->m_depth = model->m_scaleSq;
+            sortDepth = model->m_scaleSq;
+        } else if (data->m_flags & M2Data::FLAGS::SORT_BY_DISTANCE) {
+            C3Vector position = section->m_sortCenterPosition * model->m_boneMatrices[section->m_centerBoneIndex];
+            element->m_depth = position.z * position.z + position.y * position.y + position.x * position.x;
+            sortDepth = model->m_scaleSq;
+        } else {
+            const C44Matrix& bone = model->m_boneMatrices[section->m_centerBoneIndex];
+            float depth;
+
+            if (batch->m_flags & M2Batch::FLAGS::SURFACE_SORT_MASK) {
+                C3Vector position = section->m_sortCenterPosition * bone;
+                C3Vector normal = position;
+                float lengthSq = position.x * position.x + position.z * position.z + position.y * position.y;
+
+                if (lengthSq > 0.00000023841858f) {
+                    float inv = 1.0f / sqrtf(lengthSq);
+                    normal.x = position.x * inv;
+                    normal.y = inv * position.y;
+                    normal.z = inv * position.z;
+                }
+
+                float radius = sqrtf(bone.a2 * bone.a2 + bone.a1 * bone.a1 + bone.a0 * bone.a0) * section->m_sortRadius;
+
+                if (batch->m_flags & M2Batch::FLAGS::SORT_NEAR_SURFACE) {
+                    position.x = position.x - normal.x * radius;
+                    position.y = position.y - normal.y * radius;
+                    position.z = position.z - normal.z * radius;
+                } else {
+                    position.x = normal.x * radius + position.x;
+                    position.y = normal.y * radius + position.y;
+                    position.z = normal.z * radius + position.z;
+                }
+
+                depth = position.y * position.y + position.x * position.x + position.z * position.z;
+
+                if (position.z < 0.0f) {
+                    depth = -depth;
+                }
+            } else {
+                C3Vector position = section->m_sortCenterPosition * bone;
+                depth = position.z * position.z + position.y * position.y + position.x * position.x;
+            }
+
+            element->m_depth = depth;
+
+            if (!depthSort || projected || (material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE)) {
+                sortDepth = element->m_depth;
+            } else {
+                sortDepth = model->m_scaleSq;
+            }
+        }
+
+        element->m_sortDepth = sortDepth;
+
+        if (element->m_type == M2_ELEMENT_DOODAD_BATCH) {
+            sink.Doodad(elementIndex);
+        } else if (transparent == 1) {
+            if (projected) {
+                if (!below) {
+                    sink.Pass(1, elementIndex);
+                } else {
+                    sink.Pass(2, elementIndex);
+                }
+            } else {
+                if (above) {
+                    sink.Pass(1, elementIndex);
+                }
+
+                if (below) {
+                    sink.Pass(2, elementIndex);
+                }
+            }
+        } else {
+            sink.Pass(transparent, elementIndex);
+        }
+
+        elementIndex++;
+
+        if (depthSort && !projected && transparent >= 1 && !(material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE)) {
+            element->m_depth = FLT_MAX;
+
+            M2Element* copy = sink.NewElement();
+
+            if (!copy) {
+                return false;
+            }
+
+            *copy = sink.ElementAt(elementIndex - 1);
+            copy->m_flags |= M2Element::FLAGS::DEPTH_ONLY;
+
+            if (above) {
+                sink.Pass(1, elementIndex);
+            }
+
+            if (below) {
+                sink.Pass(2, elementIndex);
+            }
+
+            elementIndex++;
+        }
+    }
+
+    for (uint32_t i = 0; i < data->m_ribbons.m_count; i++) {
+        if (model->m_ribbonEmitters[i]->IsDead()) {
+            continue;
+        }
+
+        float alpha = model->m_effectiveAlpha;
+        M2Ribbon* ribbon = &data->m_ribbons[i];
+
+        if (ribbon->m_alphaTrack.m_sequenceTimes.m_count) {
+            alpha *= model->m_ribbons[i].m_alphaTrack.m_currentValue;
+        }
+
+        M2Material* material = &data->m_materials[ribbon->m_materialIndices[0]];
+        M2Element* element = sink.NewElement();
+
+        if (!element) {
+            continue;
+        }
+
+        element->m_alpha = alpha;
+        element->m_index = i;
+        element->m_type = M2_ELEMENT_RIBBON;
+        element->m_model = model;
+        element->m_flags = M2Element::FLAGS::NONE;
+        element->m_priorityPlane = ribbon->m_priorityPlane;
+        element->m_sortDepth = model->m_scaleSq;
+        element->m_effect = nullptr;
+        element->m_depth = model->m_scaleSq;
+        element->m_vertexPermute = 0xFFFFFFFF;
+        element->m_pixelPermute = 0xFFFFFFFF;
+        element->m_shadowValue = 0;
+
+        if (material->m_blendMode > M2BLEND_ALPHA_KEY || alpha < 0.99998999f) {
+            if (above) {
+                sink.Pass(1, elementIndex);
+            } else {
+                sink.Pass(2, elementIndex);
+            }
+        } else {
+            sink.Pass(0, elementIndex);
+        }
+
+        elementIndex++;
+    }
+
+    if (model->m_drawCallback) {
+        M2Element* element = sink.NewElement();
+
+        if (element) {
+            element->m_type = M2_ELEMENT_CALLBACK;
+            element->m_alpha = 1.0f;
+            element->m_model = model;
+            element->m_flags = M2Element::FLAGS::NONE;
+            element->m_index = 0;
+            element->m_priorityPlane = 0;
+            element->m_sortDepth = model->m_scaleSq;
+            element->m_effect = nullptr;
+            element->m_depth = model->m_scaleSq;
+            element->m_vertexPermute = 0xFFFFFFFF;
+            element->m_pixelPermute = 0xFFFFFFFF;
+            element->m_shadowValue = 0;
+
+            if (model->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_20) {
+                sink.Pass(0, elementIndex);
+            } else if (above) {
+                sink.Pass(1, elementIndex);
+            } else {
+                sink.Pass(2, elementIndex);
+            }
+
+            elementIndex++;
+        }
+    }
+
+    return true;
+}
+
+namespace {
+    // Writes straight into the scene's lists, exactly as the original.
+    struct M2SceneSink {
+        CM2Scene* scene;
+        M2Element* NewElement() { return scene->m_elements.New(); }
+        M2Element& ElementAt(uint32_t index) { return scene->m_elements.m_data[index]; }
+        void Doodad(uint32_t index) { scene->m_doodadElements.New(index); }
+        void Pass(uint32_t pass, uint32_t index) { scene->m_passElements[pass].New(index); }
+    };
+}
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64 only): with hundreds of models in view, building their pieces is a
+// noticeable part of the main thread's frame. The models are split into runs; helper threads build
+// each run's pieces into private lists (numbered from 0), and the main thread then appends the runs
+// one after another, renumbering, so the scene's lists come out exactly as the original builds them.
+// Follows WXL_ANIM_FINISH_THREADS (on); WXL_DRAWLIST_THREADS=0 turns it off alone.
+namespace {
+    struct M2LocalSink {
+        std::vector<M2Element> elements;
+        std::vector<uint32_t> doodads;
+        std::vector<uint32_t> passes[3];
+        uint32_t first = 0; // first model of this run
+        uint32_t end = 0;   // one past its last model
+        bool ok = true;
+
+        void Clear() {
+            elements.clear();
+            doodads.clear();
+            for (auto& pass : passes) {
+                pass.clear();
+            }
+            ok = true;
+        }
+        M2Element* NewElement() { elements.emplace_back(); return &elements.back(); }
+        M2Element& ElementAt(uint32_t index) { return elements[index]; }
+        void Doodad(uint32_t index) { doodads.push_back(index); }
+        void Pass(uint32_t pass, uint32_t index) { passes[pass].push_back(index); }
+    };
+
+    struct M2DrawListJob {
+        CM2Scene* scene;
+        CM2Model* const* models;
+        M2LocalSink* sinks;
+    };
+
+    std::vector<CM2Model*> s_drawListModels;
+    std::vector<M2LocalSink> s_drawListSinks;
+
+    // Stage A (WraithEngine): the end of the animation (building the list of model pieces, sorting
+    // it) on the helper threads when many models are in view. WXL_ANIM_FINISH_THREADS=0 turns it
+    // off (the original, all on the main thread).
+    bool M2AnimFinishThreadsEnabled() {
+        // (Stage A was measured with the in-game switch; it now follows only its launcher switch,
+        // so wxlAB tests the newest change alone.)
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_ANIM_FINISH_THREADS") == 0 && got > 0 && value[0] == '0');
+        }
+        return s_enabled != 0;
+    }
+
+    // WXL_FAST_SORT=0: the original's heap sort for the solid pieces and the doodad copies too.
+    bool M2FastSortEnabled() {
+        static const bool s_enabled = [] {
+            char value[8];
+            size_t got = 0;
+            return !(getenv_s(&got, value, sizeof(value), "WXL_FAST_SORT") == 0 && got > 0 && value[0] == '0');
+        }();
+        return s_enabled;
+    }
+
+    // Fewer models than this: the list is built on the main thread as the original does (measured
+    // 2026-12-06: with few models handing the work out costs about what it saves).
+    constexpr uint32_t kDrawListThreadedModels = 48;
+    // Fewer pieces than this: the three passes are sorted one after another on the main thread.
+    constexpr uint32_t kSortThreadedPieces = 256;
+
+    bool M2DrawListThreadsEnabled() {
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            // WXL_DRAWLIST_THREADS=1/0 forces it; otherwise it follows WXL_ANIM_FINISH_THREADS.
+            if (getenv_s(&got, value, sizeof(value), "WXL_DRAWLIST_THREADS") == 0 && got > 0) {
+                s_enabled = value[0] == '1';
+            } else {
+                s_enabled = 2; // follows M2AnimFinishThreadsEnabled, which can change in game
+            }
+        }
+        return s_enabled == 2 ? M2AnimFinishThreadsEnabled() : s_enabled != 0;
+    }
+
+    void M2DrawListRun(uint32_t index, void* context) {
+        M2DrawListJob* job = static_cast<M2DrawListJob*>(context);
+        M2LocalSink& sink = job->sinks[index];
+        sink.Clear();
+        uint32_t elementIndex = 0;
+        for (uint32_t i = sink.first; i < sink.end; i++) {
+            if (!M2AddModelElements(job->scene, job->models[i], sink, elementIndex)) {
+                sink.ok = false;
+                return;
+            }
+        }
+    }
+}
+#endif
+
 // VERIFY: d0feeb6c manual
 // OFFSET: 0x00821A20
 int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
     WXL_CORE_ZONE("M2.Animate");
+    this->AnimatePrepare(cameraPos);
+    {
+        // Timed parts of the animation, so Logs/FrameStutter.log shows which of them the main thread spends on.
+        WXL_CORE_ZONE("Anim.Bones"); // the bone poses, spread over the animation threads
+        this->AnimateBones();
+    }
+    return this->AnimateRest();
+}
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64 only): the bone poses started on the helper threads, so the main thread
+// can draw the ground meanwhile (AnimateKick), and the rest of Animate once they are done
+// (AnimateFinish). The models, their order and each one's floating point state are the original's:
+// the first, third... model with the main thread's state, the second, fourth... with a fresh
+// thread's, as the client's own animation thread had. WXL_ANIM_OVERLAP=0 turns it off.
+namespace {
+    struct AnimOverlapJob {
+        std::vector<CM2Model*> models;
+        uint32_t               split   = 0;
+        uint32_t               mainCsr = 0;
+        uint32_t               freshCsr = 0;
+        CM2Scene*              scene   = nullptr;
+        bool                   kicked  = false;
+    };
+    AnimOverlapJob s_animOverlap;
+
+    uint32_t FreshThreadCsr() {
+        static uint32_t s_csr = 0;
+        static bool     s_read = false;
+        if (!s_read) {
+            std::thread([] { s_csr = _mm_getcsr(); }).join();
+            s_read = true;
+        }
+        return s_csr;
+    }
+
+    void AnimOverlapRun(uint32_t index, void* context) {
+        AnimOverlapJob& job   = *static_cast<AnimOverlapJob*>(context);
+        CM2Model*       model = job.models[index];
+        const uint32_t  own   = _mm_getcsr();
+        _mm_setcsr(index < job.split ? job.mainCsr : job.freshCsr);
+        if (model->m_runtimeFlags & M2_FLAGS::M2_STATIC_SINGLE_BONE_OPTIMIZED) {
+            model->AnimateMTSimple(&job.scene->m_view, C3Vector(1.0f, 1.0f, 1.0f), C3Vector(0.0f, 0.0f, 0.0f), 1.0f, 1.0f);
+        } else {
+            model->AnimateMT(&job.scene->m_view, C3Vector(1.0f, 1.0f, 1.0f), C3Vector(0.0f, 0.0f, 0.0f), 1.0f, 1.0f);
+        }
+        _mm_setcsr(own);
+    }
+}
+
+bool CM2Scene::AnimateOverlapEnabled() {
+    static int s_enabled = -1;
+    if (s_enabled < 0) {
+        char   value[8];
+        size_t got = 0;
+        s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_ANIM_OVERLAP") == 0 && got > 0 && value[0] == '0');
+    }
+    return s_enabled != 0;
+}
+
+bool CM2Scene::AnimateKick(const C3Vector& cameraPos) {
+    AnimOverlapJob& job = s_animOverlap;
+    M2WorkPool::Pool* pool = M2WorkPool::Get();
+    if (job.kicked || !pool || !(this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_ANIMATION_THREADS) || !CM2Scene::AnimateOverlapEnabled()) {
+        return false;
+    }
+    WXL_CORE_ZONE("Anim.Kick");
+    this->AnimatePrepare(cameraPos);
+
+    // The client's own split: the main thread the first, third... model, its worker the second,
+    // fourth...; a model attached to another is its parent's to animate.
+    job.models.clear();
+    for (CM2Model* model = this->m_animateList; model; model = model->m_animateNext) {
+        if (!model->m_attachParent) {
+            job.models.push_back(model);
+        }
+        model = model->m_animateNext;
+        if (!model) {
+            break;
+        }
+    }
+    job.split = static_cast<uint32_t>(job.models.size());
+    for (CM2Model* model = this->m_animateList; model; model = model->m_animateNext) {
+        model = model->m_animateNext;
+        if (!model) {
+            break;
+        }
+        if (!model->m_attachParent) {
+            job.models.push_back(model);
+        }
+    }
+    job.mainCsr  = _mm_getcsr();
+    job.freshCsr = FreshThreadCsr();
+    job.scene    = this;
+    if (job.models.empty()) {
+        job.kicked = true; // nothing to wait for; AnimateFinish still runs the rest
+        return true;
+    }
+    if (!pool->Kick(static_cast<uint32_t>(job.models.size()), &AnimOverlapRun, &job)) {
+        // A batch is out already: the poses now, here, as the original did.
+        for (uint32_t k = 0; k < job.models.size(); k++) {
+            AnimOverlapRun(k, &job);
+        }
+    } else {
+        job.kicked = true;
+        return true;
+    }
+    job.kicked = true;
+    job.models.clear();
+    return true;
+}
+
+int32_t CM2Scene::AnimateFinish() {
+    WXL_CORE_ZONE("M2.Animate");
+    AnimOverlapJob& job = s_animOverlap;
+    if (job.kicked) {
+        WXL_CORE_ZONE("Anim.Bones"); // here only the wait for what the helpers have not finished
+        if (!job.models.empty()) {
+            const uint32_t own = _mm_getcsr();
+            M2WorkPool::Get()->Join();
+            _mm_setcsr(own);
+            wxl::frame::Count("helper pool: model poses the main thread did itself %", 100.0 * M2WorkPool::Get()->CallerJobs() / job.models.size());
+        }
+        job.kicked = false;
+        job.models.clear();
+    }
+    return this->AnimateRest();
+}
+#endif
+
+void CM2Scene::AnimatePrepare(const C3Vector& cameraPos) {
     this->m_frameStamp++;
     M2Physics::SceneAnimated(this);
 
@@ -1734,7 +2307,9 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
     C3Vector move(-cameraPos.x, -cameraPos.y, -cameraPos.z);
     this->m_view.Translate(move);
     this->m_viewInv = this->m_view.Inverse(this->m_view.Determinant());
+}
 
+void CM2Scene::AnimateBones() {
     if (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_ANIMATION_THREADS) {
         this->m_cache->BeginThread(&CM2Scene::AnimateThread, this);
 
@@ -1770,19 +2345,33 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
             }
         }
     }
+}
 
+int32_t CM2Scene::AnimateRest() {
+    {
+    WXL_CORE_ZONE("Anim.MainThreadPart"); // the part of each model's animation the client keeps on the main thread
+#if defined(WOWDECOMP_ARCH_64)
+    M2ParticleMoveBegin();
+#endif
     for (CM2Model* model = this->m_animateList; model; model = model->m_animateNext) {
         if (!model->m_attachParent) {
             model->AnimateST();
         }
     }
+#if defined(WOWDECOMP_ARCH_64)
+    M2ParticleMoveFinish();
+#endif
+    }
 
+    {
+    WXL_CORE_ZONE("Anim.Lighting");
     while (this->m_animateList) {
         CM2Model* model = this->m_animateList;
         this->m_animateList = model->m_animateNext;
         model->m_animatePrev = nullptr;
         model->m_animateNext = nullptr;
         model->SetupLighting();
+    }
     }
 
     this->m_doodadElements.m_count = 0;
@@ -1795,6 +2384,83 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
 
     uint32_t elementIndex = 0;
 
+    WXL_CORE_ZONE_VAR(listZone, "Anim.DrawList"); // the list of model pieces to draw, then sorted (to the end)
+#if defined(WOWDECOMP_ARCH_64)
+    if (M2DrawListThreadsEnabled() && M2WorkPool::Get()) {
+        // Same unlinking and checks as the original, on the main thread (the drawable check may
+        // finish setting a model up); the pieces are then built on the helper threads.
+        M2LitDoodadBatching(); // settles its one-time setting here, not on a helper thread
+        s_drawListModels.clear();
+        while (this->m_drawList) {
+            CM2Model* model = this->m_drawList;
+            this->m_drawList = model->m_drawNext;
+            model->m_runtimeFlags &= ~M2_FLAGS::M2_DRAW_AND_PARTICLES_MASK;
+            model->m_drawPrev = nullptr;
+            model->m_drawNext = nullptr;
+
+            if (!model->IsDrawable(0, 0) || (model->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_4000)) {
+                continue;
+            }
+
+#ifdef WOWDECOMP_DEBUG_FEATURES
+            // Debug feature: model bounds and collision displays, queued here on the main thread (see the loop below).
+            model->DebugDraw(this->m_viewInv);
+#endif
+
+            s_drawListModels.push_back(model);
+        }
+
+        const uint32_t modelCount = static_cast<uint32_t>(s_drawListModels.size());
+        if (modelCount < kDrawListThreadedModels) {
+            // Few models: built here, straight into the scene's lists, exactly as the original.
+            M2SceneSink sceneSink = { this };
+            for (CM2Model* model : s_drawListModels) {
+                if (!M2AddModelElements(this, model, sceneSink, elementIndex)) {
+                    return 0;
+                }
+            }
+            s_drawListModels.clear();
+        }
+        const uint32_t runSize = 24;
+        const uint32_t runCount = modelCount < kDrawListThreadedModels ? 0 : (modelCount + runSize - 1) / runSize;
+        if (s_drawListSinks.size() < runCount) {
+            s_drawListSinks.resize(runCount);
+        }
+        for (uint32_t r = 0; r < runCount; r++) {
+            s_drawListSinks[r].first = r * runSize;
+            s_drawListSinks[r].end = (r + 1) * runSize < modelCount ? (r + 1) * runSize : modelCount;
+        }
+
+        M2DrawListJob job = { this, s_drawListModels.data(), s_drawListSinks.data() };
+        if (runCount > 1) {
+            M2WorkPool::Get()->Run(runCount, &M2DrawListRun, &job);
+        } else if (runCount == 1) {
+            M2DrawListRun(0, &job);
+        }
+
+        for (uint32_t r = 0; r < runCount; r++) {
+            M2LocalSink& sink = s_drawListSinks[r];
+            const uint32_t base = elementIndex;
+            if (!sink.elements.empty()) {
+                this->m_elements.Add(static_cast<uint32_t>(sink.elements.size()), sink.elements.data());
+            }
+            for (uint32_t index : sink.doodads) {
+                this->m_doodadElements.New(base + index);
+            }
+            for (uint32_t pass = 0; pass < 3; pass++) {
+                for (uint32_t index : sink.passes[pass]) {
+                    this->m_passElements[pass].New(base + index);
+                }
+            }
+            elementIndex += static_cast<uint32_t>(sink.elements.size());
+            if (!sink.ok) {
+                return 0;
+            }
+        }
+    } else
+#endif
+    {
+    M2SceneSink sceneSink = { this };
     while (this->m_drawList) {
         CM2Model* model = this->m_drawList;
         this->m_drawList = model->m_drawNext;
@@ -1812,295 +2478,10 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
         model->DebugDraw(this->m_viewInv);
 #endif
 
-        CM2Lighting* lighting = model->m_currentLighting;
-        M2Data* data = model->m_shared->m_data;
-        int32_t above = lighting->m_flags & CM2Lighting::ABOVE_LIQUID;
-        int32_t below = lighting->m_flags & CM2Lighting::BELOW_LIQUID;
-
-        if (above && below) {
-            C3Vector center((data->m_bounds.m_extent.b.x + data->m_bounds.m_extent.t.x) * 0.5f, (data->m_bounds.m_extent.t.y + data->m_bounds.m_extent.b.y) * 0.5f, 0.5f * (data->m_bounds.m_extent.t.z + data->m_bounds.m_extent.b.z));
-            const C44Matrix& matrix = model->m_matrixF4;
-            float radius = sqrtf(matrix.a2 * matrix.a2 + matrix.a1 * matrix.a1 + matrix.a0 * matrix.a0) * data->m_bounds.m_radius;
-            C3Vector position = center * matrix;
-            const C4Plane& plane = lighting->m_liquidPlane;
-            float dist = plane.n.y * position.y + plane.n.z * position.z + position.x * plane.n.x + plane.d;
-
-            above = 1;
-
-            if (-radius > dist) {
-                above = 0;
-            }
-
-            below = radius >= dist;
-
-            if (!(this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_CLIP_PLANES) && above && radius >= dist) {
-                below = this->m_liquidTypeId != 0;
-                above = this->m_liquidTypeId == 0;
-            }
+        if (!M2AddModelElements(this, model, sceneSink, elementIndex)) {
+            return 0;
         }
-
-        M2ModelOptGeo* optGeo = model->m_optGeo;
-        M2SkinProfile* skinData = model->m_shared->m_skinData;
-        int32_t optimized = optGeo != nullptr;
-        int32_t depthSort = (this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_Z_FILL) && !(model->m_creationFlags & CM2Model::INSTANCE_FLAGS::INSTANCE_DISABLE_DEPTH_SORT_AND_CHILD_INHERITANCE) && (model->m_runtimeFlags & M2_FLAGS::M2_DEPTH_SORT_ALLOWED);
-        uint32_t batchCount = optGeo ? optGeo->m_batchCount : skinData->m_batches.m_count;
-
-        for (uint32_t i = 0; i < batchCount; i++) {
-            M2Batch* batch;
-            M2SkinSection* section;
-
-            if (optimized) {
-                batch = &optGeo->m_batches[i];
-                section = &optGeo->m_skinSections[batch->m_skinSectionIndex];
-            } else {
-                batch = &skinData->m_batches[i];
-                section = &model->m_shared->m_skinSections[batch->m_skinSectionIndex];
-
-                if (!model->m_skinSections[batch->m_skinSectionIndex]) {
-                    continue;
-                }
-            }
-
-            if (batch->m_shader == M2Batch::SHADER_ID::SPECIAL_COMBINED) {
-                continue;
-            }
-
-            float alpha = model->m_alpha;
-
-            if (batch->m_colorIndex < data->m_colors.m_count) {
-                alpha *= model->m_colors[batch->m_colorIndex].m_alphaTrack.m_currentValue;
-            }
-
-            if (batch->m_textureCount) {
-                alpha *= model->m_textureWeights[data->m_textureWeightCombos[batch->m_textureWeightComboIndex]].m_currentValue;
-            }
-
-            if (alpha < 0.000099999997f) {
-                continue;
-            }
-
-            M2Material* material = &data->m_materials[batch->m_materialIndex];
-            BOOL projected = (batch->m_flags & M2Batch::FLAGS::PROJECTED_TEXTURE) && this->m_projectTextureCallback;
-            M2Material* baseMaterial = batch->m_materialLayer ? &data->m_materials[batch->m_materialIndex - batch->m_materialLayer] : material;
-            int32_t transparent = baseMaterial->m_blendMode > M2BLEND_ALPHA_KEY || alpha < 0.99998999f;
-            CShaderEffect* effect = optimized ? model->m_optGeo->m_effects[i] : model->m_shared->m_effects[i];
-
-            if (!effect) {
-                continue;
-            }
-
-            M2Element* element = this->m_elements.New();
-
-            if (!element) {
-                return 0;
-            }
-
-            if (projected) {
-                element->m_type = M2_ELEMENT_PROJECTED_BATCH;
-            } else if (!model->IsBatchDoodadCompatible(batch) || transparent) {
-                element->m_type = M2_ELEMENT_BATCH;
-            } else {
-                element->m_type = M2_ELEMENT_DOODAD_BATCH;
-            }
-
-            element->m_model = model;
-            element->m_flags = M2Element::FLAGS::NONE;
-
-            if (transparent == 1 && above && below && !projected) {
-                element->m_flags = M2Element::FLAGS::LIQUID_CLIP;
-            }
-
-            if (optimized) {
-                element->m_flags |= M2Element::FLAGS::OPTIMIZED;
-            }
-
-            element->m_alpha = alpha;
-            element->m_index = i;
-            element->m_priorityPlane = batch->m_priorityPlane;
-            element->m_batch = batch;
-            element->m_skinSection = section;
-            element->m_effect = effect;
-            CM2Scene::ComputeElementShaders(element);
-
-            float sortDepth;
-
-            if (transparent < 1) {
-                element->m_depth = model->m_scaleSq;
-                sortDepth = model->m_scaleSq;
-            } else if (data->m_flags & M2Data::FLAGS::SORT_BY_DISTANCE) {
-                C3Vector position = section->m_sortCenterPosition * model->m_boneMatrices[section->m_centerBoneIndex];
-                element->m_depth = position.z * position.z + position.y * position.y + position.x * position.x;
-                sortDepth = model->m_scaleSq;
-            } else {
-                const C44Matrix& bone = model->m_boneMatrices[section->m_centerBoneIndex];
-                float depth;
-
-                if (batch->m_flags & M2Batch::FLAGS::SURFACE_SORT_MASK) {
-                    C3Vector position = section->m_sortCenterPosition * bone;
-                    C3Vector normal = position;
-                    float lengthSq = position.x * position.x + position.z * position.z + position.y * position.y;
-
-                    if (lengthSq > 0.00000023841858f) {
-                        float inv = 1.0f / sqrtf(lengthSq);
-                        normal.x = position.x * inv;
-                        normal.y = inv * position.y;
-                        normal.z = inv * position.z;
-                    }
-
-                    float radius = sqrtf(bone.a2 * bone.a2 + bone.a1 * bone.a1 + bone.a0 * bone.a0) * section->m_sortRadius;
-
-                    if (batch->m_flags & M2Batch::FLAGS::SORT_NEAR_SURFACE) {
-                        position.x = position.x - normal.x * radius;
-                        position.y = position.y - normal.y * radius;
-                        position.z = position.z - normal.z * radius;
-                    } else {
-                        position.x = normal.x * radius + position.x;
-                        position.y = normal.y * radius + position.y;
-                        position.z = normal.z * radius + position.z;
-                    }
-
-                    depth = position.y * position.y + position.x * position.x + position.z * position.z;
-
-                    if (position.z < 0.0f) {
-                        depth = -depth;
-                    }
-                } else {
-                    C3Vector position = section->m_sortCenterPosition * bone;
-                    depth = position.z * position.z + position.y * position.y + position.x * position.x;
-                }
-
-                element->m_depth = depth;
-
-                if (!depthSort || projected || (material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE)) {
-                    sortDepth = element->m_depth;
-                } else {
-                    sortDepth = model->m_scaleSq;
-                }
-            }
-
-            element->m_sortDepth = sortDepth;
-
-            if (element->m_type == M2_ELEMENT_DOODAD_BATCH) {
-                this->m_doodadElements.New(elementIndex);
-            } else if (transparent == 1) {
-                if (projected) {
-                    if (!below) {
-                        this->m_passElements[1].New(elementIndex);
-                    } else {
-                        this->m_passElements[2].New(elementIndex);
-                    }
-                } else {
-                    if (above) {
-                        this->m_passElements[1].New(elementIndex);
-                    }
-
-                    if (below) {
-                        this->m_passElements[2].New(elementIndex);
-                    }
-                }
-            } else {
-                this->m_passElements[transparent].New(elementIndex);
-            }
-
-            elementIndex++;
-
-            if (depthSort && !projected && transparent >= 1 && !(material->m_flags & M2Material::FLAGS::NO_DEPTH_WRITE)) {
-                element->m_depth = FLT_MAX;
-
-                M2Element* copy = this->m_elements.New();
-
-                if (!copy) {
-                    return 0;
-                }
-
-                *copy = this->m_elements.m_data[elementIndex - 1];
-                copy->m_flags |= M2Element::FLAGS::DEPTH_ONLY;
-
-                if (above) {
-                    this->m_passElements[1].New(elementIndex);
-                }
-
-                if (below) {
-                    this->m_passElements[2].New(elementIndex);
-                }
-
-                elementIndex++;
-            }
-        }
-
-        for (uint32_t i = 0; i < data->m_ribbons.m_count; i++) {
-            if (model->m_ribbonEmitters[i]->IsDead()) {
-                continue;
-            }
-
-            float alpha = model->m_effectiveAlpha;
-            M2Ribbon* ribbon = &data->m_ribbons[i];
-
-            if (ribbon->m_alphaTrack.m_sequenceTimes.m_count) {
-                alpha *= model->m_ribbons[i].m_alphaTrack.m_currentValue;
-            }
-
-            M2Material* material = &data->m_materials[ribbon->m_materialIndices[0]];
-            M2Element* element = this->m_elements.New();
-
-            if (!element) {
-                continue;
-            }
-
-            element->m_alpha = alpha;
-            element->m_index = i;
-            element->m_type = M2_ELEMENT_RIBBON;
-            element->m_model = model;
-            element->m_flags = M2Element::FLAGS::NONE;
-            element->m_priorityPlane = ribbon->m_priorityPlane;
-            element->m_sortDepth = model->m_scaleSq;
-            element->m_effect = nullptr;
-            element->m_depth = model->m_scaleSq;
-            element->m_vertexPermute = 0xFFFFFFFF;
-            element->m_pixelPermute = 0xFFFFFFFF;
-            element->m_shadowValue = 0;
-
-            if (material->m_blendMode > M2BLEND_ALPHA_KEY || alpha < 0.99998999f) {
-                if (above) {
-                    this->m_passElements[1].New(elementIndex);
-                } else {
-                    this->m_passElements[2].New(elementIndex);
-                }
-            } else {
-                this->m_passElements[0].New(elementIndex);
-            }
-
-            elementIndex++;
-        }
-
-        if (model->m_drawCallback) {
-            M2Element* element = this->m_elements.New();
-
-            if (element) {
-                element->m_type = M2_ELEMENT_CALLBACK;
-                element->m_alpha = 1.0f;
-                element->m_model = model;
-                element->m_flags = M2Element::FLAGS::NONE;
-                element->m_index = 0;
-                element->m_priorityPlane = 0;
-                element->m_sortDepth = model->m_scaleSq;
-                element->m_effect = nullptr;
-                element->m_depth = model->m_scaleSq;
-                element->m_vertexPermute = 0xFFFFFFFF;
-                element->m_pixelPermute = 0xFFFFFFFF;
-                element->m_shadowValue = 0;
-
-                if (model->m_runtimeFlags & M2_FLAGS::M2_UNKNOWN_20) {
-                    this->m_passElements[0].New(elementIndex);
-                } else if (above) {
-                    this->m_passElements[1].New(elementIndex);
-                } else {
-                    this->m_passElements[2].New(elementIndex);
-                }
-
-                elementIndex++;
-            }
-        }
+    }
     }
 
     uint32_t additiveCount = 0;
@@ -2161,6 +2542,10 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
         }
     }
 
+    WXL_CORE_ZONE_VAR(sortZone, "Anim.Sort"); // grouping and sorting the pieces (to the end)
+#if defined(WOWDECOMP_ARCH_64)
+    M2RepeatsWanted(); // whether the same piece of many creatures is to come together this frame
+#endif
     uint32_t doodadCount = this->m_doodadElements.m_count;
 
     if (doodadCount > 1) {
@@ -2193,7 +2578,20 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
         }
     }
 
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: a faster sort. Copies sharing a key are twins drawn together, so their order
+    // among themselves does not matter; the result is grouped exactly as the heap sort groups it.
+    if (!M2FastSortEnabled()) {
+        M2HeapSort(&CM2Scene::SortDoodadProxy, this->m_doodadElements.m_data, doodadCount, this);
+    } else {
+        const M2Element* elements = this->m_elements.m_data;
+        std::sort(this->m_doodadElements.m_data, this->m_doodadElements.m_data + doodadCount, [elements](uint32_t a, uint32_t b) {
+            return elements[a].m_doodadKey < elements[b].m_doodadKey;
+        });
+    }
+#else
     M2HeapSort(&CM2Scene::SortDoodadProxy, this->m_doodadElements.m_data, doodadCount, this);
+#endif
 
     uint32_t out = 0;
 
@@ -2219,6 +2617,9 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
         }
 
         if (j - i <= 1) {
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("doodad copies with no twin", 1.0);
+#endif
             this->m_elements.m_data[index].m_type = M2_ELEMENT_BATCH;
             CM2Scene::ComputeElementShaders(&this->m_elements.m_data[index]);
             this->m_passElements[0].New(index);
@@ -2226,15 +2627,109 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
             i++;
         } else {
             this->m_elements.m_data[index].m_count = j - i;
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("doodad draws, copies together", 1.0);
+            wxl::frame::Count("doodad copies drawn together", static_cast<double>(j - i));
+            const CM2Lighting* groupLighting = this->m_elements.m_data[index].m_model->m_currentLighting;
+            if (groupLighting && groupLighting->m_lightCount) {
+                wxl::frame::Count("  of them lit by nearby lights", static_cast<double>(j - i));
+            }
+#endif
             i = j;
         }
     }
 
     this->m_doodadElements.SetCount(out);
 
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: a faster sort. std::sort needs a comparison that never contradicts itself, so
+    // particles compare their texture addresses whole (SortOpaqueParticles cuts the difference to 32 bits,
+    // which on x64 can flip its sign), and pieces that compare equal keep their list order.
+    // Stage A: the three passes are separate lists and the comparisons only read the pieces, so with
+    // many pieces they are sorted at the same time on the helper threads (each with the main thread's
+    // floating point state). The result is the same as sorting them one after another.
+    struct PassSortJob {
+        CM2Scene* scene;
+        uint32_t  csr;
+    };
+    auto sortPass = [](uint32_t pass, void* context) {
+        PassSortJob& job = *static_cast<PassSortJob*>(context);
+        CM2Scene* scene = job.scene;
+        const uint32_t own = _mm_getcsr();
+        _mm_setcsr(job.csr);
+        if (pass == 0 && !M2FastSortEnabled()) {
+            M2HeapSort(&CM2Scene::SortOpaque, scene->m_passElements[0].m_data, scene->m_passElements[0].m_count, scene);
+        } else if (pass == 0) {
+        {
+            const M2Element* elements = scene->m_elements.m_data;
+            std::sort(scene->m_passElements[0].m_data, scene->m_passElements[0].m_data + scene->m_passElements[0].m_count, [scene, elements](uint32_t a, uint32_t b) {
+                int32_t result;
+                const M2Element& ea = elements[a];
+                const M2Element& eb = elements[b];
+
+                if (ea.m_type == M2_ELEMENT_PARTICLE && eb.m_type == M2_ELEMENT_PARTICLE) {
+                    const CParticleEmitter2* pa = ea.m_emitter;
+                    const CParticleEmitter2* pb = eb.m_emitter;
+                    result = (pa->m_params.m_material.m_blendMode > pb->m_params.m_material.m_blendMode) - (pa->m_params.m_material.m_blendMode < pb->m_params.m_material.m_blendMode);
+
+                    if (!result) {
+                        uint32_t fa = ParticleFlagsToM2Flags(pa->m_params.m_material.m_flags);
+                        uint32_t fb = ParticleFlagsToM2Flags(pb->m_params.m_material.m_flags);
+                        result = (fa > fb) - (fa < fb);
+                    }
+
+                    if (!result) {
+                        result = (pa->m_texture > pb->m_texture) - (pa->m_texture < pb->m_texture);
+                    }
+                } else {
+                    result = CM2Scene::SortOpaque(a, b, scene);
+                }
+
+                return result ? result < 0 : a < b;
+            });
+        }
+        } else {
+            M2HeapSort(&CM2Scene::SortTransparent, scene->m_passElements[pass].m_data, scene->m_passElements[pass].m_count, scene);
+        }
+        _mm_setcsr(own);
+    };
+    {
+        PassSortJob sortJob = { this, _mm_getcsr() };
+        const uint32_t pieces = this->m_passElements[0].m_count + this->m_passElements[1].m_count + this->m_passElements[2].m_count;
+        if (M2AnimFinishThreadsEnabled() && M2WorkPool::Get() && pieces >= kSortThreadedPieces) {
+            M2WorkPool::Get()->Run(3, sortPass, &sortJob);
+        } else {
+            for (uint32_t pass = 0; pass < 3; pass++) {
+                sortPass(pass, &sortJob);
+            }
+        }
+    }
+#else
     M2HeapSort(&CM2Scene::SortOpaque, this->m_passElements[0].m_data, this->m_passElements[0].m_count, this);
     M2HeapSort(&CM2Scene::SortTransparent, this->m_passElements[1].m_data, this->m_passElements[1].m_count, this);
     M2HeapSort(&CM2Scene::SortTransparent, this->m_passElements[2].m_data, this->m_passElements[2].m_count, this);
+#endif
+
+#if WXL_FRAME_ENABLED
+    // Stage A, measurement only: how many solid model pieces repeat another one's model piece this
+    // frame (same model file, same piece), which is what drawing copies together could merge.
+    // Counted on the frames that time the hot sections (one in eight), times eight.
+    if (::wxl::frame::S().hot) {
+        static std::vector<std::pair<const void*, const void*>> s_pieceKeys;
+        s_pieceKeys.clear();
+        for (uint32_t i = 0; i < this->m_passElements[0].m_count; i++) {
+            const M2Element& element = this->m_elements.m_data[this->m_passElements[0].m_data[i]];
+            if (element.m_type == M2_ELEMENT_BATCH && element.m_model) {
+                s_pieceKeys.emplace_back(element.m_model->m_shared, element.m_batch);
+            }
+        }
+        std::sort(s_pieceKeys.begin(), s_pieceKeys.end());
+        const size_t distinct = static_cast<size_t>(std::unique(s_pieceKeys.begin(), s_pieceKeys.end()) - s_pieceKeys.begin());
+        wxl::frame::Count("models: solid pieces", 8.0 * static_cast<double>(s_pieceKeys.size()));
+        wxl::frame::Count("models: solid pieces repeating another", 8.0 * static_cast<double>(s_pieceKeys.size() - distinct));
+        wxl::frame::Count("models: see-through pieces", 8.0 * static_cast<double>(this->m_passElements[1].m_count + this->m_passElements[2].m_count));
+    }
+#endif
 
     if ((this->m_cache->m_flags & CM2Cache::CACHE_FLAGS::CACHE_BATCH_PARTICLES) && additiveCount > 1) {
         this->SortAdditiveParticleElements(1);

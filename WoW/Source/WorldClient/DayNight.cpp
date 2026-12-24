@@ -7,6 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <xmmintrin.h>
 #include "Engine/Source/Base/CDataAllocator.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -1391,33 +1395,291 @@ void DayNight::DNClouds::SetupBumpMap(C3Vector* shadeColor, C3Vector* sunColor, 
     *intensity = (1.0f - info.m_stormBlend * 0.75f) * *intensity;
 }
 
+struct DNCloudOctave {
+    struct Corner {
+        float base;
+        float delta;
+    };
+
+    uint16_t x;
+    uint16_t y;
+    uint16_t z;
+    uint16_t dx;
+    uint16_t dy;
+    uint16_t unk0A;
+    uint16_t zInt0;
+    uint16_t yInt0;
+    uint16_t zInt1;
+    uint16_t xEnd;
+    uint16_t yInt1;
+    uint16_t zInt2;
+    float amplitude;
+    uint32_t perm[4];
+    Corner corner[4];
+    uint32_t xInt;
+    uint32_t cachedXInt;
+};
+
+static void DNCloudRows(DayNight::DNClouds* self, DNCloudOctave* octaves, uint32_t permZ0, uint32_t permZ1, const C3Vector& shadeColor,
+                        const C3Vector& sunColor, const C3Vector& baseColor, const C3Vector& sunPos, float intensity) {
+    float gradX = 0.0f;
+    float gradY = 0.0f;
+
+    for (uint32_t r = 0; r < self->m_rowsPerUpdate; r++) {
+        uint32_t row = self->m_row + r;
+        uint8_t* densities = self->m_densities.m_data + (row << self->m_shift);
+        CImVector* texels = self->m_texels.m_data + (row << self->m_shift);
+
+        for (uint32_t i = 0; i < self->m_octaves; i++) {
+            DNCloudOctave& octave = octaves[i];
+            uint16_t y0 = octave.y >> 8;
+            octave.yInt0 = y0;
+            uint16_t y1 = (y0 + 1) & 0xFF;
+            octave.yInt1 = y1;
+            octave.perm[0] = s_cloudPerm[(permZ0 + y0) & 0xFF];
+            octave.perm[1] = s_cloudPerm[(permZ0 + y1) & 0xFF];
+            octave.perm[2] = s_cloudPerm[(permZ1 + y0) & 0xFF];
+            octave.perm[3] = s_cloudPerm[(permZ1 + y1) & 0xFF];
+            octave.cachedXInt = 0xFFFFFFFF;
+            octave.x = self->m_animFrame;
+        }
+
+        float prev = 0.0f;
+        float sum = 0.0f;
+        float rowPos = static_cast<float>(row);
+
+        for (uint32_t col = 0; col < self->m_size; col++) {
+            for (uint32_t i = 0; i < self->m_octaves; i++) {
+                DNCloudOctave& octave = octaves[i];
+                uint32_t xInt = octave.x >> 8;
+                uint32_t xFrac = octave.x & 0xFF;
+                octave.xInt = xInt;
+
+                if (xInt != octave.cachedXInt) {
+                    octave.cachedXInt = xInt;
+
+                    float v0 = s_cloudNoise[s_cloudPerm[(octave.perm[0] + xInt) & 0xFF]];
+                    octave.corner[0].base = v0;
+                    octave.corner[0].delta = s_cloudNoise[s_cloudPerm[(octave.perm[0] + xInt + 1) & 0xFF]] - v0;
+
+                    float v1 = s_cloudNoise[s_cloudPerm[(octave.perm[1] + xInt) & 0xFF]];
+                    octave.corner[1].base = v1;
+                    octave.corner[1].delta = s_cloudNoise[s_cloudPerm[(octave.perm[1] + xInt + 1) & 0xFF]] - v1;
+
+                    float v2 = s_cloudNoise[s_cloudPerm[(octave.perm[2] + xInt) & 0xFF]];
+                    octave.corner[2].base = v2;
+                    octave.corner[2].delta = s_cloudNoise[s_cloudPerm[(octave.perm[2] + xInt + 1) & 0xFF]] - v2;
+
+                    float v3 = s_cloudNoise[s_cloudPerm[(octave.perm[3] + xInt) & 0xFF]];
+                    octave.corner[3].base = v3;
+                    octave.corner[3].delta = s_cloudNoise[s_cloudPerm[(octave.perm[3] + xInt + 1) & 0xFF]] - v3;
+                }
+
+                float fx = s_cloudFade[xFrac];
+                float fy = s_cloudFade[octave.y & 0xFF];
+                float a = octave.corner[0].delta * fx + octave.corner[0].base;
+                float b = octave.corner[2].delta * fx + octave.corner[2].base;
+                float c = octave.corner[1].delta * fx + octave.corner[1].base;
+                a = a + (c - a) * fy;
+                float d = octave.corner[3].delta * fx + octave.corner[3].base;
+                b = b + (d - b) * fy;
+                octave.x += octave.dx;
+                sum += (a + (b - a) * s_cloudFade[octave.z & 0xFF]) * octave.amplitude;
+
+                if (i == 2) {
+                    float scale = static_cast<float>(1 << (self->m_shift - 7));
+                    float* prevRow = &self->m_prevRow.m_data[col];
+                    gradX = (prev - sum) * scale;
+                    gradY = (*prevRow - sum) * scale;
+                    *prevRow = sum;
+                    prev = sum;
+                }
+            }
+
+            uint8_t level = static_cast<uint8_t>(CMath::fint_(sum * 64.0f + 128.0f));
+            int32_t index = level - self->m_density;
+            uint8_t alpha = index < 0 ? 0 : s_cloudSharpness[index];
+            densities[col] = alpha;
+
+            if (!alpha) {
+                if (col >= 1) {
+                    texels[col] = texels[col - 1];
+                    texels[col].a = alpha;
+                }
+            } else {
+                float sunX = sunPos.x - static_cast<float>(col);
+                float sunY = sunPos.y - rowPos;
+                float sunZ = sunPos.z;
+
+                uint8_t shadeLevel = ((static_cast<uint8_t>(0xFF - alpha)) >> 1) + 0x40;
+                float shade = shadeLevel * 0.0039215689f;
+                float red = shadeColor.x * shade + baseColor.x;
+                float green = shadeColor.y * shade + baseColor.y;
+                float blue = shadeColor.z * shade + baseColor.z;
+
+                float sunLengthSq = sunZ * sunZ + sunY * sunY + sunX * sunX;
+                uint32_t bits;
+                memcpy(&bits, &sunLengthSq, sizeof(bits));
+                bits = 0x5F3997BB - ((bits >> 1) & 0x3FFFFFFF);
+                float sunInvLength;
+                memcpy(&sunInvLength, &bits, sizeof(bits));
+
+                float normalLengthSq = gradY * gradY + gradX * gradX + 1.0f;
+                memcpy(&bits, &normalLengthSq, sizeof(bits));
+                bits = 0x5F3997BB - ((bits >> 1) & 0x3FFFFFFF);
+                float normalInvLength;
+                memcpy(&normalInvLength, &bits, sizeof(bits));
+
+                float dot = (sunZ + (gradX * sunX + gradY * sunY)) * (normalInvLength * sunInvLength);
+
+                if (dot > 0.0f) {
+                    dot *= intensity;
+                    red += sunColor.x * dot;
+                    green = sunColor.y * dot + green;
+                    blue = dot * sunColor.z + blue;
+                }
+
+                if (red > 1.0f) {
+                    red = 1.0f;
+                }
+
+                if (green > 1.0f) {
+                    green = 1.0f;
+                }
+
+                if (blue > 1.0f) {
+                    blue = 1.0f;
+                }
+
+                texels[col].r = static_cast<uint8_t>(CMath::fint_(red * 255.0f));
+                texels[col].g = static_cast<uint8_t>(CMath::fint_(green * 255.0f));
+                texels[col].b = static_cast<uint8_t>(CMath::fint_(blue * 255.0f));
+                texels[col].a = densities[col];
+            }
+
+            sum = 0.0f;
+        }
+
+        for (uint32_t i = 0; i < self->m_octaves; i++) {
+            octaves[i].y += octaves[i].dy;
+        }
+    }
+}
+
+static void DNCloudTail(DayNight::DNClouds* self, uint32_t rowsPerUpdate) {
+    CGxTex* gxTex = TextureGetGxTex(self->m_textures[(self->m_texIndex - 1) & 1], 1, nullptr);
+
+    if (gxTex) {
+        GxTexUpdate(gxTex, 0, self->m_row, self->m_size, self->m_row + self->m_rowsPerUpdate, 1);
+    }
+
+    self->m_row += self->m_rowsPerUpdate;
+
+    if (self->m_row >= self->m_size) {
+        uint16_t frame = static_cast<uint16_t>(static_cast<int32_t>(self->m_animSpeed * self->m_animTime));
+
+        if (frame != self->m_animFrame) {
+            self->m_animFrame = frame;
+            self->m_texIndex = (self->m_texIndex - 1) & 1;
+        } else if (self->m_fullUpdate) {
+            self->m_texIndex = (self->m_texIndex - 1) & 1;
+        }
+
+        self->m_row = 0;
+    }
+
+    if (self->m_fullUpdate) {
+        self->m_rowsPerUpdate = rowsPerUpdate;
+        self->m_fullUpdate = 0;
+    }
+}
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64 only): the cloud picture's rows of a frame (a few thousand noise
+// samples, ~0.15 ms) are worked out on a thread of their own while the frame goes on; they are
+// sent to the graphics card, and the row counter moved on, when the clouds are next touched (the
+// next frame's update, a reset, a level-of-detail change), so in the same order as the original,
+// one frame later. WXL_CLOUD_THREAD=0 turns this off.
+namespace CloudJob {
+    static std::mutex              s_lock;
+    static std::condition_variable s_wake;
+    static bool                    s_started = false;
+    static bool                    s_work = false;     // rows handed over and not yet worked out
+    static bool                    s_pending = false;  // rows worked out (or being) whose upload is due
+    static DayNight::DNClouds*     s_self = nullptr;
+    static DNCloudOctave           s_octaves[5];
+    static uint32_t                s_permZ0 = 0, s_permZ1 = 0, s_rowsPerUpdate = 0, s_csr = 0;
+    static C3Vector                s_shade, s_sun, s_base, s_sunPos;
+    static float                   s_intensity = 1.0f;
+
+    static bool Enabled() {
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_CLOUD_THREAD") == 0 && got > 0 && value[0] == '0');
+        }
+        return s_enabled != 0;
+    }
+
+    static void Worker() {
+        std::unique_lock<std::mutex> lock(s_lock);
+        for (;;) {
+            s_wake.wait(lock, [] { return s_work; });
+            lock.unlock();
+            const uint32_t saved = _mm_getcsr();
+            _mm_setcsr(s_csr); // rounds as the main thread does
+            DNCloudRows(s_self, s_octaves, s_permZ0, s_permZ1, s_shade, s_sun, s_base, s_sunPos, s_intensity);
+            _mm_setcsr(saved);
+            lock.lock();
+            s_work = false;
+            s_wake.notify_all();
+        }
+    }
+
+    // Waits for the rows handed over and does what the original did after working them out.
+    static void Finish() {
+        if (!s_pending) {
+            return;
+        }
+        {
+            std::unique_lock<std::mutex> lock(s_lock);
+            s_wake.wait(lock, [] { return !s_work; });
+        }
+        s_pending = false;
+        DNCloudTail(s_self, s_rowsPerUpdate);
+    }
+
+    static void Kick(DayNight::DNClouds* self, const DNCloudOctave* octaves, uint32_t permZ0, uint32_t permZ1, const C3Vector& shade,
+                     const C3Vector& sun, const C3Vector& base, const C3Vector& sunPos, float intensity, uint32_t rowsPerUpdate) {
+        if (!s_started) {
+            std::thread(Worker).detach();
+            s_started = true;
+        }
+        {
+            std::lock_guard<std::mutex> lock(s_lock);
+            s_self = self;
+            std::memcpy(s_octaves, octaves, sizeof(s_octaves));
+            s_permZ0 = permZ0; s_permZ1 = permZ1;
+            s_shade = shade; s_sun = sun; s_base = base; s_sunPos = sunPos;
+            s_intensity = intensity;
+            s_rowsPerUpdate = rowsPerUpdate;
+            s_csr = _mm_getcsr();
+            s_work = true;
+            s_pending = true;
+        }
+        s_wake.notify_all();
+    }
+}
+#endif
+
 // VERIFY: 7ce3f2fa manual
 // OFFSET: 0x007EFD00
 void DayNight::DNClouds::UpdateTextureAnimation() {
-    struct Octave {
-        struct Corner {
-            float base;
-            float delta;
-        };
-
-        uint16_t x;
-        uint16_t y;
-        uint16_t z;
-        uint16_t dx;
-        uint16_t dy;
-        uint16_t unk0A;
-        uint16_t zInt0;
-        uint16_t yInt0;
-        uint16_t zInt1;
-        uint16_t xEnd;
-        uint16_t yInt1;
-        uint16_t zInt2;
-        float amplitude;
-        uint32_t perm[4];
-        Corner corner[4];
-        uint32_t xInt;
-        uint32_t cachedXInt;
-    };
+#if defined(WOWDECOMP_ARCH_64)
+    CloudJob::Finish();
+#endif
+    typedef DNCloudOctave Octave;
 
     DNInfo& info = DayNight::g_dnInfo;
 
@@ -1483,174 +1745,14 @@ void DayNight::DNClouds::UpdateTextureAnimation() {
     float intensity = 1.0f;
     this->SetupBumpMap(&shadeColor, &sunColor, &baseColor, &sunPos, &intensity);
 
-    float gradX = 0.0f;
-    float gradY = 0.0f;
-
-    for (uint32_t r = 0; r < this->m_rowsPerUpdate; r++) {
-        uint32_t row = this->m_row + r;
-        uint8_t* densities = this->m_densities.m_data + (row << this->m_shift);
-        CImVector* texels = this->m_texels.m_data + (row << this->m_shift);
-
-        for (uint32_t i = 0; i < this->m_octaves; i++) {
-            Octave& octave = octaves[i];
-            uint16_t y0 = octave.y >> 8;
-            octave.yInt0 = y0;
-            uint16_t y1 = (y0 + 1) & 0xFF;
-            octave.yInt1 = y1;
-            octave.perm[0] = s_cloudPerm[(permZ0 + y0) & 0xFF];
-            octave.perm[1] = s_cloudPerm[(permZ0 + y1) & 0xFF];
-            octave.perm[2] = s_cloudPerm[(permZ1 + y0) & 0xFF];
-            octave.perm[3] = s_cloudPerm[(permZ1 + y1) & 0xFF];
-            octave.cachedXInt = 0xFFFFFFFF;
-            octave.x = this->m_animFrame;
-        }
-
-        float prev = 0.0f;
-        float sum = 0.0f;
-        float rowPos = static_cast<float>(row);
-
-        for (uint32_t col = 0; col < this->m_size; col++) {
-            for (uint32_t i = 0; i < this->m_octaves; i++) {
-                Octave& octave = octaves[i];
-                uint32_t xInt = octave.x >> 8;
-                uint32_t xFrac = octave.x & 0xFF;
-                octave.xInt = xInt;
-
-                if (xInt != octave.cachedXInt) {
-                    octave.cachedXInt = xInt;
-
-                    float v0 = s_cloudNoise[s_cloudPerm[(octave.perm[0] + xInt) & 0xFF]];
-                    octave.corner[0].base = v0;
-                    octave.corner[0].delta = s_cloudNoise[s_cloudPerm[(octave.perm[0] + xInt + 1) & 0xFF]] - v0;
-
-                    float v1 = s_cloudNoise[s_cloudPerm[(octave.perm[1] + xInt) & 0xFF]];
-                    octave.corner[1].base = v1;
-                    octave.corner[1].delta = s_cloudNoise[s_cloudPerm[(octave.perm[1] + xInt + 1) & 0xFF]] - v1;
-
-                    float v2 = s_cloudNoise[s_cloudPerm[(octave.perm[2] + xInt) & 0xFF]];
-                    octave.corner[2].base = v2;
-                    octave.corner[2].delta = s_cloudNoise[s_cloudPerm[(octave.perm[2] + xInt + 1) & 0xFF]] - v2;
-
-                    float v3 = s_cloudNoise[s_cloudPerm[(octave.perm[3] + xInt) & 0xFF]];
-                    octave.corner[3].base = v3;
-                    octave.corner[3].delta = s_cloudNoise[s_cloudPerm[(octave.perm[3] + xInt + 1) & 0xFF]] - v3;
-                }
-
-                float fx = s_cloudFade[xFrac];
-                float fy = s_cloudFade[octave.y & 0xFF];
-                float a = octave.corner[0].delta * fx + octave.corner[0].base;
-                float b = octave.corner[2].delta * fx + octave.corner[2].base;
-                float c = octave.corner[1].delta * fx + octave.corner[1].base;
-                a = a + (c - a) * fy;
-                float d = octave.corner[3].delta * fx + octave.corner[3].base;
-                b = b + (d - b) * fy;
-                octave.x += octave.dx;
-                sum += (a + (b - a) * s_cloudFade[octave.z & 0xFF]) * octave.amplitude;
-
-                if (i == 2) {
-                    float scale = static_cast<float>(1 << (this->m_shift - 7));
-                    float* prevRow = &this->m_prevRow.m_data[col];
-                    gradX = (prev - sum) * scale;
-                    gradY = (*prevRow - sum) * scale;
-                    *prevRow = sum;
-                    prev = sum;
-                }
-            }
-
-            uint8_t level = static_cast<uint8_t>(CMath::fint_(sum * 64.0f + 128.0f));
-            int32_t index = level - this->m_density;
-            uint8_t alpha = index < 0 ? 0 : s_cloudSharpness[index];
-            densities[col] = alpha;
-
-            if (!alpha) {
-                if (col >= 1) {
-                    texels[col] = texels[col - 1];
-                    texels[col].a = alpha;
-                }
-            } else {
-                float sunX = sunPos.x - static_cast<float>(col);
-                float sunY = sunPos.y - rowPos;
-                float sunZ = sunPos.z;
-
-                uint8_t shadeLevel = ((static_cast<uint8_t>(0xFF - alpha)) >> 1) + 0x40;
-                float shade = shadeLevel * 0.0039215689f;
-                float red = shadeColor.x * shade + baseColor.x;
-                float green = shadeColor.y * shade + baseColor.y;
-                float blue = shadeColor.z * shade + baseColor.z;
-
-                float sunLengthSq = sunZ * sunZ + sunY * sunY + sunX * sunX;
-                uint32_t bits;
-                memcpy(&bits, &sunLengthSq, sizeof(bits));
-                bits = 0x5F3997BB - ((bits >> 1) & 0x3FFFFFFF);
-                float sunInvLength;
-                memcpy(&sunInvLength, &bits, sizeof(bits));
-
-                float normalLengthSq = gradY * gradY + gradX * gradX + 1.0f;
-                memcpy(&bits, &normalLengthSq, sizeof(bits));
-                bits = 0x5F3997BB - ((bits >> 1) & 0x3FFFFFFF);
-                float normalInvLength;
-                memcpy(&normalInvLength, &bits, sizeof(bits));
-
-                float dot = (sunZ + (gradX * sunX + gradY * sunY)) * (normalInvLength * sunInvLength);
-
-                if (dot > 0.0f) {
-                    dot *= intensity;
-                    red += sunColor.x * dot;
-                    green = sunColor.y * dot + green;
-                    blue = dot * sunColor.z + blue;
-                }
-
-                if (red > 1.0f) {
-                    red = 1.0f;
-                }
-
-                if (green > 1.0f) {
-                    green = 1.0f;
-                }
-
-                if (blue > 1.0f) {
-                    blue = 1.0f;
-                }
-
-                texels[col].r = static_cast<uint8_t>(CMath::fint_(red * 255.0f));
-                texels[col].g = static_cast<uint8_t>(CMath::fint_(green * 255.0f));
-                texels[col].b = static_cast<uint8_t>(CMath::fint_(blue * 255.0f));
-                texels[col].a = densities[col];
-            }
-
-            sum = 0.0f;
-        }
-
-        for (uint32_t i = 0; i < this->m_octaves; i++) {
-            octaves[i].y += octaves[i].dy;
-        }
+#if defined(WOWDECOMP_ARCH_64)
+    if (CloudJob::Enabled()) {
+        CloudJob::Kick(this, octaves, permZ0, permZ1, shadeColor, sunColor, baseColor, sunPos, intensity, rowsPerUpdate);
+        return;
     }
-
-    CGxTex* gxTex = TextureGetGxTex(this->m_textures[(this->m_texIndex - 1) & 1], 1, nullptr);
-
-    if (gxTex) {
-        GxTexUpdate(gxTex, 0, this->m_row, this->m_size, this->m_row + this->m_rowsPerUpdate, 1);
-    }
-
-    this->m_row += this->m_rowsPerUpdate;
-
-    if (this->m_row >= this->m_size) {
-        uint16_t frame = static_cast<uint16_t>(static_cast<int32_t>(this->m_animSpeed * this->m_animTime));
-
-        if (frame != this->m_animFrame) {
-            this->m_animFrame = frame;
-            this->m_texIndex = (this->m_texIndex - 1) & 1;
-        } else if (this->m_fullUpdate) {
-            this->m_texIndex = (this->m_texIndex - 1) & 1;
-        }
-
-        this->m_row = 0;
-    }
-
-    if (this->m_fullUpdate) {
-        this->m_rowsPerUpdate = rowsPerUpdate;
-        this->m_fullUpdate = 0;
-    }
+#endif
+    DNCloudRows(this, octaves, permZ0, permZ1, shadeColor, sunColor, baseColor, sunPos, intensity);
+    DNCloudTail(this, rowsPerUpdate);
 }
 
 // VERIFY: de50e0e5 manual
@@ -1989,6 +2091,9 @@ void DayNight::DNClouds::Update() {
 // VERIFY: d35f80ed manual
 // OFFSET: 0x007F1070
 void DayNight::ResetFogAccumulators(bool updateClouds) {
+#if defined(WOWDECOMP_ARCH_64)
+    CloudJob::Finish();
+#endif
     DayNight::g_dnInfo.m_interiorFogBlend = 0.0f;
     DayNight::g_dnInfo.m_interiorMapObjDef = nullptr;
     DayNight::g_dnInfo.m_interiorGroups.m_count = 0;
@@ -2284,6 +2389,9 @@ void DayNight::UpdateFog() {
 // VERIFY: cb3314a8 manual
 // OFFSET: 0x007F1B10
 void DayNight::DNClouds::SetLOD(uint32_t lod, uint32_t rowsPerUpdate) {
+#if defined(WOWDECOMP_ARCH_64)
+    CloudJob::Finish();
+#endif
     if (this->m_textures[0] || this->m_textures[1]) {
         if (this->m_textures[0]) {
             HandleClose(reinterpret_cast<HOBJECT>(this->m_textures[0]));
@@ -2377,6 +2485,9 @@ void DayNight::UnloadMap() {
     s_lightAllocator.Clear(typeid(LightRec).raw_name(), SLOG_OBJECT, 1);
 
     if (DayNight::g_forceFullUpdate) {
+#if defined(WOWDECOMP_ARCH_64)
+        CloudJob::Finish();
+#endif
         if (DayNight::g_clouds.m_textures[0]) {
             HandleClose(reinterpret_cast<HOBJECT>(DayNight::g_clouds.m_textures[0]));
         }

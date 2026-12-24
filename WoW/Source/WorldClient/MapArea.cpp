@@ -17,6 +17,13 @@
 #include "Engine/Source/Tempest/CMath.h"
 #include "WoW/Source/WorldClient/CChunkLiquid.h"
 #include "WarcraftXL/Seams.h"
+#include "WarcraftXL/FrameBreakdown.h"
+#include <vector>
+#if defined(WOWDECOMP_ARCH_64)
+#include "Engine/Source/Model2/M2WorkPool.h"
+#include "WoW/Source/WorldClient/SortTable.h"
+#include <xmmintrin.h>
+#endif
 
 void CMapArea::Destroy() {
 }
@@ -241,9 +248,198 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     return chunk;
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original (x64 only): testing the ground pieces near the view against it, spread over
+// the helper threads. At long view distances that is thousands of pieces a frame, each in its own
+// spot in memory, which made it one of the main thread's bigger costs. CMapArea::Update only lists
+// the blocks while CMap::PreUpdateAreas runs; Finish tests them all at once on the helper threads
+// (the tests only read the pieces and the view, and each piece's own distance is written by one
+// thread), then offers the visible pieces to the scene on the main thread, in the order the original
+// does. WXL_GROUND_JOBS=0 turns this off.
+namespace MapGroundJobs {
+    bool s_deferring = false;
+    std::vector<CMapChunk*> s_chunks;
+    std::vector<Block> s_blocks;
+
+    namespace {
+        enum : uint8_t { kChunkVisible = 1, kWaterMaybe = 2 };
+        std::vector<uint8_t> s_flags;
+        std::vector<C3Vector> s_corners;
+        std::vector<int8_t> s_bucket;   // the distance slice a visible piece joins (-1: too far)
+        uint32_t s_mxcsr = 0;           // the main thread's rounding, so the slices match its own
+        uint32_t s_chunkCount = 0;
+
+        // CWorldScene::AddMapChunkToRenderList's slice, without the linking.
+        int8_t BucketOf(const C3Vector& pos) {
+            int32_t bucket = 0;
+            float distance = pos.y * CWorldScene::camPlaneXY.n.y + pos.z * CWorldScene::camPlaneXY.n.z + pos.x * CWorldScene::camPlaneXY.n.x + CWorldScene::camPlaneXY.d;
+            if (distance <= 0.0f || (bucket = CMath::fint_(distance * CBDIVISOR - 0.5f)) < 64) {
+                return static_cast<int8_t>(bucket);
+            }
+            return -1;
+        }
+
+        // One slice: links its visible pieces in the same order the main thread would have. Each
+        // slice's list and the links of its own pieces are touched by this job alone.
+        void LinkSlice(uint32_t slice, void*) {
+            auto& list = CWorldScene::sortTable.m_table[slice].m_mapChunkList;
+            const int8_t want = static_cast<int8_t>(slice);
+            for (uint32_t k = 0; k < s_chunkCount; k++) {
+                if ((s_flags[k] & kChunkVisible) && s_bucket[k] == want) {
+                    list.LinkToTail(s_chunks[k]);
+                }
+            }
+        }
+
+        bool Enabled() {
+            static int s_enabled = -1;
+            if (s_enabled < 0) {
+                char value[8];
+                size_t got = 0;
+                s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_GROUND_JOBS") == 0 && got > 0 && value[0] == '0');
+            }
+            return s_enabled != 0;
+        }
+
+        // The tests of CWorldScene::AddMapChunk and the start of CMapChunk::CullAndBucketChunk, for
+        // one block; nothing is linked into the scene here.
+        void TestBlock(uint32_t blockIndex, void*) {
+            const uint32_t savedCsr = _mm_getcsr();
+            _mm_setcsr(s_mxcsr);
+            struct RestoreCsr { uint32_t v; ~RestoreCsr() { _mm_setcsr(v); } } restore{ savedCsr };
+            const Block& block = s_blocks[blockIndex];
+            CAaBox blockBox;
+            bool haveBox = false;
+
+            for (uint32_t i = 0; i < block.count; i++) {
+                CMapChunk* chunk = s_chunks[block.first + i];
+                const CAaBox* boxes[2] = { &chunk->m_bbox, &chunk->m_liquidBounds };
+                for (const CAaBox* box : boxes) {
+                    if (box == &chunk->m_liquidBounds && box->t.x < box->b.x) {
+                        continue;
+                    }
+                    if (!haveBox) {
+                        blockBox = *box;
+                        haveBox = true;
+                    } else {
+                        blockBox.b.Minimize(box->b);
+                        blockBox.t.Maximize(box->t);
+                    }
+                }
+            }
+
+            if (haveBox && CWorldScene::FrustumCull(&blockBox)) {
+                for (uint32_t i = 0; i < block.count; i++) {
+                    s_flags[block.first + i] = 0;
+                }
+                return;
+            }
+
+            for (uint32_t i = 0; i < block.count; i++) {
+                CMapChunk* chunk = s_chunks[block.first + i];
+                uint8_t flags = 0;
+
+                if (!CWorldScene::FrustumCull(&chunk->m_bbox)) {
+                    C3Vector nearest(0.0f, 0.0f, 0.0f);
+                    CWorldScene::GetNearestCornerToCamera(&chunk->m_bbox, &nearest);
+                    chunk->m_distToCamera = CWorldScene::camPlane.n.z * nearest.z + CWorldScene::camPlane.n.y * nearest.y + CWorldScene::camPlane.n.x * nearest.x + CWorldScene::camPlane.d;
+
+                    int32_t index = CMapChunk::cornerVertexIndex[CMapChunk::farCornerIndex];
+                    C3Vector corner;
+                    corner.x = CMapChunk::vertexList[index].x + chunk->m_topLeftCoords.x;
+                    corner.y = CMapChunk::vertexList[index].y + chunk->m_topLeftCoords.y;
+                    corner.z = chunk->m_height[index] + chunk->m_topLeftCoords.z;
+                    s_corners[block.first + i] = corner;
+                    s_bucket[block.first + i] = BucketOf(corner);
+                    flags |= kChunkVisible;
+                }
+
+                if (!(chunk->m_liquidBounds.t.x < chunk->m_liquidBounds.b.x) && !CWorldScene::FrustumCull(&chunk->m_liquidBounds)) {
+                    flags |= kWaterMaybe;
+                }
+
+                s_flags[block.first + i] = flags;
+            }
+        }
+    }
+
+    void Begin() {
+        s_chunks.clear();
+        s_blocks.clear();
+        s_deferring = Enabled();
+    }
+
+    void Finish() {
+        if (!s_deferring) {
+            return;
+        }
+        s_deferring = false;
+
+        const uint32_t chunkCount = static_cast<uint32_t>(s_chunks.size());
+        const uint32_t blockCount = static_cast<uint32_t>(s_blocks.size());
+        if (!blockCount) {
+            return;
+        }
+
+        if (s_flags.size() < chunkCount) {
+            s_flags.resize(chunkCount);
+            s_corners.resize(chunkCount);
+            s_bucket.resize(chunkCount);
+        }
+        s_mxcsr = _mm_getcsr();
+        s_chunkCount = chunkCount;
+
+        {
+        WXL_FRAME_SCOPE("Areas.GroundTests");
+        M2WorkPool::Pool* pool = M2WorkPool::Get();
+        if (pool && chunkCount >= 128) {
+            pool->Run(blockCount, &TestBlock, nullptr);
+            wxl::frame::Count("helper pool: ground-prep jobs the main thread did itself %", 100.0 * pool->CallerJobs() / blockCount);
+        } else {
+            for (uint32_t b = 0; b < blockCount; b++) {
+                TestBlock(b, nullptr);
+            }
+        }
+        }
+
+        WXL_FRAME_SCOPE("Areas.GroundToScene");
+        // The ground pieces go into their slices on the helper threads, one job a slice (each slice
+        // keeps the original order); the water stays here (other lists, rarely more than a few).
+        M2WorkPool::Pool* pool = M2WorkPool::Get();
+        const bool linkJobs = pool && chunkCount >= 128;
+        if (linkJobs) {
+            pool->Run(64, &LinkSlice, nullptr);
+        }
+        for (uint32_t k = 0; k < chunkCount; k++) {
+            if (!linkJobs && (s_flags[k] & kChunkVisible)) {
+                CWorldScene::AddMapChunkToRenderList(s_chunks[k], &s_corners[k]);
+            }
+            if (s_flags[k] & kWaterMaybe) {
+                s_chunks[k]->CullAndBucketChunk(); // repeats the water test, then buckets the water in view
+            }
+        }
+    }
+}
+
+#endif
+
 // VERIFY: b5606f47 manual
 // OFFSET: 0x007D6BF0
 void CMapArea::Update(int32_t addToScene, CiRect* chunkRect) {
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: at long view distances thousands of ground pieces sit near the view
+    // each frame but only a few dozen can be seen, and each was tested against the view on its own.
+    // Here the block's pieces are made ready first (as before), then the box around the whole
+    // block is tested once: if the block is out of view, so is every piece in it (the view test
+    // only says "out" when a box is wholly behind one side of the view), and the pieces are
+    // skipped. Otherwise each piece is offered to the scene exactly as before, in the same order.
+    const bool inView = addToScene && CWorldScene::InsideFrustumRect(chunkRect);
+    WXL_FRAME_SCOPE(inView ? "Areas.GroundInView" : "Areas.GroundOutOfView");
+    CMapChunk* ready[16 * 16];
+    uint32_t readyCount = 0;
+    CAaBox blockBox;
+    bool haveBox = false;
+#endif
     for (int32_t chunkY = chunkRect->minY; chunkY <= chunkRect->maxY; chunkY++) {
         int32_t localY = chunkY & MAP_CHUNK_INDEX_MASK;
 
@@ -259,10 +455,32 @@ void CMapArea::Update(int32_t addToScene, CiRect* chunkRect) {
                     chunk = *slot;
                 }
 
+#if defined(WOWDECOMP_ARCH_64)
+                if (inView && readyCount < 16 * 16) {
+                    ready[readyCount++] = chunk;
+                    if (MapGroundJobs::s_deferring) {
+                        continue; // the helper threads work out the block's box
+                    }
+                    const CAaBox* boxes[2] = { &chunk->m_bbox, &chunk->m_liquidBounds };
+                    for (const CAaBox* box : boxes) {
+                        if (box == &chunk->m_liquidBounds && box->t.x < box->b.x) {
+                            continue; // no water in this piece
+                        }
+                        if (!haveBox) {
+                            blockBox = *box;
+                            haveBox = true;
+                        } else {
+                            blockBox.b.Minimize(box->b);
+                            blockBox.t.Maximize(box->t);
+                        }
+                    }
+                }
+#else
                 if (addToScene && CWorldScene::InsideFrustumRect(chunkRect)) {
                     CWorldScene::AddMapChunk(chunk);
                     chunk->CullAndBucketChunk();
                 }
+#endif
             } else {
                 CMapChunk* chunk = this->m_mapChunks[MAP_CHUNKS_PER_AREA_AXIS * localY + localX];
 
@@ -274,6 +492,40 @@ void CMapArea::Update(int32_t addToScene, CiRect* chunkRect) {
             }
         }
     }
+
+#if defined(WOWDECOMP_ARCH_64)
+    if (readyCount == 0) {
+        return;
+    }
+
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count("ground pieces near the view", static_cast<double>(readyCount));
+#endif
+
+    if (MapGroundJobs::s_deferring) {
+        // Tested on the helper threads at the end of CMap::PreUpdateAreas, then offered to the
+        // scene there, in this same order.
+        MapGroundJobs::Block block;
+        block.first = static_cast<uint32_t>(MapGroundJobs::s_chunks.size());
+        block.count = readyCount;
+        MapGroundJobs::s_chunks.insert(MapGroundJobs::s_chunks.end(), ready, ready + readyCount);
+        MapGroundJobs::s_blocks.push_back(block);
+        return;
+    }
+
+    if (haveBox && CWorldScene::FrustumCull(&blockBox)) {
+        return; // the whole block is out of view
+    }
+
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count("ground pieces checked against the view", static_cast<double>(readyCount));
+#endif
+
+    for (uint32_t i = 0; i < readyCount; i++) {
+        CWorldScene::AddMapChunk(ready[i]);
+        ready[i]->CullAndBucketChunk();
+    }
+#endif
 }
 
 // VERIFY: 1e0fb652 manual

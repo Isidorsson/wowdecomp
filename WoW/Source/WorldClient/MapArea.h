@@ -140,4 +140,20 @@ class CMapAreaMed : public CMapBaseObj {
     /* 0024 */ uint8_t unused_0024[33368];
 };
 
+#if defined(WOWDECOMP_ARCH_64)
+#include <vector>
+// Ground pieces near the view tested on the helper threads (MapArea.cpp); x64 only.
+namespace MapGroundJobs {
+    struct Block {
+        uint32_t first; // its first piece in s_chunks
+        uint32_t count;
+    };
+    extern bool s_deferring;
+    extern std::vector<CMapChunk*> s_chunks;
+    extern std::vector<Block> s_blocks;
+    void Begin();  // CMap::PreUpdateAreas, before its areas are updated
+    void Finish(); // and after: tests them all, then offers the visible ones to the scene in order
+}
+#endif
+
 #endif

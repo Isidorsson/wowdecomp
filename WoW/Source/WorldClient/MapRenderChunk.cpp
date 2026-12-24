@@ -26,6 +26,7 @@
 #include "WoW/Source/WorldClient/MapLight.h"
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/World.h"
+#include "WarcraftXL/FrameBreakdown.h"
 #if defined(_MSC_VER)
 #include <malloc.h>
 #else
@@ -625,6 +626,13 @@ void CMapRenderChunk::UpdatePools() {
 void CMapRenderChunk::RenderPrepBufs(CGxBuf* vertexBuf, CGxBuf* indexBuf) {
     int32_t vertexReady = vertexBuf->m_hasData && vertexBuf->m_valid;
     int32_t indexReady = indexBuf->m_hasData && indexBuf->m_valid;
+#if WXL_FRAME_ENABLED
+    // Stage 1.5: a ground piece's vertices and indices written again (new buffer, or streaming).
+    WXL_FRAME_SCOPE("Ground.BuildVertices");
+    if (!vertexReady) {
+        wxl::frame::Count("ground: pieces whose vertices were rebuilt", 1.0);
+    }
+#endif
 
     if (!vertexReady) {
         C3Vector offset;
@@ -675,6 +683,11 @@ void CMapRenderChunk::RenderPrepBufs(CGxBuf* vertexBuf, CGxBuf* indexBuf) {
 // VERIFY: 28de08e7 manual
 // OFFSET: 0x007D0420
 void CMapRenderChunk::UseStreamingBufs() {
+#if WXL_FRAME_ENABLED
+    // Stage 1.5: no buffer of its own (the pool had none free): built again this frame.
+    WXL_FRAME_SCOPE("Ground.StreamingBufs");
+    wxl::frame::Count("ground: pieces drawn from streaming buffers (no buffer free)", 1.0);
+#endif
     uint32_t stride = CMapRenderChunk::s_gxBufVertexFormat == GxVBF_PNC ? sizeof(CGxVertexPNC) : sizeof(CGxVertexPN);
     uint32_t vertexCount = s_streamVertexCount;
     uint32_t indexCount = s_streamIndexCount;
@@ -778,6 +791,9 @@ void CMapRenderChunk::RenderSolidVertexPixelShader() {
 void CMapRenderChunk::RenderPrep() {
     if (!this->m_chunkBuf) {
         this->m_chunkBuf = CMapRenderChunk::AllocBuf(this->m_unkFlags & BATCH_FLAGS::BATCH_PAIR_MASK, this);
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count(this->m_chunkBuf ? "ground: buffers taken from the pool" : "ground: buffer wanted, pool empty", 1.0);
+#endif
     }
 
     if (this->m_chunkBuf) {
@@ -1932,6 +1948,11 @@ void CMapRenderChunk::AllocLayerTextures() {
         int32_t haveMip = (flags & RENDER_FLAGS::FLAG_BLEND_MIP1) != 0;
 
         if ((flags & RENDER_FLAGS::FLAG_LAYER_TEXTURES_DIRTY) || wantMip != haveMip) {
+#if WXL_FRAME_ENABLED
+            // Stage 1.5: the blend texture made again (new layers, or the near/far size changed).
+            WXL_FRAME_SCOPE("Ground.BlendTextures");
+            wxl::frame::Count((flags & RENDER_FLAGS::FLAG_LAYER_TEXTURES_DIRTY) ? "ground: blend textures made (new layers)" : "ground: blend textures remade (near/far size)", 1.0);
+#endif
             this->m_renderFlags = flags & ~RENDER_FLAGS::FLAG_BLEND_MIP1;
 
             if (this->m_renderFlags & RENDER_FLAGS::FLAG_REQUEST_BLEND_MIP1) {

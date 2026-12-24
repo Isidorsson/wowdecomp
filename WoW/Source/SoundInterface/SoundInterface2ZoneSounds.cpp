@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include "WarcraftXL/Profile.h"
 #include "WoW/Source/SoundInterface/SoundInterface2ZoneSounds.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -574,6 +575,7 @@ SI2ZoneSound::SI2ZoneSound() {
 // VERIFY: d03f2e4b manual
 // OFFSET: 0x004C9910
 int32_t SI2::ZoneSoundsUpdate(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.ZoneSounds"); // zone music and ambience
     AMBIENCE timeOfDay = g_clientGameTime.IsDaytime() ? AMB_DAY : AMB_NIGHT;
 
     if (s_zoneSoundTimeOfDay != timeOfDay) {

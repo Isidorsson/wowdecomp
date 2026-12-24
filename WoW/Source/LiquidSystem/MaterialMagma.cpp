@@ -1,3 +1,4 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Liquid.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
@@ -96,7 +97,7 @@ void Liquid::CMaterialMagma::Render(Liquid::IEnvironment* environment, Liquid::I
     Liquid::SetShaderTransforms(cameraPos, geomFactory->SetTransform(const_cast<C44Matrix*>(transform)) ? matrix : *transform);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     Liquid::SetShaderLighting(lighting);
 
     C2Vector speed;
@@ -119,7 +120,7 @@ void Liquid::CMaterialMagma::Render(Liquid::IEnvironment* environment, Liquid::I
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PCT, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PCT, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PCT);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);
@@ -151,7 +152,7 @@ void Liquid::CMaterialMagmaFFP::Render(Liquid::IEnvironment* environment, Liquid
     GxXformSet(GxXform_World, world);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     lighting.SetupGxLights(&cameraPos);
     g_theGxDevicePtr->RsSet(GxRs_Lighting, 0);
     lighting.SetupGxFog();
@@ -172,7 +173,7 @@ void Liquid::CMaterialMagmaFFP::Render(Liquid::IEnvironment* environment, Liquid
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PCT, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PCT, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PCT);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);

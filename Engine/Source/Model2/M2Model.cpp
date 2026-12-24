@@ -12,6 +12,11 @@
 #else
 #include <alloca.h>
 #endif
+#include "Engine/Source/Model2/M2WorkPool.h"
+#include <algorithm>
+#include <thread>
+#include <vector>
+#include "WarcraftXL/Profile.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Base/Handle.h"
@@ -451,10 +456,33 @@ int32_t CM2Model::IsBatchDoodadCompatible(M2Batch* batch) {
         if (!lighting || !lighting->m_lightCount) {
             return 1;
         }
+
+#if defined(WOWDECOMP_ARCH_64)
+        // Not in the original: a doodad lit by nearby lights (torches, braziers) may be drawn together
+        // with copies lit by exactly the same lights; CM2Scene::SortDoodad keeps the others apart.
+        if (M2LitDoodadBatching()) {
+            return 1;
+        }
+#endif
     }
 
     return 0;
 }
+
+#if defined(WOWDECOMP_ARCH_64)
+// Drawing identical doodads that share their nearby lights in one go (x64 only, not in the original).
+// The original never combines a doodad that any nearby light touches, so indoor places full of
+// torches (Warsong Hold, Undercity) draw every copy on its own. WXL_LIT_DOODADS=0 gives that back.
+bool M2LitDoodadBatching() {
+    static int s_enabled = -1;
+    if (s_enabled < 0) {
+        char value[8];
+        size_t got = 0;
+        s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_LIT_DOODADS") == 0 && got > 0 && value[0] == '0');
+    }
+    return s_enabled != 0;
+}
+#endif
 
 // VERIFY: 4aed42f9 auto
 // OFFSET: 0x008245B0
@@ -2636,13 +2664,17 @@ void CM2Model::AnimateST() {
         emitter->SetDataEnabled(ribbon->m_visibilityTrack.m_currentValue != 0);
 
         if (this->m_runtimeFlags & M2_FLAGS::M2_WORLD_TRANSFORM_VALID) {
+            WXL_FRAME_SCOPE("Anim.RibbonSim"); // moving one ribbon trail
             emitter->SetPos(transform, C3Vector(0.0f, 0.0f, 0.0f), this->m_frameOfReference);
             emitter->Update(deltaTime, ribbon->m_visibilityTrack.m_currentValue == 0);
         }
     }
 
-    for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
-        this->AnimateParticleST(deltaTime, i);
+    if (data->m_particles.m_count) {
+        WXL_FRAME_HOT("Anim.ParticleSim"); // moving the particles of this model
+        for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
+            this->AnimateParticleST(deltaTime, i);
+        }
     }
 
     if (this->m_runtimeFlags & M2_FLAGS::M2_DRAW_ENABLED) {
@@ -5815,6 +5847,91 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
     this->m_frameStamp = this->m_scene->m_frameStamp;
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+namespace {
+    struct ParticleMoveJob {
+        CParticleEmitter2* emitter;
+        const C44Matrix*   frame;
+        C44Matrix          transform;
+        C3Vector           viewPos;
+        float              deltaTime;
+    };
+
+    std::vector<ParticleMoveJob> s_moveJobs;
+    std::vector<CParticleEmitter2*> s_moveCheck;
+    bool s_moveCollecting = false;
+    int s_moveDepth = 0; // only the outermost Begin/Finish pair collects
+    std::thread::id s_moveThread;
+
+    bool ParticleMoveEnabled() {
+        static int s_enabled = -1;
+        if (s_enabled < 0) {
+            char value[8];
+            size_t got = 0;
+            s_enabled = !(getenv_s(&got, value, sizeof(value), "WXL_PARTICLE_MOVE_THREADS") == 0 && got > 0 && value[0] == '0');
+        }
+        return s_enabled != 0;
+    }
+
+    void RunParticleMove(uint32_t index, void*) {
+        ParticleMoveJob& job = s_moveJobs[index];
+        job.emitter->Update(job.deltaTime, job.transform, job.viewPos, job.frame);
+    }
+}
+
+bool M2ParticleMoveDefer(CParticleEmitter2* emitter, float deltaTime, const C44Matrix& transform, const C3Vector& viewPos, const C44Matrix* frame) {
+    if (!s_moveCollecting || std::this_thread::get_id() != s_moveThread || !emitter->CanUpdateOnAnyThread()) {
+        return false;
+    }
+
+    s_moveJobs.push_back({ emitter, frame, transform, viewPos, deltaTime });
+    return true;
+}
+
+void M2ParticleMoveBegin() {
+    if (s_moveDepth++ > 0) {
+        return;
+    }
+
+    s_moveJobs.clear();
+    s_moveCollecting = ParticleMoveEnabled() && M2WorkPool::Get() != nullptr;
+    s_moveThread = std::this_thread::get_id();
+}
+
+void M2ParticleMoveFinish() {
+    if (--s_moveDepth > 0 || !s_moveCollecting) {
+        return;
+    }
+
+    s_moveCollecting = false;
+    const uint32_t total = static_cast<uint32_t>(s_moveJobs.size());
+
+    if (!total) {
+        return;
+    }
+
+    WXL_CORE_ZONE("Anim.ParticleMoveThreads"); // the queued particles, moved on the helper threads
+
+    // An emitter queued twice in one frame must be moved twice in order: then all are moved here, in order.
+    s_moveCheck.resize(total);
+    for (uint32_t i = 0; i < total; i++) {
+        s_moveCheck[i] = s_moveJobs[i].emitter;
+    }
+    std::sort(s_moveCheck.begin(), s_moveCheck.end());
+    const bool twice = std::adjacent_find(s_moveCheck.begin(), s_moveCheck.end()) != s_moveCheck.end();
+
+    if (twice || total < 8) {
+        for (uint32_t i = 0; i < total; i++) {
+            RunParticleMove(i, nullptr);
+        }
+    } else {
+        M2WorkPool::Get()->Run(total, &RunParticleMove, nullptr);
+    }
+
+    s_moveJobs.clear();
+}
+#endif
+
 // VERIFY: a2d095a0 manual
 // OFFSET: 0x008309C0
 void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
@@ -5926,6 +6043,13 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
     static C44Matrix s_emitterRotation(0.0f, 1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
     transform = s_emitterRotation * transform;
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: plain emitters are queued and moved together on the helper threads.
+    // They make no particle models, so the loop below would do nothing for them.
+    if (M2ParticleMoveDefer(emitter, deltaTime, transform, *reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0), this->m_frameOfReference)) {
+        return;
+    }
+#endif
     emitter->Update(deltaTime, transform, *reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0), this->m_frameOfReference);
 
     uint32_t modelCount = emitter->GetNumParticleModels();

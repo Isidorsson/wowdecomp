@@ -19,6 +19,7 @@
 #include "Engine/Source/Tempest/CRandom.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "WarcraftXL/Points.h"
+#include "WarcraftXL/Profile.h"
 
 // STATIC: 0x00D3FCE8
 CM2ModelHeap* g_modelPool;
@@ -246,6 +247,7 @@ void CM2Cache::Destroy() {
 // OFFSET: 0x0081C390
 CM2Shared* CM2Cache::CreateShared(const char* name, uint32_t flags) {
     WXL_POINT_1(this, name, flags); // wxl.point
+    WXL_CORE_ZONE("M2.CreateShared");
     char path[260];
     SStrCopy(path, name, sizeof(path));
     SStrLower(path);

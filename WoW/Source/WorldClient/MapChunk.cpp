@@ -1075,6 +1075,14 @@ void CMapChunk::UpdateLights() {
 // VERIFY: c9630247 manual
 // OFFSET: 0x007CFB10
 void CMapChunk::ClipBufferUpdate() {
+#if defined(WOWDECOMP_ARCH_64)
+    if (this->m_x64Occ && this->m_x64OccFrame == CWorldScene::s_x64CullPass) {
+        const CWorldOcclusion::ProjectedChunk* lines = static_cast<const CWorldOcclusion::ProjectedChunk*>(this->m_x64Occ);
+        CWorldOcclusion::ApplyChunk(lines[0]);
+        CWorldOcclusion::ApplyChunk(lines[1]);
+        return;
+    }
+#endif
     uint32_t indices[TERRAIN_VERTICES_PER_CHUNK_AXIS];
     uint32_t base = 0;
 

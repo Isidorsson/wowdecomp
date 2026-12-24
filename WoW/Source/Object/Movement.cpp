@@ -1,9 +1,11 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Movement.h"
 #include "WoW/Source/Object/Types.h"
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <new>
+#include <unordered_map>
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
@@ -5389,17 +5391,107 @@ void CMovement_C::MoveUnits(uint32_t time, uint32_t lastUpdateTime) {
 
     CMovement_C* mover = globals->m_movers.Head();
 
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: units far from the player are moved less often (30 times a second from
+    // 50 yards, 20 from 100). Their movement is stepped by time from their own last update, so they
+    // end up exactly where they would have been; only how often they are redrawn moving changes.
+    static int s_farEnabled = -1;
+    if (s_farEnabled < 0) {
+        char value[8];
+        size_t got = 0;
+        s_farEnabled = !(getenv_s(&got, value, sizeof(value), "WXL_FAR_UPDATES") == 0 && got > 0 && value[0] == '0');
+    }
+
+    static std::unordered_map<CMovement_C*, uint32_t> s_lastMoved; // units skipped last time: when they last moved
+    static uint32_t s_generation = 0;
+    static std::unordered_map<CMovement_C*, uint32_t> s_seen;
+    s_generation++;
+
+    C3Vector playerPos(0.0f, 0.0f, 0.0f);
+    bool havePlayer = false;
+
+    if (s_farEnabled) {
+        CGObject_C* player = ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPE_UNIT, __FILE__, __LINE__);
+
+        if (player) {
+            playerPos = player->GetPosition();
+            havePlayer = true;
+        }
+    }
+#endif
+
     while (mover) {
         CMovement_C* next = globals->m_movers.Next(mover);
 
+#if defined(WOWDECOMP_ARCH_64)
+        if (havePlayer && !(mover->m_flags & MOVEMENTFLAG_SPLINE_ENABLED)) {
+            auto found = s_lastMoved.find(mover);
+            const uint32_t last = found == s_lastMoved.end() ? lastUpdateTime : found->second;
+            bool skip = false;
+
+            if (mover->m_unit->m_obj->m_guid != CGUnit_C::s_activeMover && !(mover->m_flags & MOVEMENTFLAG_ONTRANSPORT)) {
+                const C3Vector at = mover->m_unit->GetPosition();
+                const float dx = at.x - playerPos.x;
+                const float dy = at.y - playerPos.y;
+                const float dz = at.z - playerPos.z;
+                const float distSq = dx * dx + dy * dy + dz * dz;
+                const uint32_t every = distSq > 100.0f * 100.0f ? 50 : (distSq > 50.0f * 50.0f ? 33 : 0);
+                skip = every && static_cast<int32_t>(time - last) < static_cast<int32_t>(every);
+            }
+
+            if (skip) {
+#if WXL_FRAME_ENABLED
+                wxl::frame::Count("far units left for a later frame", 1.0);
+#endif
+                s_lastMoved[mover] = last;
+                s_seen[mover] = s_generation;
+                mover = next;
+                continue;
+            }
+
+            if (found != s_lastMoved.end()) {
+                s_lastMoved.erase(found);
+            }
+
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("units moved by physics", 1.0);
+#endif
+            WXL_FRAME_SCOPE("Move.Physics"); // a unit moved step by step with collision
+            mover->ExecuteMovement(time, last);
+            mover = next;
+            continue;
+        }
+#endif
+
         if (mover->m_flags & MOVEMENTFLAG_SPLINE_ENABLED) {
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("units moving along server paths", 1.0);
+#endif
+            WXL_FRAME_SCOPE("Move.AlongPath"); // a creature walking a path the server gave it
             mover->SkipTime(time - lastUpdateTime);
         } else {
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("units moved by physics", 1.0);
+#endif
+            WXL_FRAME_SCOPE("Move.Physics"); // a unit moved step by step with collision (players, falling, swimming)
             mover->ExecuteMovement(time, lastUpdateTime);
         }
 
         mover = next;
     }
+
+#if defined(WOWDECOMP_ARCH_64)
+    // Forget units that left the list (they may be freed, and the memory reused by another unit).
+    for (auto it = s_lastMoved.begin(); it != s_lastMoved.end();) {
+        auto seen = s_seen.find(it->first);
+        if (seen == s_seen.end() || seen->second != s_generation) {
+            it = s_lastMoved.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    s_seen.clear();
+#endif
 }
 
 // VERIFY: 1ce66aca manual

@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
@@ -206,12 +207,16 @@ static int32_t OnPaint(const void* data, void* param) {
                     GxXformSetProjection(proj);
                 }
 
+                WXL_FRAME_SCOPE("Paint.Layer"); // one screen layer: the game and its interface, the console, the cursor
                 layer->m_paintFunc(layer->m_param, &layer->m_rect, &layer->m_visible, s_elapsedSec);
             }
         }
 
         GxXformSetViewport(minX, maxX, minY, maxY, minZ, maxZ);
+        {
+        WXL_FRAME_SCOPE("Paint.Fonts"); // preparing letters of text shown this frame
         GxuFontUpdate();
+        }
 
         if (!s_noPresent) {
             if (s_screenshotCallback) {

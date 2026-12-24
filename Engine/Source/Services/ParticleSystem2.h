@@ -184,7 +184,11 @@ class CParticleEmitter2 {
     static uint8_t s_noIndexBuffer;
     static CSortableParticleQueue s_pq;
     static float s_rndTable[CParticleEmitter2::RND_TABLE_SIZE];
+#if defined(WOWDECOMP_ARCH_64)
+    static thread_local float s_viewDist; // per thread: emitters are moved on several threads at once
+#else
     static float s_viewDist;
+#endif
 
     // Not in the original: set around the draw of an emitter of several textures (Engine/Source/Model2/M2ParticleLayers.h).
     // While layers is set, RenderParticles builds its own buffer in format PNCT2, the second texture's coordinates in
@@ -304,6 +308,12 @@ class CParticleEmitter2 {
     int32_t RenderParticle(CParticle2_Model& particle, const C44Matrix* frameOfReference);
     void RenderParticles(const C44Matrix* frameOfReference, void* buffer);
     void RenderParticlesPrep(const C44Matrix* frameOfReference, const C44Matrix& view);
+#if defined(WOWDECOMP_ARCH_64)
+    bool CanPrepareVertices();
+    bool CanUpdateOnAnyThread();
+    uint32_t PreparedVertexBytes();
+    void PrepareVertices(const C44Matrix* frameOfReference, const C44Matrix& view, void* buffer);
+#endif
     void SetChooseRandomTexture(int32_t choose);
     void SetFollowParams(float speed1, float scale1, float speed2, float scale2);
     void SetMaterial(const CParticleMat& material, CTexture* texture);

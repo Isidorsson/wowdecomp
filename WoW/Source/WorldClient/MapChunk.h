@@ -110,6 +110,12 @@ class CMapChunk : public CMapBaseObj {
     /* 013C */ CWSoundEmitter* m_soundEmitters;
     /* 0140 */ CBitArray m_deepBits;
     /* 014C */ CBitArray m_fishableBits;
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: this piece's clip-buffer lines, worked out on a helper thread during
+    // this frame's culling (CullSortTable), valid while m_x64OccFrame is that pass's number.
+    const void* m_x64Occ = nullptr;
+    uint32_t    m_x64OccFrame = 0;
+#endif
 
     virtual void SelectLights(CM2Lighting* lighting);
 

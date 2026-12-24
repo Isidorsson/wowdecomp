@@ -1,3 +1,4 @@
+#include "WarcraftXL/FrameBreakdown.h"
 #include "Liquid.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -216,7 +217,7 @@ void Liquid::CMaterialProcWater::Render(Liquid::IEnvironment* environment, Liqui
     batch.m_maxIndex = 0;
 
     bool identity = geomFactory->SetTransform(const_cast<C44Matrix*>(transform));
-    geomFactory->GetBuffers(GxVBF_PT2, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PT2, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PT2);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
 
@@ -239,7 +240,7 @@ void Liquid::CMaterialProcWater::Render(Liquid::IEnvironment* environment, Liqui
     Liquid::SetShaderTransforms(cameraPos, identity ? matrix : *transform);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     Liquid::SetShaderLighting(lighting);
     Liquid::SetProcWaterLighting(lighting);
 
@@ -364,7 +365,7 @@ void Liquid::CMaterialProcWaterFFP::Render(Liquid::IEnvironment* environment, Li
     GxXformSet(GxXform_World, world);
 
     CM2Lighting lighting(*bounds);
-    environment->SelectLights(&lighting);
+    { WXL_FRAME_HOT("Water.Lights"); environment->SelectLights(&lighting); } // which lights shine on the water
     lighting.SetupGxLights(&cameraPos);
     lighting.SetupGxFog();
 
@@ -393,7 +394,7 @@ void Liquid::CMaterialProcWaterFFP::Render(Liquid::IEnvironment* environment, Li
     batch.m_count = 0;
     batch.m_minIndex = 0;
     batch.m_maxIndex = 0;
-    geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch);
+    { WXL_FRAME_HOT("Water.Geometry"); geomFactory->GetBuffers(GxVBF_PNCT2, &vertexBuf, &indexBuf, &batch); } // the surface made into vertices
     GxPrimVertexPtr(vertexBuf, GxVBF_PNCT2);
     g_theGxDevicePtr->PrimIndexPtr(indexBuf);
     g_theGxDevicePtr->Draw(&batch, 1);

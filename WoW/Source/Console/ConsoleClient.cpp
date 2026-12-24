@@ -5,6 +5,7 @@
 #include <malloc.h>
 #include <new>
 #include <typeinfo>
+#include "WarcraftXL/FrameBreakdown.h"
 #include "ConsoleClient.h"
 #include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/Base/Handle.h"
@@ -1002,6 +1003,7 @@ done:
 // VERIFY: f39b7102 manual
 // OFFSET: 0x007659C0
 static int32_t OnIdle(const void* data, void* param) {
+    WXL_FRAME_SCOPE("Idle.Console");
     float finalPos = s_active ? 1.0f - s_consoleHeight : 1.0f;
 
     if (finalPos > 1.0f) {

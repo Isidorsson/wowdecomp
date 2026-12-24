@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "Player_C.h"
 #include "WoW/Source/Game/GameClient/tables.h"
 #include "WoW/Common/Types.h"
@@ -8373,6 +8374,7 @@ void CGPlayer_C::MeleeModeEnter(const WOWGUID& target) {
 // VERIFY: d5f87a32 manual
 // OFFSET: 0x006E2BE0
 int32_t CGPlayer_C::AutoCombatModeEventHandler(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.AutoAttack"); // auto-attack checks
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
     if (!player) {

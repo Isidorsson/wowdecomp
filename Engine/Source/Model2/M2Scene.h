@@ -121,6 +121,15 @@ class CM2Scene {
     void AdvanceTime(uint32_t delta);
     void AllocateSpaceForHitList();
     int32_t Animate(const C3Vector& cameraPos);
+    // Not in the original: Animate in parts (see M2Scene.cpp).
+    void AnimatePrepare(const C3Vector& cameraPos);
+    void AnimateBones();
+    int32_t AnimateRest();
+#if defined(WOWDECOMP_ARCH_64)
+    static bool AnimateOverlapEnabled();
+    bool AnimateKick(const C3Vector& cameraPos);
+    int32_t AnimateFinish();
+#endif
     void BeginHitTest();
     int32_t ComputeRayDirAndLen(const C3Vector& start, const C3Vector& end, float t, float* length, C3Vector* dir);
     CM2Model* CreateModel(const char* fileName, uint32_t flags);

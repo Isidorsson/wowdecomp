@@ -4,8 +4,8 @@
 // call taken from whichever model comes first. The client's key covers fog and sun colours, but not the point lights
 // or the other inputs SetupLighting uploads: sun direction, the interior and shadow flags, and whether fog is enabled.
 // Models differing only there would share a group and be lit as the first one. CM2Model::IsBatchDoodadCompatible
-// already keeps point-lit models out of groups, so today the sun, flag and fog inputs are what separate groups; the
-// lights are part of the key anyway so a group stays correct if lit models are ever allowed in. Behaviour follows
+// lets point-lit models into groups on x64 (M2LitDoodadBatching, WXL_LIT_DOODADS), and the lights in this key keep
+// models lit by different ones apart. Behaviour follows
 // wxl-modern-m2 (render/InstanceLights.hpp, MapLightInstances); the code is this project's own.
 
 #ifndef ENGINE_SOURCE_MODEL2_M2INSTANCELIGHTS_H

@@ -7,8 +7,85 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WarcraftXL/Profile.h"
+#include "WarcraftXL/LoadReport.h"
+
+#if defined(WOWDECOMP_ARCH_64)
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+
+// Slow-loading log (Logs/LoadStutter.log): every loading step on the main thread that is long
+// enough to show as a stutter, with the file's name. Plain text, readable without any tool.
+namespace LoadStutter {
+    constexpr double kSlowFileMs  = 4.0; // one file finished (parsed, built) on the main thread
+    constexpr double kSlowWaitMs  = 2.0; // the main thread stopped to wait for one file
+    constexpr double kSlowFrameMs = 8.0; // all the loading work of one frame together
+
+    inline double NowMs() {
+        using namespace std::chrono;
+        return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+    }
+
+    inline void Write(const char* kind, double ms, const char* what) {
+        FILE* s_file = wxl::load::File(); // shared with the loading report (LoadReport.h)
+        if (!s_file) {
+            return;
+        }
+        auto now = std::chrono::system_clock::now();
+        std::time_t secs = std::chrono::system_clock::to_time_t(now);
+        int msPart = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+        std::tm local{};
+        localtime_s(&local, &secs);
+        std::fprintf(s_file, "%02d:%02d:%02d.%03d  %-5s %7.2f  %s\n", local.tm_hour, local.tm_min, local.tm_sec, msPart, kind, ms, what ? what : "");
+        std::fflush(s_file);
+    }
+}
+#define LOAD_STUTTER_ENABLED 1
+
+// Faster file reading (x64 only). The original reads every file on ONE background thread, so a
+// small file the game is stopped for can sit behind a big one, and both sides check for work only
+// once a millisecond (sleep, look, sleep). Here:
+//   - several reader threads share the disk queue, so files are read side by side;
+//   - a reader is woken the moment a file is asked for, and the main thread the moment a file is
+//     read, instead of each sleeping a millisecond between looks.
+// WXL_FILE_READERS=1 gives back the original single reader (the waking still applies).
+#include <cstdlib>
+#include <thread>
+#include "Engine/Source/Storm/Source/SLock.h"
+
+namespace FastRead {
+    constexpr uint32_t kMaxReaders = 8;
+
+    SEvent s_workEvent(0, 0); // a file was queued (wakes one idle reader)
+    SEvent s_readEvent(0, 0); // a file was read (wakes the main thread if it is waiting)
+
+    inline uint32_t ReaderCount() {
+        char value[16];
+        size_t got = 0;
+        if (getenv_s(&got, value, sizeof(value), "WXL_FILE_READERS") == 0 && got > 0) {
+            const int wanted = std::atoi(value);
+            if (wanted >= 1) {
+                return wanted > static_cast<int>(kMaxReaders) ? kMaxReaders : static_cast<uint32_t>(wanted);
+            }
+        }
+        const uint32_t cores = std::thread::hardware_concurrency();
+        const uint32_t readers = cores / 4; // leave the other cores to the game and the renderer
+        return readers < 2 ? 2 : (readers > 4 ? 4 : readers);
+    }
+}
+#define FAST_READ_ENABLED 1
+#else
+#define LOAD_STUTTER_ENABLED 0
+#define FAST_READ_ENABLED 0
+#endif
 
 // STATIC: 0x00AC3438
+#if WXL_LOAD_ENABLED
+// Taken while the program starts (static data set-up), for the STARTUP line of the loading report.
+static const double s_wxlLaunchMs = wxl::load::LaunchMs();
+#endif
+
 static const char* s_asyncQueueNames[3] = { "Disk Queue", "Net Geometry Queue", "Net Texture Queue" };
 
 // STATIC: 0x00AC3444
@@ -123,7 +200,12 @@ void AsyncFileReadUnloadPostList() {
 // VERIFY: acd49bbd manual
 // OFFSET: 0x004B9B20
 int32_t AsyncFileReadPollHandler(const void* data, void* param) {
+    WXL_CORE_ZONE("Loading.FinishFiles");
     uint32_t start = OsGetAsyncTimeMs();
+#if LOAD_STUTTER_ENABLED
+    const double frameStart = LoadStutter::NowMs();
+    uint32_t filesThisFrame = 0;
+#endif
 
     while (true) {
         g_queueLock.Enter();
@@ -143,17 +225,73 @@ int32_t AsyncFileReadPollHandler(const void* data, void* param) {
 
         object->m_isProcessed = 1;
         g_queueLock.Leave();
-        object->m_userPostloadCallback(object->m_userArg);
+        {
+            // One loaded file turned into a usable model, texture, building or terrain piece, with its name.
+            WXL_CORE_ZONE_VAR(fileZone, "Loading.FinishFile");
+            char fileName[256];
+            fileName[0] = '\0';
+            // The name is read before the callback: the callback may close the file.
+            #if LOAD_STUTTER_ENABLED
+            const bool named = wxl::load::On() || !wxl::frame::S().off || WXL_CORE_ZONE_LIVE(fileZone);
+#else
+            const bool named = WXL_CORE_ZONE_LIVE(fileZone);
+#endif
+            if (object->m_file && named) {
+                SFile::GetActualFileName(object->m_file, fileName, sizeof(fileName));
+            }
+            WXL_CORE_ZONE_TEXT(fileZone, fileName, static_cast<uint32_t>(SStrLen(fileName)));
+#if LOAD_STUTTER_ENABLED
+            const double fileStart = LoadStutter::NowMs();
+#endif
+            object->m_userPostloadCallback(object->m_userArg);
+#if LOAD_STUTTER_ENABLED
+            const double fileMs = LoadStutter::NowMs() - fileStart;
+            wxl::load::Finished(fileName, static_cast<uint64_t>(fileMs * 1.0e6));
+            filesThisFrame++;
+            if (fileMs >= LoadStutter::kSlowFileMs) {
+                LoadStutter::Write("FILE", fileMs, fileName);
+            }
+            if (fileMs >= 2.0) {
+                wxl::frame::Note("file finished in %.1f ms: %s", fileMs, fileName);
+            }
+#endif
+        }
         s_progressCount--;
 
         if (OsGetAsyncTimeMs() - start > s_handlerTimeout) {
             break;
         }
+
+#if LOAD_STUTTER_ENABLED
+        // In play, finish files only up to the per-frame limit and leave the rest, in order, for the
+        // next frame, so one frame does not take a burst of hundreds of files. Loading screens and
+        // waits for a file keep the original limit. WXL_LOAD_BUDGET_MS=0 turns this off.
+        const double budgetMs = wxl::load::PlayBudgetMs();
+        if (budgetMs > 0.0 && wxl::load::InPlay() && LoadStutter::NowMs() - frameStart >= budgetMs) {
+            g_queueLock.Enter();
+            const bool more = s_asyncFileReadPostList.Head() != nullptr;
+            g_queueLock.Leave();
+            if (more) {
+                wxl::load::BudgetStopped();
+            }
+            break;
+        }
+#endif
     }
 
     for (uint32_t i = 0; i < s_asyncPollHandlers.Count(); i++) {
         s_asyncPollHandlers[i]();
     }
+
+#if LOAD_STUTTER_ENABLED
+    const double frameMs = LoadStutter::NowMs() - frameStart;
+    if (frameMs >= LoadStutter::kSlowFrameMs) {
+        char what[64];
+        std::snprintf(what, sizeof(what), "%u files finished this frame", filesThisFrame);
+        LoadStutter::Write("FRAME", frameMs, what);
+    }
+    wxl::load::Frame(); // once a frame (not inside a wait: those calls are skipped there)
+#endif
 
     return 1;
 }
@@ -239,6 +377,7 @@ int32_t AsyncFile::Cancel(CAsyncObject* object, void (*callback)(CAsyncObject*))
 // VERIFY: 8a117547 manual
 // OFFSET: 0x004B9F40
 int32_t NetQueuePromoteLocalFiles(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.FileQueue");
     // STATIC: 0x00B4A268
     static uint32_t s_lastPromoteTime;
 
@@ -280,6 +419,9 @@ void AsyncFileReadWait(CAsyncObject* object) {
     }
 
     s_waiting++;
+#if WXL_LOAD_ENABLED
+    wxl::load::WaitScope inWait;
+#endif
     g_queueLock.Enter();
 
     if (object->m_isProcessed) {
@@ -296,6 +438,10 @@ void AsyncFileReadWait(CAsyncObject* object) {
 
     g_queueLock.Leave();
 
+#if FAST_READ_ENABLED
+    FastRead::s_workEvent.Set();
+#endif
+
     if (SFile::IsStreamingMode()) {
         SFile::SetFilePriority(object->m_file, 1, 0);
     }
@@ -303,6 +449,13 @@ void AsyncFileReadWait(CAsyncObject* object) {
     char name[256];
     SFile::GetActualFileName(object->m_file, name, sizeof(name));
     DebugLog("AsyncFileReadWait():%s\n", name);
+
+    // The main thread stopped until this one file is read: a freeze, named by its file.
+    WXL_CORE_ZONE_VAR(waitZone, "Loading.WaitForFile");
+    WXL_CORE_ZONE_TEXT(waitZone, name, static_cast<uint32_t>(SStrLen(name)));
+#if LOAD_STUTTER_ENABLED
+    const double waitStart = LoadStutter::NowMs();
+#endif
 
     if (s_ingameStartCallback) {
         s_ingameStartCallback();
@@ -319,8 +472,23 @@ void AsyncFileReadWait(CAsyncObject* object) {
             break;
         }
 
+#if FAST_READ_ENABLED
+        FastRead::s_readEvent.Wait(1); // back as soon as a reader finishes a file
+#else
         OsSleep(1);
+#endif
     } while (true);
+
+#if LOAD_STUTTER_ENABLED
+    const double waitMs = LoadStutter::NowMs() - waitStart;
+    if (waitMs >= LoadStutter::kSlowWaitMs) {
+        LoadStutter::Write("WAIT", waitMs, name);
+    }
+    wxl::load::Waited(name, static_cast<uint64_t>(waitMs * 1.0e6));
+    if (waitMs >= 1.0) {
+        wxl::frame::Note("waited %.1f ms for file: %s", waitMs, name);
+    }
+#endif
 
     s_waiting--;
 }
@@ -433,8 +601,26 @@ uint32_t STORMAPI AsyncFileReadThread(void* param) {
             object->m_queue = nullptr;
             object->m_isCurrent = 1;
             thread->m_currentObject = object;
+#if FAST_READ_ENABLED
+            // More files waiting: wake another reader to take the next one side by side.
+            const bool moreWork = queue->m_readList.Head() || queue->m_staleList.Head();
+#endif
             g_queueLock.Leave();
+#if FAST_READ_ENABLED
+            if (moreWork) {
+                FastRead::s_workEvent.Set();
+            }
+#endif
 
+#if WXL_LOAD_ENABLED
+            // Reading this file (disk + unpacking), by kind of file, for the loading report.
+            char readName[256];
+            readName[0] = 0;
+            if (object->m_file && wxl::load::On()) {
+                SFile::GetActualFileName(object->m_file, readName, sizeof(readName));
+            }
+            const uint64_t readStart = wxl::load::NowNs();
+#endif
             for (int32_t retries = 10; retries; ) {
                 if (SFile::IsStreamingMode() && object->m_file->m_type) {
                     SFile::MakeFileLocal(object->m_file, (object->m_priority > 127) + 1, true);
@@ -453,12 +639,18 @@ uint32_t STORMAPI AsyncFileReadThread(void* param) {
                 }
             }
 
+#if WXL_LOAD_ENABLED
+            wxl::load::Read(readName, object->m_size, wxl::load::NowNs() - readStart);
+#endif
             g_queueLock.Enter();
             s_asyncFileReadPostList.LinkToTail(object);
             thread->m_currentObject = nullptr;
             object->m_isCurrent = 0;
             object->m_isRead = 1;
             g_queueLock.Leave();
+#if FAST_READ_ENABLED
+            FastRead::s_readEvent.Set();
+#endif
 
             if (s_threadSleep && ++count == s_threadSleep) {
                 OsSleep(1);
@@ -467,7 +659,11 @@ uint32_t STORMAPI AsyncFileReadThread(void* param) {
         }
 
         g_queueLock.Leave();
+#if FAST_READ_ENABLED
+        FastRead::s_workEvent.Wait(1); // idle until a file is queued (still looks once a millisecond)
+#else
         OsSleep(1);
+#endif
     }
 
     return 0;
@@ -523,6 +719,21 @@ void AsyncFileReadInitialize(uint32_t threadSleep, uint32_t handlerTimeout) {
         AsyncFileReadCreateThread(s_asyncQueues[i], s_asyncQueueNames[i]);
     }
 
+#if FAST_READ_ENABLED
+    // Extra readers on the disk queue, so files from the game's own archives are read side by side.
+    {
+        static const char* s_extraNames[FastRead::kMaxReaders] = {
+            "Disk Queue", "Disk Queue 2", "Disk Queue 3", "Disk Queue 4",
+            "Disk Queue 5", "Disk Queue 6", "Disk Queue 7", "Disk Queue 8"
+        };
+        const uint32_t readers = FastRead::ReaderCount();
+        for (uint32_t i = 1; i < readers; i++) {
+            AsyncFileReadCreateThread(s_asyncQueues[0], s_extraNames[i]);
+        }
+        DebugLog("AsyncFileReadInitialize(): %u disk reader thread(s)\n", readers);
+    }
+#endif
+
     if (SFile::IsStreamingMode()) {
         s_asyncQueues[2]->m_frameLimited = 1;
     }
@@ -560,6 +771,10 @@ void AsyncFileReadObject(CAsyncObject* object, int32_t urgent) {
 
     g_queueLock.Leave();
 
+#if FAST_READ_ENABLED
+    FastRead::s_workEvent.Set();
+#endif
+
     if (SFile::IsStreamingMode()) {
         SFile::SetFilePriority(object->m_file, 0, 0);
     }
@@ -578,6 +793,9 @@ void AsyncFileReadIncreasePriority(CAsyncObject* object) {
 // VERIFY: 3aa538d7 manual
 // OFFSET: 0x004BAC50
 void AsyncFileReadDestroy() {
+#if WXL_LOAD_ENABLED
+    wxl::load::EndAfter("cut short: the game closed"); // the 30 s after a loading screen, written even if shorter
+#endif
     for (CAsyncThread* thread = s_asyncThreadList.Head(); !s_asyncThreadList.IsEnd(thread); thread = s_asyncThreadList.RawNext(thread)) {
         AsyncFileRead::s_shutdownEvent.Set();
         thread->m_thread.Wait(0xFFFFFFFF);
@@ -643,6 +861,9 @@ bool AsyncFileReadIsReading() {
 // VERIFY: 3e612f72 auto
 // OFFSET: 0x004BAE10
 void AsyncFileReadWaitAll() {
+#if WXL_LOAD_ENABLED
+    wxl::load::WaitScope inWait;
+#endif
     DebugLog("AsyncFileReadWaitAll() Enter\n");
 
     int32_t total = 0;
@@ -672,7 +893,15 @@ void AsyncFileReadWaitAll() {
             s_asyncProgressCallback(progress, s_asyncProgressCallbackParams);
         }
 
+#if FAST_READ_ENABLED
+        {
+            const uint64_t idleStart = wxl::load::NowNs();
+            FastRead::s_readEvent.Wait(1);
+            wxl::load::ReaderWait(wxl::load::NowNs() - idleStart); // the loading screen idle, readers busy
+        }
+#else
         OsSleep(1);
+#endif
     }
 
     s_asyncProgressCallback = nullptr;

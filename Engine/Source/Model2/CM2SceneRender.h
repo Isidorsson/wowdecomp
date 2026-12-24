@@ -83,6 +83,9 @@ class CM2SceneRender {
     void RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* buf, EGxVertexBufferFormat format, uint32_t vertexCount, uint32_t indexCount);
     void SetBatchVertices(int32_t sharedVertices);
     void SetupBillboardView(const C3Vector& position);
+#if defined(WOWDECOMP_ARCH_64)
+    void PrepareParticles(M2Element* elements, uint32_t* indices, uint32_t count);
+#endif
     void SetupLighting();
     void SetupMaterial();
     void SetupTextures();

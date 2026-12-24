@@ -456,6 +456,13 @@ int32_t CSimpleTop::OnMouseMove(const void* data, void* param) {
         top->m_mouseCapture->OnLayerTrackUpdate(evt);
     }
 
+    {
+    // Stage 7: finding the frame under the mouse, top strata first (once per mouse move, and
+    // once a frame after the frames moved).
+    WXL_FRAME_SCOPE("UI.MouseHitTest");
+#if WXL_FRAME_ENABLED
+    uint32_t tested = 0;
+#endif
     for (int32_t strata = FRAME_STRATA_TOOLTIP; strata >= 0; strata--) {
         if (newFocus) {
             break;
@@ -472,6 +479,9 @@ int32_t CSimpleTop::OnMouseMove(const void* data, void* param) {
             }
 
             CSimpleFrame* frame = (*priority)->m_frame;
+#if WXL_FRAME_ENABLED
+            ++tested;
+#endif
 
             if (frame->OnLayerTrackUpdate(evt)) {
                 newFocus = frame;
@@ -479,8 +489,19 @@ int32_t CSimpleTop::OnMouseMove(const void* data, void* param) {
             }
         }
     }
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count("UI: mouse hit tests", 1.0);
+    wxl::frame::Count("UI: frames tested under the mouse", static_cast<double>(tested));
+#endif
+    }
 
     if (newFocus != oldFocus) {
+        // Stage 7: the mouse moved onto another frame: its OnLeave and OnEnter scripts run here
+        // (the tooltips are filled in these).
+        WXL_FRAME_SCOPE("UI.HoverScripts");
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count("UI: mouse moved onto another frame", 1.0);
+#endif
         top->m_mouseFocus = newFocus;
 
         if (oldFocus) {
@@ -712,6 +733,9 @@ void CFrameStrata::RenderBatches() {
         CFrameStrataNode* node = this->m_levels[level];
 
         for (CRenderBatch* batch = node->m_renderList.Head(); batch; batch = node->m_renderList.Next(batch)) {
+#if WXL_FRAME_ENABLED
+            wxl::frame::Count("UI: batches drawn", 1.0);
+#endif
             CSimpleRender::DrawBatch(batch);
         }
     }
@@ -876,8 +900,13 @@ void CSimpleTop::OnLayerUpdate(float elapsedSec) {
         frame->AllowAttributeChanges(0);
     }
 
+    {
+    WXL_FRAME_SCOPE("UI.Layout"); // frames whose size or anchors changed are placed again
     CLayoutFrame::ResizePending();
+    }
 
+    {
+    WXL_FRAME_SCOPE("UI.FrameUpdates"); // every shown frame: its OnUpdate script and animations
     for (int32_t strata = 0; strata < FRAME_STRATA_TOOLTIP + 1; strata++) {
         CFrameStrata* frameStrata = this->m_strata[strata];
 
@@ -885,10 +914,15 @@ void CSimpleTop::OnLayerUpdate(float elapsedSec) {
             frameStrata->m_levels[level]->OnLayerUpdate(elapsedSec);
         }
     }
+    }
 
+    {
+    WXL_FRAME_SCOPE("UI.Layout");
     CLayoutFrame::ResizePending();
+    }
 
     if (this->m_checkFocus) {
+        WXL_FRAME_SCOPE("UI.MouseRecheck"); // the frames moved: what is under the still mouse is found again
         this->m_checkFocus = 0;
         CSimpleTop::OnMouseMove(&this->m_mousePosition, this);
     }
@@ -902,9 +936,14 @@ void CSimpleTop::OnLayerRender() {
     CameraSetupScreenProjection(this->m_rect, offset, 0.0f, 0);
 
     for (int32_t strata = 0; strata < FRAME_STRATA_TOOLTIP + 1; strata++) {
+        {
+        WXL_FRAME_SCOPE("UI.BuildBatches"); // only the draw layers that changed are rebuilt
         this->m_strata[strata]->BuildBatches(this->m_mouseCapture == nullptr);
+        }
+        WXL_FRAME_SCOPE("UI.RenderBatches"); // the world frame's strata includes World.Render
         this->m_strata[strata]->RenderBatches();
     }
+    WXL_GPU_SECTION(nullptr); // Stage 8: the interface's GPU section (opened after the world) ends
     wxl::seam::SimpleTop::OnLayerRender::After(this);
 }
 

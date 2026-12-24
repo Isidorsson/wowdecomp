@@ -30,6 +30,7 @@
 #include "Engine/Source/Tempest/CRect.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "WarcraftXL/FrameBreakdown.h"
 
 // STATIC: 0x00AC154C
 int32_t CSimpleFrame::s_metatable = LUA_NOREF;
@@ -1435,6 +1436,12 @@ void CSimpleFrame::RemoveFrameRegion(CSimpleRegion* region, uint32_t drawLayer) 
 // OFFSET: 0x00490770
 void CSimpleFrame::OnLayerUpdate(float elapsedSec) {
     if (this->m_onUpdate.m_luaRef) {
+        // Stage 7: the Lua OnUpdate scripts (the default UI's and the addons'), timed one frame in
+        // a few; the counter says how many run a frame.
+        WXL_FRAME_HOT("UI.Lua.OnUpdate");
+#if WXL_FRAME_ENABLED
+        wxl::frame::Count("UI: OnUpdate scripts run", 1.0);
+#endif
         lua_State* L = FrameScript_GetContext();
         lua_pushnumber(L, elapsedSec);
         this->RunScript(this->m_onUpdate, 1, nullptr);

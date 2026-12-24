@@ -23,6 +23,7 @@
 #include "WoW/Source/Ui/HealthBar.h"
 #include "WoW/Source/Ui/RaidInfo.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
+#include "WarcraftXL/FrameBreakdown.h"
 
 // STATIC: 0x00AA34B8
 static int32_t s_greenLevelRanges[20] = { 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8 };
@@ -241,6 +242,10 @@ void CGNamePlateFrame::OnLoseFocus() {
 // VERIFY: b1bdd517 manual
 // OFFSET: 0x0098E9F0
 void CGNamePlateFrame::OnLayerUpdate(float elapsedSec) {
+    WXL_FRAME_HOT("UI.NamePlates"); // Stage 7: one nameplate's update, timed one frame in a few
+#if WXL_FRAME_ENABLED
+    wxl::frame::Count("UI: nameplates updated", 1.0);
+#endif
     if (this->m_guid == CGGameUI::m_lockedTarget) {
         this->SetFrameLevel(20, 1);
     } else {

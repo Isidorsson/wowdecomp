@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include "WarcraftXL/Profile.h"
 #include "WoW/Source/SoundInterface/SoundInterface2Water.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Event/Event.h"
@@ -106,6 +107,7 @@ static int32_t _OkToQueryLiquidSounds() {
 // VERIFY: 3a676ac1 manual
 // OFFSET: 0x004D2390
 int32_t SI2::HandleWaterSounds(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.WaterSounds"); // water sounds
     if (SI2::IsUnderwater()) {
         SI2::StopSound(&s_nearestWaterSounds[0].m_object, 0, -1.0f, 1);
         return 1;

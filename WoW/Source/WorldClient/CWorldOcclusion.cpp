@@ -334,6 +334,17 @@ void CWorldOcclusion::UpdateBufferChunk(const C3Vector* verts, const float* heig
     if (!(CWorld::enables & Enables::Enable_Culling) || CWorldScene::camVec.z < -0.89999998f || CWorldScene::camVec.z > 0.89999998f) {
         return;
     }
+#if defined(WOWDECOMP_ARCH_64)
+    if (count <= 9) {
+        ProjectedChunk chunk;
+        chunk.count  = 0;
+        chunk.active = true;
+        chunk.holes  = holes;
+        CWorldOcclusion::ProjectChunkLine(verts, heights, indices, count, offset, holes, chunk);
+        CWorldOcclusion::ApplyChunk(chunk);
+        return;
+    }
+#endif
 
     C3Vector* projected = s_clipBufferVerts;
 
@@ -532,6 +543,13 @@ uint32_t CWorldOcclusion::QueryBuffer(CAaBox* box, uint8_t flags) {
     if (!(CWorld::enables & Enables::Enable_Culling) || CWorldScene::camVec.z < -0.89999998f || CWorldScene::camVec.z > 0.89999998f) {
         return 0;
     }
+#if defined(WOWDECOMP_ARCH_64)
+    {
+        ProjectedBox projected;
+        CWorldOcclusion::ProjectBox(*box, flags, projected);
+        return CWorldOcclusion::ScanBox(projected);
+    }
+#endif
 
     float minX = 3.4028235e38f;
     float maxX = -3.4028235e38f;
@@ -989,3 +1007,169 @@ void CWorldScene::RenderOcclusionVolumes() {
     g_theGxDevicePtr->RsPop();
     GxXformPop(GxXform_World);
 }
+
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original: the two halves of QueryBuffer(CAaBox*) and UpdateBufferChunk (see the header).
+
+void CWorldOcclusion::ProjectBox(const CAaBox& box, uint8_t flags, ProjectedBox& out) {
+    out.scan = false;
+    out.first = 0;
+    out.last = -1;
+    out.maxY = 0.0f;
+    if (!(CWorld::enables & Enables::Enable_Culling) || CWorldScene::camVec.z < -0.89999998f || CWorldScene::camVec.z > 0.89999998f) {
+        return;
+    }
+
+    float minX = 3.4028235e38f;
+    float maxX = -3.4028235e38f;
+    float maxY = -3.4028235e38f;
+    const C3Vector* corners[2] = { &box.b, &box.t };
+
+    for (uint32_t i = 0; i < 8; i++) {
+        C3Vector corner(corners[aabbCornerSelectX[i]]->x, corners[aabbCornerSelectY[i]]->y, corners[aabbCornerSelectZ[i]]->z);
+        corner = corner * CWorldScene::s_clipBufferMatrix;
+
+        if (!(flags & 0x8) && corner.z < 50.0f) {
+            return;
+        }
+
+        float scale = 1.0f / corner.z;
+        float x = corner.x * scale;
+        float y = scale * corner.y;
+
+        if (minX > x) {
+            minX = x;
+        }
+
+        if (maxX < x) {
+            maxX = x;
+        }
+
+        if (maxY < y) {
+            maxY = y;
+        }
+    }
+
+    int32_t first = CMath::fint_(minX * CBSCALE - 0.5f) + 192;
+    int32_t last = CMath::fint_(maxX * CBSCALE - 0.5f) + 193;
+
+    if (first >= 384 || last < 0) {
+        return;
+    }
+
+    if (first < 0) {
+        first = 0;
+    }
+
+    if (last >= 384) {
+        last = 383;
+    }
+
+    out.first = static_cast<int16_t>(first);
+    out.last = static_cast<int16_t>(last);
+    out.maxY = maxY;
+    out.scan = true;
+}
+
+uint32_t CWorldOcclusion::ScanBox(const ProjectedBox& box) {
+    if (!box.scan) {
+        return 0;
+    }
+
+    for (int32_t i = box.first; i <= box.last; i++) {
+        if (box.maxY > CWorldScene::s_clipBuffer[i]) {
+            return 0;
+        }
+    }
+
+    return 2;
+}
+
+void CWorldOcclusion::ProjectChunkLine(const C3Vector* verts, const float* heights, const uint32_t* indices, int32_t count, const C3Vector* offset, int32_t holes, ProjectedChunk& out) {
+    if (!(CWorld::enables & Enables::Enable_Culling) || CWorldScene::camVec.z < -0.89999998f || CWorldScene::camVec.z > 0.89999998f) {
+        out.active = false;
+        return;
+    }
+
+    C3Vector projected[9];
+
+    for (int32_t i = 0; i < count; i++) {
+        C3Vector& p = projected[i];
+        p.x = verts[*indices].x + offset->x;
+        p.y = verts[*indices].y + offset->y;
+        p.z = heights[*indices] + offset->z;
+        p = p * CWorldScene::s_clipBufferMatrix;
+
+        float inv = 1.0f / p.z;
+        indices++;
+        p.x = p.x * inv;
+        p.y = inv * p.y;
+    }
+
+    for (int32_t i = 0; i < count - 1; i++) {
+        const C3Vector& p0 = projected[i];
+        const C3Vector& p1 = projected[i + 1];
+        float height = 0.0f;
+
+        if (!holes) {
+            if (p0.z < 0.027777778f || p1.z < 0.027777778f) {
+                continue;
+            }
+
+            height = p1.y <= p0.y ? p1.y : p0.y;
+        }
+
+        int32_t x0 = CMath::fint_(p0.x * CBSCALE - 0.5f) + 192;
+        int32_t x1 = CMath::fint_(p1.x * CBSCALE - 0.5f) + 192;
+
+        if (x1 < x0) {
+            int32_t swap = x0;
+            x0 = x1;
+            x1 = swap;
+        }
+
+        if (x0 < 0) {
+            x0 = 0;
+        }
+
+        if (x1 >= 384) {
+            x1 = 383;
+        }
+
+        if (x0 > x1 || out.count >= 16) {
+            continue;
+        }
+
+        ProjectedSpan& span = out.spans[out.count++];
+        span.x0 = static_cast<int16_t>(x0);
+        span.x1 = static_cast<int16_t>(x1);
+        span.height = height;
+    }
+}
+
+void CWorldOcclusion::ApplyChunk(const ProjectedChunk& chunk) {
+    if (!chunk.active) {
+        return;
+    }
+
+    for (uint32_t s = 0; s < chunk.count; s++) {
+        const ProjectedSpan& span = chunk.spans[s];
+
+        if (chunk.holes) {
+            for (int32_t x = span.x0; x <= span.x1; x++) {
+                if (!(CWorldScene::s_clipBufferMask[x] & 1)) {
+                    CWorldScene::s_clipBuffer[x] = -1000001.0f;
+                }
+            }
+        } else {
+            const float height = span.height;
+
+            for (int32_t x = span.x0; x <= span.x1; x++) {
+                if (height > CWorldScene::s_clipBuffer[x]) {
+                    CWorldScene::s_clipBuffer[x] = height;
+                }
+            }
+        }
+    }
+}
+#endif

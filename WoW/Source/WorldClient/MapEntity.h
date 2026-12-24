@@ -50,6 +50,10 @@ class CMapEntity : public CMapStaticEntity {
     /* 00C0 */ CImVector m_targetAmbientColor;
     /* 00C4 */ float m_targetDiffuseLightScale;
     /* 00C8 */ TSLink<CMapEntity> m_sortEntryLink;
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original: the frame (WxlOcclusion::Frame) in which it was last left out as hidden behind something.
+    uint32_t m_x64HiddenFrame = 0;
+#endif
 
     static int32_t QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t* found, TSGrowableArray<uint32_t>** groups, float* distance);
 

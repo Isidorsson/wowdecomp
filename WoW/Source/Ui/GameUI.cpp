@@ -1,3 +1,4 @@
+#include "WarcraftXL/Profile.h"
 #include "GameUI.h"
 #include "Engine/Source/Tempest/Color.h"
 #include "WoW/Common/Types.h"
@@ -2009,6 +2010,7 @@ void CGGameUI::InitializeGame() {
 // VERIFY: fa2430a7 manual
 // OFFSET: 0x0052AF40
 int32_t CGGameUI::Idle(const void* data, void* param) {
+    WXL_CORE_ZONE("Idle.GameUI"); // the game interface ticking
     if (g_theGxDevicePtr->StereoEnabled()) {
         float convergence = g_theGxDevicePtr->StereoGetConvergence();
 

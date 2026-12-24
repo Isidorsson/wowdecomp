@@ -2,6 +2,7 @@
 #include "Engine/Source/Tempest/Color.h"
 #include <cstring>
 #include <malloc.h>
+#include "WarcraftXL/LoadReport.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/Base/Coordinate.h"
@@ -627,6 +628,9 @@ static void LoadingScreenPaint(void* param, const RECTF* rect, const RECTF* visi
 static void UpdateProgressBar(int32_t force) {
     uint32_t time = OsGetAsyncTimeMs();
     EventInputProcess(EventGetCurrentContext());
+#if WXL_LOAD_ENABLED
+    wxl::load::LoadingInput();
+#endif
 
     if (!force && time - s_lastUpdateTime < 250) {
         return;
@@ -636,8 +640,14 @@ static void UpdateProgressBar(int32_t force) {
     SE2::HeartBeat(nullptr, nullptr);
     ProgressBarSendKeepAlive(time);
     UpdateProgressValue();
+#if WXL_LOAD_ENABLED
+    const double paintStart = wxl::load::NowMs();
+#endif
     LoadingScreenPaint(nullptr, nullptr, nullptr, 0.0f);
     GxScenePresent();
+#if WXL_LOAD_ENABLED
+    wxl::load::LoadingShown(wxl::load::NowMs() - paintStart);
+#endif
 }
 
 // VERIFY: 805d84ce manual
@@ -675,14 +685,23 @@ static void InitializeProgressBar(bool loadingWorld) {
 
     uint32_t time = OsGetAsyncTimeMs();
     EventInputProcess(EventGetCurrentContext());
+#if WXL_LOAD_ENABLED
+    wxl::load::LoadingInput();
+#endif
 
     if (time - s_lastUpdateTime >= 250) {
         s_lastUpdateTime = time;
         SE2::HeartBeat(nullptr, nullptr);
         ProgressBarSendKeepAlive(time);
         UpdateProgressValue();
+#if WXL_LOAD_ENABLED
+        const double paintStart = wxl::load::NowMs();
+#endif
         LoadingScreenPaint(nullptr, nullptr, nullptr, 0.0f);
         GxScenePresent();
+#if WXL_LOAD_ENABLED
+        wxl::load::LoadingShown(wxl::load::NowMs() - paintStart);
+#endif
     }
 }
 
@@ -700,6 +719,9 @@ void LoadingScreenSpellUpdateProgress(float progress) {
 // VERIFY: 2d94348d manual
 // OFFSET: 0x0040AB70
 void LoadingScreenEnable(int32_t mapID, bool loadingWorld) {
+#if WXL_LOAD_ENABLED
+    wxl::load::LoadingBegin();
+#endif
     CGGameUI::SetAspect();
 
     if (s_gameTip) {
@@ -817,6 +839,9 @@ static void ClearDynamicData() {
 // VERIFY: 2116833b manual
 // OFFSET: 0x00409550
 void LoadingScreenDisable() {
+#if WXL_LOAD_ENABLED
+    wxl::load::LoadingEnd();
+#endif
     if (s_loadingScreenLayer) {
         HandleClose(reinterpret_cast<HOBJECT>(s_loadingScreenLayer));
     }

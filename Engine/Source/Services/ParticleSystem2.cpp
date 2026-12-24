@@ -38,12 +38,20 @@ static int32_t s_particleRenderEnable = 1;
 // STATIC: 0x00B2D534
 static float s_stepRound = 0.5f;
 
+// The values marked with this are worked out per emitter while its particles are prepared. On x64,
+// particles are prepared on several threads at once (see CM2SceneRender.cpp), so each thread keeps its own copy.
+#if defined(WOWDECOMP_ARCH_64)
+#define WXL_PARTICLE_TLS thread_local
+#else
+#define WXL_PARTICLE_TLS
+#endif
+
 // STATIC: 0x00B2D540
-static C3Vector s_particleNormal(0.0f, 0.0f, 1.0f);
+static WXL_PARTICLE_TLS C3Vector s_particleNormal(0.0f, 0.0f, 1.0f);
 
 CParticleEmitter2::LayeredBuild CParticleEmitter2::s_layeredBuild;
 // The layers of the vertices being built, set only while RenderParticles builds them in format PNCT2.
-static const ParticleLayers::Layers* s_buildingLayers = nullptr;
+static WXL_PARTICLE_TLS const ParticleLayers::Layers* s_buildingLayers = nullptr;
 
 // Not in the original: the layers' coordinates of the written vertices BuildVertex just made for the particle (from
 // where before points), its second texture's in TEXCOORD1 and its third's in the normal, a quad at a time.
@@ -71,10 +79,10 @@ static void WriteLayerCoords(const ParticleLayers::Layers& layers, const CPartic
 }
 
 // STATIC: 0x00B2D550
-static C44Matrix s_particleXform(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+static WXL_PARTICLE_TLS C44Matrix s_particleXform(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
 // STATIC: 0x00B2D590
-static C33Matrix s_billboardXform(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+static WXL_PARTICLE_TLS C33Matrix s_billboardXform(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
 // STATIC: 0x00B2D5B4
 static const float s_cornerOffsets[CParticleEmitter2::VERTICES_PER_QUAD][2] = { { -1.0f, 1.0f }, { -1.0f, -1.0f }, { 1.0f, 1.0f }, { 1.0f, -1.0f } };
@@ -92,7 +100,11 @@ CGxBuf* CParticleEmitter2::s_indexBuf;
 CGxPool* CParticleEmitter2::s_indexPool;
 
 // STATIC: 0x00DCE68C
+#if defined(WOWDECOMP_ARCH_64)
+thread_local float CParticleEmitter2::s_viewDist;
+#else
 float CParticleEmitter2::s_viewDist;
+#endif
 
 // STATIC: 0x00DCE690
 float CParticleEmitter2::s_rndTable[CParticleEmitter2::RND_TABLE_SIZE];
@@ -2448,6 +2460,62 @@ void CParticleEmitter2::RenderParticles(const C44Matrix* frameOfReference, void*
     }
 }
 
+#if defined(WOWDECOMP_ARCH_64)
+// Not in the original: whether Update may run on a helper thread. Emitters that make models,
+// or that drop their particles onto the ground (a world lookup), stay on the main thread; so do
+// emitters whose children do either.
+bool CParticleEmitter2::CanUpdateOnAnyThread() {
+    if (this->m_params.m_particleType || (this->m_flags & CParticleEmitter2::RUNTIME_FLAGS::PROJECT) || this->m_childModel) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < this->m_childEmitterCount; i++) {
+        if (!this->m_childEmitters[i] || !this->m_childEmitters[i]->CanUpdateOnAnyThread()) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The same work as Render() + RenderParticles() for an emitter of plain particles, safe to run on a worker
+// thread: the caller already checked the texture is ready and passes the view instead of reading the
+// device. Writes the particle corners into buffer and sets m_renderedParticles and m_worldBounds.
+bool CParticleEmitter2::CanPrepareVertices() {
+    return s_particleRenderEnable && !this->m_params.m_particleType && this->m_liveList.Count() && !(this->m_flags & CParticleEmitter2::RUNTIME_FLAGS::SORT_PARTICLES);
+}
+
+uint32_t CParticleEmitter2::PreparedVertexBytes() {
+    uint32_t count = CParticleEmitter2::MAX_VERTICES_PER_BATCH / this->m_vertsPerParticle;
+    if (count >= this->m_liveList.Count()) {
+        count = this->m_liveList.Count();
+    }
+    const EGxVertexBufferFormat format = (this->m_params.m_material.m_flags & CParticleMat::FLAGS::LIT) ? GxVBF_PNCT : GxVBF_PCT;
+    return count * this->m_vertsPerParticle * GxVertexSize(format);
+}
+
+void CParticleEmitter2::PrepareVertices(const C44Matrix* frameOfReference, const C44Matrix& view, void* buffer) {
+    this->m_worldBounds.b.x = 3.4028235e38f;
+    this->m_worldBounds.b.y = 3.4028235e38f;
+    this->m_worldBounds.t.x = -3.4028235e38f;
+    this->m_worldBounds.b.z = 3.4028235e38f;
+    this->m_worldBounds.t.y = -3.4028235e38f;
+    this->m_worldBounds.t.z = -3.4028235e38f;
+
+    this->RenderParticlesPrep(frameOfReference, view);
+
+    uint32_t count = CParticleEmitter2::MAX_VERTICES_PER_BATCH / this->m_vertsPerParticle;
+    if (count >= this->m_liveList.Count()) {
+        count = this->m_liveList.Count();
+    }
+    const EGxVertexBufferFormat format = (this->m_params.m_material.m_flags & CParticleMat::FLAGS::LIT) ? GxVBF_PNCT : GxVBF_PCT;
+
+    ParticleVertex vertex;
+    vertex.m_count = 0;
+    this->FillOutParticleVertex(buffer, format, &vertex);
+    this->BuildParticleVertices(vertex, count, view.AffineInverse());
+}
+#endif
 // VERIFY: 3d799495 manual
 // OFFSET: 0x0097E8D0
 void CParticleEmitter2::PlaceParticleModels(const C44Matrix* frameOfReference) {

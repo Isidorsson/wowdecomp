@@ -72,11 +72,23 @@ void CWorldScene::RenderCollisionDebug() {
 // OFFSET: 0x0079A870
 void CWorldScene::Render(const C3Vector& cameraPos, float time) {
     WXL_CORE_ZONE("WorldScene.Render");
+    {
+    // Working out what is in view: through which doorways (portals), which buildings, ground and objects.
+    WXL_CORE_ZONE("Scene.Cull");
+#if defined(WOWDECOMP_ARCH_64)
+    WxlOcclusion::BeginFrame();
+#endif
+    {
+    WXL_CORE_ZONE("Cull.BuildingDistances"); // distance of outdoor building parts to the camera
     if (!CWorldScene::s_viewerMapObjDef) {
         CWorldScene::ComputeExteriorSortDistances();
     }
+    }
 
+    {
+    WXL_CORE_ZONE("Cull.ViewerWater"); // is the camera under water
     CWorldScene::UpdateViewerLiquid();
+    }
     g_theGxDevicePtr->RsPush();
     g_theGxDevicePtr->XformPush(GxXform_World);
 
@@ -91,18 +103,24 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
     CGCamera* camera = CGWorldFrame::GetActiveCamera();
     CWorldScene::s_fogFovPadding = CWorld::farFog / cosf(camera->FOV() * 0.5f) - CWorld::farFog;
 
+    {
+    WXL_CORE_ZONE("Cull.FadesPools"); // fading objects in and out, recycling buffers
     World::UpdateObjectFadeouts();
     CMapRenderChunk::UpdatePools();
     CMapObj::UpdatePools();
     CDetailDoodad::UpdatePools();
+    }
     memset(CWorldScene::s_clipBufferMask, 0, sizeof(CWorldScene::s_clipBufferMask));
 
     for (uint32_t i = 0; i < sizeof(CWorldScene::s_clipBuffer) / sizeof(CWorldScene::s_clipBuffer[0]); i++) {
         CWorldScene::s_clipBuffer[i] = -1000000.0f;
     }
 
+    {
+    WXL_CORE_ZONE("Cull.Occluders"); // big shapes that hide what is behind them
     CWorldOcclusion::ClearVolumes();
     CWorldScene::AddWorldOccluders();
+    }
 
     if (CWorldScene::s_viewerMapObjDef) {
         CWorldScene::s_cullPassStamp++;
@@ -127,16 +145,21 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
             CWorldScene::s_portalViews.SetCount(0);
         }
 
+        {
+        WXL_CORE_ZONE("Cull.InsideBuilding"); // the rooms of the building the camera is in
         CWorldScene::s_viewerMapObjDef->RenderWithCallback(&CWorldScene::s_viewerMapObjGroups);
+        }
 
         if (CWorldScene::frustumPortalView.m_maxViewDepth < 0.0f) {
             CWorldScene::sortTable.Clear();
         } else {
             CWorldScene::s_occlusionNearDepth = CWorldScene::frustumPortalView.m_maxViewDepth + 33.333332f;
+            WXL_CORE_ZONE("Cull.OutdoorsFromInside"); // ground, buildings and decorations outside, seen from inside
             CWorldScene::CullSortTable(&CWorldScene::frustumPortalView.m_rect);
         }
 
         CRect fullRect = { 0.0f, 0.0f, 1.0f, 1.0f };
+        WXL_CORE_ZONE("Cull.ThroughDoorways"); // what is seen through doorways and windows
         CWorldScene::CullThroughPortal(&fullRect);
     } else {
         CWorldScene::s_cullPassStamp++;
@@ -148,12 +171,20 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
         CWorldScene::frustumPortalView.m_maxViewDepth = 0.0f;
         CWorldScene::s_occlusionNearDepth = -10000.0f;
         CWorldScene::frustumPortalView.m_vertCount = 0;
+        WXL_CORE_ZONE("Cull.Outdoors"); // ground, buildings and decorations in view outdoors
         CWorldScene::CullSortTable(&CWorldScene::frustumPortalView.m_rect);
     }
 
+    {
+    WXL_CORE_ZONE("Cull.BuildingRooms"); // rooms of buildings in view
     CWorldScene::CullMapObjDefGroup();
+    }
+    {
+    WXL_CORE_ZONE("Cull.SortModels"); // ordering the models in view
     CWorldScene::UpdateSortedModels();
+    }
     CWorldScene::sortTable.m_pendingExteriorGroupList.UnlinkAll();
+    }
 
     DayNight::DNInfo* info = DayNight::GetInfo();
     CImVector clearColor;
@@ -183,10 +214,61 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
     } else {
         CWorldScene::BuildViewMatrices(CWorldScene::s_activeWorldView);
     }
+#if defined(WOWDECOMP_ARCH_64)
+    WxlOcclusion::SetWorldToClip(cameraPos);
+#endif
 
     CM2Scene* scene = World::s_m2Scene;
 
+#if defined(WOWDECOMP_ARCH_64)
+    // Not in the original (x64 only): the models' bone poses worked out on the helper threads while
+    // the main thread draws the ground, which reads no model. Only while the shadow step reads none
+    // either (no shadow maps: shadow quality below low); the targeting of missiles, which may, moves
+    // after the models are done. The draws go to the device in the original order.
+    if (scene && CShadowCache::s_shadowMode < SHADOW_LOW && !CShadowCache::s_recreateTextures && CM2Scene::AnimateOverlapEnabled()) {
+        bool kicked;
+        {
+            WXL_CORE_ZONE("Scene.Animate");
+            scene->m_flags |= CM2Scene::SCENE_FLAGS::WORLD_ANIMATION_ACTIVE;
+            scene->AdvanceTime(static_cast<uint32_t>(CMath::fint_(time * 1000.0f)));
+            kicked = scene->AnimateKick(cameraPos);
+            if (!kicked) {
+                scene->Animate(cameraPos);
+            }
+            scene->m_flags &= ~CM2Scene::SCENE_FLAGS::WORLD_ANIMATION_ACTIVE;
+        }
+        if (kicked) {
+            CShadowQuery::Update();
+            CShaderEffect::UpdateProjMatrix();
+            CWorldScene::ApplyFogState();
+            {
+                WXL_CORE_ZONE("Scene.Ground");
+                WXL_GPU_SECTION("gpu: ground");
+                CWorldScene::RenderChunks();
+            }
+            {
+                WXL_CORE_ZONE("Scene.AnimateFinish");
+                scene->m_flags |= CM2Scene::SCENE_FLAGS::WORLD_ANIMATION_ACTIVE;
+                scene->AnimateFinish();
+                scene->m_flags &= ~CM2Scene::SCENE_FLAGS::WORLD_ANIMATION_ACTIVE;
+            }
+            CGUnit_C::UpdateMissileTrajectoryTargeting();
+        } else {
+            CGUnit_C::UpdateMissileTrajectoryTargeting();
+            CShadowQuery::Update();
+            CShaderEffect::UpdateProjMatrix();
+            CWorldScene::ApplyFogState();
+            {
+                WXL_CORE_ZONE("Scene.Ground");
+                WXL_GPU_SECTION("gpu: ground");
+                CWorldScene::RenderChunks();
+            }
+        }
+    } else
+#endif
+    {
     if (scene) {
+        WXL_CORE_ZONE("Scene.Animate");
         scene->m_flags |= CM2Scene::SCENE_FLAGS::WORLD_ANIMATION_ACTIVE;
         scene->AdvanceTime(static_cast<uint32_t>(CMath::fint_(time * 1000.0f)));
         scene->Animate(cameraPos);
@@ -197,11 +279,23 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
     CShadowQuery::Update();
     CShaderEffect::UpdateProjMatrix();
     CWorldScene::ApplyFogState();
-    CWorldScene::RenderChunks();
-    CWorldScene::RenderMapObjDefGroups();
+    {
+        WXL_CORE_ZONE("Scene.Ground");
+        WXL_GPU_SECTION("gpu: ground");
+        CWorldScene::RenderChunks();
+    }
+    }
+    {
+        WXL_CORE_ZONE("Scene.Buildings");
+        WXL_GPU_SECTION("gpu: buildings");
+        CWorldScene::RenderMapObjDefGroups();
+    }
+    WXL_GPU_SECTION("gpu: distant horizon");
     CWorldScene::RenderHorizon();
 
     if (CWorldScene::s_unk_ADF570.m_maxViewDepth >= 0.0f) {
+        WXL_GPU_SECTION("gpu: sky and doorways");
+        WXL_CORE_ZONE("Scene.PortalsSky");
         if (CWorldScene::s_exteriorPortalViews.Count()) {
             CWorldScene::CreateInversePortalList();
             CWorldScene::RenderPortalList(&CWorldScene::s_exteriorPortalViews, 1);
@@ -221,7 +315,13 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
         }
     }
 
-    CWorldScene::RenderEntitys();
+    {
+        WXL_CORE_ZONE("Scene.Objects");
+        WXL_GPU_SECTION("gpu: scene objects");
+        CWorldScene::RenderEntitys();
+    }
+    WXL_GPU_SECTION("gpu: water (scene)");
+    WXL_CORE_ZONE_VAR(liquidZone, "Scene.Liquid");
     Liquid::UpdateProceduralTextures();
     CWorldScene::PrepareLiquidInstances();
 
@@ -245,6 +345,10 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
     GxXformPop(GxXform_World);
     g_theGxDevicePtr->RsPop();
     CursorReleaseItemMips();
+
+#if WXL_FRAME_ENABLED
+    wxl::frame::Note("scene: %u ground pieces, %u doodads drawn, %u doorway views", static_cast<unsigned>(CWorldScene::s_chunksRendered), static_cast<unsigned>(CWorldScene::nDoodadsRendered), static_cast<unsigned>(CWorldScene::s_portalViews.Count() + CWorldScene::s_exteriorPortalViews.Count()));
+#endif
 
     if (CWorld::enables & Enables::Enable_CollisionDebug) {
 #ifdef WOWDECOMP_DEBUG_FEATURES

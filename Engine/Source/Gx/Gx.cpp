@@ -8,6 +8,7 @@
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
+#include "WarcraftXL/Profile.h"
 #include "Engine/Source/Tempest/CImVector.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WarcraftXL/Seams.h"
@@ -703,6 +704,7 @@ void GxPrimIndexPtr(uint32_t indexCount, const uint16_t* indices) {
 // VERIFY: 75e347bc auto
 // OFFSET: 0x00681F20
 void GxTexUpdate(CGxTex* texId, int32_t minX, int32_t minY, int32_t maxX, int32_t maxY, int32_t immediate) {
+    WXL_CORE_ZONE("Gx.TexUpdate");
     CiRect rect;
     rect.minY = minY;
     rect.minX = minX;
@@ -1203,7 +1205,14 @@ void GxScenePresent() {
     wxl::seam::Gx::ScenePresent::Before();
     C3Vector viewPos(0.0f, 0.0f, 0.0f);
     GxuFlushDrawList(GxuCat_2, viewPos);
-    g_theGxDevicePtr->ScenePresent();
+    {
+        // Showing the frame: includes waiting for the screen or the graphics card.
+        WXL_FRAME_SCOPE("Gx.Present");
+        g_theGxDevicePtr->ScenePresent();
+    }
+#if WXL_FRAME_ENABLED
+    wxl::frame::Present();
+#endif
 }
 
 // VERIFY: 6d471ae7 auto

@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "Engine/Source/Frame/CFrameStrataNode.h"
+#include "WarcraftXL/FrameBreakdown.h"
 
 // VERIFY: 7f1b23bd manual
 // OFFSET: 0x00495BD0
@@ -59,9 +60,17 @@ int32_t CFrameStrataNode::BuildBatches() {
 
         if (batchDirty & (1 << layer)) {
             batch->Clear();
+#if WXL_FRAME_ENABLED
+            // Stage 7: the interface keeps each level's draw layers as built and rebuilds only
+            // the changed ones; these say how much is rebuilt a frame.
+            wxl::frame::Count("UI: draw layers rebuilt", 1.0);
+#endif
 
             for (CSimpleFrame* frame = this->m_frames.Head(); frame; frame = this->m_frames.Next(frame)) {
                 if (!(frame->m_frameFlags & CSimpleFrame::FrameFlags::FRAME_BEING_SCROLLED)) {
+#if WXL_FRAME_ENABLED
+                    wxl::frame::Count("UI: frames walked to rebuild them", 1.0);
+#endif
                     frame->OnFrameRender(batch, layer);
                 }
             }
