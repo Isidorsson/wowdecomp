@@ -20,6 +20,7 @@
 
 struct GxPsxLook;
 struct GxWorldLook;
+struct GxWorldShade;
 
 struct wxl_gx_vk_backend;
 
@@ -109,6 +110,9 @@ class CGxDeviceVk : public CGxDevice {
     bool WorldLook(const GxWorldLook& look);
     void WorldLookMark();
     void WorldTexels(float texels);
+    // GxWorldShadeDraw: soft shading over the solid world just drawn.
+    void WorldShade(const GxWorldShade& shade);
+    bool WorldRays(float (&corner)[3], float (&across)[3], float (&down)[3], float (&depth)[2]);
 
     // GxDraw32: a draw over the bound 32-bit index buffer, its vertex range in 32 bits.
     void Draw32(CGxBatch32* batch, int32_t count);

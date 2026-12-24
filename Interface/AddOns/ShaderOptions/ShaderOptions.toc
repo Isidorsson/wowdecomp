@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: Shader Options
-## Notes: Adds a Shaders page to the Video options, for the client's looks of the world and its PlayStation 1 style.
+## Notes: Adds the pages Shaders and Lighting to the Video options, for the client's looks of the world and its light.
 ## Author: wowdecomp
 ## Version: 1
 ## OptionalDeps: ForeverUI

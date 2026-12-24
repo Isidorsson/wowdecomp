@@ -164,6 +164,15 @@ void GxWorldLookMark();
 // Not in the original: the world's textures drawn from now on read about this many texels wide, as hard squares; 0 as
 // ever (wxl_gx_vk_backend::world_texels).
 void GxWorldTexels(float texels);
+// Not in the original: corners and contacts of the solid world just drawn get darker (wxl_gx_vk_backend::world_shade),
+// with the world's view, projection and viewport still set. Only the Vulkan device has it.
+struct GxWorldShade {
+    float strength;
+    float reach;
+    float fadeStart;
+    float fadeEnd;
+};
+void GxWorldShadeDraw(const GxWorldShade& shade);
 // Not in the original: a draw over the bound 32-bit index buffer (GxPoolTarget_Index32), its
 // vertex range wider than 16 bits.
 void GxDraw32(CGxBatch32* batch, int32_t count);
