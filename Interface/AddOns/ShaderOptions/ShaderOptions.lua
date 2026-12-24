@@ -1,10 +1,11 @@
--- The Shaders page of the Video options, listed after Effects: the client's looks of the world (WorldFrame_Look.h) and
--- its PlayStation 1 style (WorldFrame_Psx.h). All of them are off until the player turns one on.
+-- Two pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h) and
+-- its PlayStation 1 style (WorldFrame_Psx.h). Lighting: soft shading (WorldFrame_Shade.h). All of it is off until the
+-- player turns it on.
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
 -- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
-for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp" }) do
+for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp" }) do
 	if not pcall(GetCVar, cvar) then return end
 end
 
@@ -19,6 +20,12 @@ local OPTIONS = {
 		tooltip = "How much of the world's own color stays." },
 	worldLookGhost = { text = "Spirit Sight While Dead",
 		tooltip = "Shows the world in Spirit Sight while you are dead, whatever look is chosen." },
+	worldShade = { text = "Enable",
+		tooltip = "Softly darkens corners and the ground under things, so the world looks more solid. Works with any look." },
+	worldShadeStrength = { text = "Strength", minValue = 0.1, maxValue = 1, valueStep = 0.1, format = "%.1f",
+		tooltip = "How dark the corners get." },
+	worldShadeReach = { text = "Reach", minValue = 0.5, maxValue = 4, valueStep = 0.5, format = "%.1f yards",
+		tooltip = "How far the shading spreads from a corner." },
 	psxShader = { text = "Enable",
 		tooltip = "Draws the world the way a PlayStation 1 would. The interface stays sharp." },
 	psxResolution = { text = "Resolution", minValue = 120, maxValue = 480, valueStep = 40, format = "%d",
@@ -49,14 +56,37 @@ local LOOKS = {
 	{ 11, "Pixel Textures", "Chunky, hand-pixeled surfaces with few colors, like early 3D games." },
 }
 
-local PANEL = "VideoOptionsShadersPanel"
 local BOX_WIDTH = 380
 local SLIDER_WIDTH = 160
 
-local panel = CreateFrame("Frame", PANEL, VideoOptionsFramePanelContainer)
-panel:Hide()
-panel.name = "Shaders"
-panel.options = OPTIONS
+local SUBTEXT = "Changes how the world is drawn. All of it is off by default."
+local SUBTEXT_NO_VULKAN = "Only works with the Vulkan renderer, which is not running now."
+
+-- The page the controls below are being added to, and its name.
+local panel, PANEL
+local pages = {}
+
+local function addPage(suffix, name)
+	PANEL = "VideoOptions" .. suffix .. "Panel"
+	panel = CreateFrame("Frame", PANEL, VideoOptionsFramePanelContainer)
+	panel:Hide()
+	panel.name = name
+	panel.options = OPTIONS
+	tinsert(pages, panel)
+
+	local title = panel:CreateFontString(PANEL .. "Title", "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", 16, -16)
+	title:SetJustifyH("LEFT")
+	title:SetText(name)
+
+	panel.subText = panel:CreateFontString(PANEL .. "SubText", "ARTWORK", "GameFontHighlightSmall")
+	panel.subText:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+	panel.subText:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
+	panel.subText:SetHeight(32)
+	panel.subText:SetJustifyH("LEFT")
+	panel.subText:SetJustifyV("TOP")
+	return panel
+end
 
 local refreshing = false
 
@@ -66,8 +96,8 @@ local function isPending(control)
 	return control.newValue and control.value and control.newValue ~= control.value
 end
 
-local function anyPending()
-	for _, control in ipairs(panel.controls) do
+local function anyPending(page)
+	for _, control in ipairs(page.controls) do
 		if isPending(control) then return true end
 	end
 	return false
@@ -75,11 +105,13 @@ end
 
 -- Puts back the values from before the changes that were not confirmed.
 local function revert()
-	for _, control in ipairs(panel.controls) do
-		if isPending(control) then
-			control:SetValue(control.value)
+	for _, page in ipairs(pages) do
+		for _, control in ipairs(page.controls) do
+			if isPending(control) then
+				control:SetValue(control.value)
+			end
+			control.newValue = nil
 		end
-		control.newValue = nil
 	end
 end
 
@@ -100,7 +132,7 @@ local function onSliderChanged(self, value)
 	if refreshing or not self.value then return end
 	self.newValue = toStep(OPTIONS[self.cvar], value)
 	BlizzardOptionsPanel_SetCVarSafe(self.cvar, self.newValue)
-	if panel:IsVisible() then
+	if self:IsVisible() then
 		VideoOptionsFrameApply:Enable()
 	end
 end
@@ -210,19 +242,7 @@ local function addSlider(suffix, cvar, box, x, y)
 	return slider
 end
 
-local title = panel:CreateFontString(PANEL .. "Title", "ARTWORK", "GameFontNormalLarge")
-title:SetPoint("TOPLEFT", 16, -16)
-title:SetJustifyH("LEFT")
-title:SetText(panel.name)
-
-local subText = panel:CreateFontString(PANEL .. "SubText", "ARTWORK", "GameFontHighlightSmall")
-subText:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-subText:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
-subText:SetHeight(32)
-subText:SetJustifyH("LEFT")
-subText:SetJustifyV("TOP")
-local SUBTEXT = "Changes how the world is drawn. All of it is off by default."
-local SUBTEXT_NO_VULKAN = "Only works with the Vulkan renderer, which is not running now."
+local shaders = addPage("Shaders", "Shaders")
 
 local lookBox = addBox("Look", "World Look", 134)
 local look = addLookMenu("LookMenu", "worldLook", lookBox, -4, -10)
@@ -243,6 +263,15 @@ local warp = addSlider("Warp", "psxWarp", psxBox, 204, -104)
 -- The stock checkbox code greys these out while it is off.
 enabled.dependentControls = { resolution, colorBits, dither, wobble, warp }
 
+local lighting = addPage("Lighting", "Lighting")
+
+local shadeBox = addBox("Shade", "Soft Shading", 92)
+local shade = addCheckbox("ShadeEnabled", "worldShade", shadeBox, 12, -9)
+shade.dependentControls = {
+	addSlider("ShadeStrength", "worldShadeStrength", shadeBox, 16, -58),
+	addSlider("ShadeReach", "worldShadeReach", shadeBox, 204, -58),
+}
+
 -- ------------------------------------------------------------ Page
 
 -- The stock default function leaves a control alone when only its unconfirmed value differs from the default.
@@ -257,10 +286,10 @@ end
 -- Runs each time the window shows, also when the interface comes back after Alt-Z. Changes that wait for Okay are kept
 -- then, or Cancel would no longer know the old values.
 local function refresh(self)
-	if anyPending() then return end
+	if anyPending(self) then return end
 	-- The client's own function: gxApi does not show a client that was started with -vulkan.
 	local supported = not IsPsxShaderSupported or IsPsxShaderSupported()
-	subText:SetText(supported and SUBTEXT or SUBTEXT_NO_VULKAN)
+	self.subText:SetText(supported and SUBTEXT or SUBTEXT_NO_VULKAN)
 	refreshing = true
 	BlizzardOptionsPanel_Refresh(self)
 	refreshing = false
@@ -270,21 +299,23 @@ local function refresh(self)
 			showValue(control)
 		end
 	end
-	showLook(look)
+	if self == shaders then showLook(look) end
 end
 
-BlizzardOptionsPanel_OnLoad(panel, nil, nil, setDefaults, refresh)
+for _, page in ipairs(pages) do
+	BlizzardOptionsPanel_OnLoad(page, nil, nil, setDefaults, refresh)
+end
 
 -- Escape and ForeverUI's close button hide the window without Cancel. A window hidden by Alt-Z still counts as shown.
 VideoOptionsFrame:HookScript("OnHide", function(self)
 	if not self:IsShown() then revert() end
 end)
-panel:RegisterEvent("PLAYER_LOGOUT")
-panel:HookScript("OnEvent", function(_, event)
+shaders:RegisterEvent("PLAYER_LOGOUT")
+shaders:HookScript("OnEvent", function(_, event)
 	if event == "PLAYER_LOGOUT" then revert() end
 end)
 
--- OptionsFrame_AddCategory only appends, which puts the page after Stereo where that is listed. The list is not redrawn
+-- OptionsFrame_AddCategory only appends, which puts the pages after Stereo where that is listed. The list is not redrawn
 -- here: the window does that itself when it opens, and doing it from an addon would taint the rows.
 local categories = VideoOptionsFrame.categoryList
 local position = #categories + 1
@@ -293,9 +324,10 @@ for i, category in ipairs(categories) do
 		position = i + 1
 	end
 end
-tinsert(categories, position, panel)
+tinsert(categories, position, shaders)
+tinsert(categories, position + 1, lighting)
 
--- ForeverUI skins the stock pages from a fixed list of names; its own function does the same for this one.
+-- ForeverUI skins the stock pages from a fixed list of names; its own function does the same for these.
 if ForeverUI and ForeverUI.Settings and ForeverUI.Settings.Panel then
-	ForeverUI.Settings.Panel(panel)
+	for _, page in ipairs(pages) do ForeverUI.Settings.Panel(page) end
 end

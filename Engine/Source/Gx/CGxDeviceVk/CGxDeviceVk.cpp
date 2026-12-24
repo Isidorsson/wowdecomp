@@ -965,12 +965,8 @@ void CGxDeviceVk::WorldLookMark() {
 }
 
 // The rays through the viewport's corners from the view and the projection (row vectors: the view's rotation turns the
-// world's axes into the camera's), and the depth's row as M2DepthFade reads it.
-bool CGxDeviceVk::WorldLook(const GxWorldLook& look) {
-    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, world_look) + sizeof(this->m_vk->world_look) || !this->m_vk->world_look) {
-        return false;
-    }
-
+// world's axes into the camera's), and the depth's row as M2DepthFade reads it. False for a projection without them.
+bool CGxDeviceVk::WorldRays(float (&corner)[3], float (&across)[3], float (&down)[3], float (&depth)[2]) {
     const CGxMatrixStack& views = this->m_xforms[GxXform_View];
     const C44Matrix& view = views.m_mtx[views.m_level];
     const C44Matrix& projection = this->m_projection;
@@ -989,28 +985,40 @@ bool CGxDeviceVk::WorldLook(const GxWorldLook& look) {
         out[2] = cx * view.c0 + cy * view.c1 + z * view.c2;
     };
 
+    float right[3];
+    float bottom[3];
+    ray(-1.0f, 1.0f, corner);
+    ray(1.0f, 1.0f, right);
+    ray(-1.0f, -1.0f, bottom);
+
+    for (int32_t i = 0; i < 3; i++) {
+        across[i] = right[i] - corner[i];
+        down[i] = bottom[i] - corner[i];
+    }
+
+    const float range = this->m_viewport.m_z.m_h - this->m_viewport.m_z.m_l;
+    depth[0] = this->m_projNative.d2 * range;
+    depth[1] = this->m_viewport.m_z.m_l + this->m_projNative.c2 * range;
+    return true;
+}
+
+bool CGxDeviceVk::WorldLook(const GxWorldLook& look) {
+    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, world_look) + sizeof(this->m_vk->world_look) || !this->m_vk->world_look) {
+        return false;
+    }
+
     wxl_gx_vk_look out = {};
+
+    if (!this->WorldRays(out.corner, out.across, out.down, out.depth)) {
+        return false;
+    }
+
     out.struct_size = sizeof(out);
     out.look = look.look;
     out.strength = look.strength;
     out.detail = look.detail;
     out.color = look.color;
     out.seconds = look.seconds;
-
-    float right[3];
-    float bottom[3];
-    ray(-1.0f, 1.0f, out.corner);
-    ray(1.0f, 1.0f, right);
-    ray(-1.0f, -1.0f, bottom);
-
-    for (int32_t i = 0; i < 3; i++) {
-        out.across[i] = right[i] - out.corner[i];
-        out.down[i] = bottom[i] - out.corner[i];
-    }
-
-    const float range = this->m_viewport.m_z.m_h - this->m_viewport.m_z.m_l;
-    out.depth[0] = this->m_projNative.d2 * range;
-    out.depth[1] = this->m_viewport.m_z.m_l + this->m_projNative.c2 * range;
     out.camera[0] = look.camera.x;
     out.camera[1] = look.camera.y;
     out.camera[2] = look.camera.z;
@@ -1019,6 +1027,25 @@ bool CGxDeviceVk::WorldLook(const GxWorldLook& look) {
     out.player[2] = look.player.z;
     this->m_vk->world_look(&out);
     return true;
+}
+
+void CGxDeviceVk::WorldShade(const GxWorldShade& shade) {
+    if (!this->m_vkMade || this->m_vk->struct_size < offsetof(wxl_gx_vk_backend, world_shade) + sizeof(this->m_vk->world_shade) || !this->m_vk->world_shade) {
+        return;
+    }
+
+    wxl_gx_vk_shade out = {};
+
+    if (!this->WorldRays(out.corner, out.across, out.down, out.depth)) {
+        return;
+    }
+
+    out.struct_size = sizeof(out);
+    out.strength = shade.strength;
+    out.reach = shade.reach;
+    out.fade[0] = shade.fadeStart;
+    out.fade[1] = shade.fadeEnd;
+    this->m_vk->world_shade(&out);
 }
 
 // The runtime puts the palette into its registers from c31 too (GxBonePaletteRows.h); the copy of the registers

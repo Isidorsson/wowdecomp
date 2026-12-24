@@ -24,6 +24,7 @@
 #include "WoW/Source/Ui/WorldFrame_DebugDrawTest.h"
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
+#include "WoW/Source/Ui/WorldFrame_Shade.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Os/Time.h"
@@ -1814,6 +1815,8 @@ void CGWorldFrame::OnWorldRender() {
         GxuSortDrawList(GxuCat_0, GxuSort_VtxStream, *World::GetCamPos());
         GxuFlushDrawList(GxuCat_0, *World::GetCamPos());
     }
+    // Not in the original: before the grass, whose blades would flicker with it, and the water, spells and glows.
+    WorldShadeDraw();
     {
         WXL_CORE_ZONE("World.DetailDoodads");
         WXL_GPU_SECTION("gpu: grass and ground clutter");
