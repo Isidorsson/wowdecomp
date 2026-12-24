@@ -13,6 +13,14 @@ class C3Vector;
 //   worldLookDetail    0 to 1   how fine or dense its marks are
 //   worldLookColor     0 to 1   how much of the world's own colour stays
 //   worldLookGhost     0 or 1   the spirit look while the player is dead, whatever worldLook says
+//
+// Beside the looks, and with any of them: retro textures (wxl_gx_vk_backend::world_retro). Each texture of the world is
+// made again small, on a palette of its own; models and light stay as they are.
+//
+//   retroTextures      0 or 1
+//   retroTextureSize   4 to 8   texels along a texture's longer side, as a power of two: 16 to 256
+//   retroColors        2 to 256 colours in each texture's palette
+//   retroDither        0 to 1   how much neighbouring texels mix two colours
 
 // Registers the CVars (from ClientRegisterConsoleCommands). They are read each frame: a change shows at once.
 void WorldLookRegisterCVars();
