@@ -5,15 +5,21 @@
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
--- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
+-- For a name it does not know GetCVar raises an error or returns nil.
+local function hasCVar(name)
+	local known, value = pcall(GetCVar, name)
+	return known and value ~= nil
+end
+
+-- A client without the CVars (another build) gets no page.
 for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp", "retroTextures", "retroTextureSize", "retroColors", "retroDither", "shaderText", "shaderTextSize" }) do
-	if not pcall(GetCVar, cvar) then return end
+	if not hasCVar(cvar) then return end
 end
 
 -- The newer parts are left out one by one in a client that does not have them.
 local function hasCVars(...)
 	for i = 1, select("#", ...) do
-		if not pcall(GetCVar, (select(i, ...))) then return false end
+		if not hasCVar((select(i, ...))) then return false end
 	end
 	return true
 end
