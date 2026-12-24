@@ -2,13 +2,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gxu/GlyphStyle.h"
 #include "Engine/Source/Os/Time.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/WorldFrame_Psx.h"
 
 static const uint32_t LOOK_SPIRIT = 2;
 static const uint32_t LOOK_PIXEL = 11;
@@ -24,6 +27,8 @@ static CVar* s_cvRetro;
 static CVar* s_cvRetroSize;
 static CVar* s_cvRetroColors;
 static CVar* s_cvRetroDither;
+static CVar* s_cvText;
+static CVar* s_cvTextSize;
 
 // The look of the world being drawn; 0 outside it.
 static uint32_t s_look;
@@ -42,6 +47,32 @@ void WorldLookRegisterCVars() {
     s_cvRetroSize = RegisterLook("retroTextureSize", "Retro textures: size as a power of two (4 - 8, 16 to 256 texels)", "6");
     s_cvRetroColors = RegisterLook("retroColors", "Retro textures: colours in each texture (2 - 256)", "16");
     s_cvRetroDither = RegisterLook("retroDither", "Retro textures: how much two colours are mixed in a pattern (0 - 1)", "0.5");
+    s_cvText = RegisterLook("shaderText", "Text follows the look of the world (Vulkan only)", "0");
+    s_cvTextSize = RegisterLook("shaderTextSize", "Text that follows the look: how large its pixels are (1 - 3)", "2");
+}
+
+// The letters of each look, by its number.
+static const GlyphStyle::Style s_letters[] = {
+    GlyphStyle::None, GlyphStyle::Quill, GlyphStyle::Spirit, GlyphStyle::Comic, GlyphStyle::Pixels, GlyphStyle::Oil,
+    GlyphStyle::Carved, GlyphStyle::Stitched, GlyphStyle::Paper, GlyphStyle::Glow, GlyphStyle::Frost, GlyphStyle::Pixels,
+};
+
+// The text of the whole client, once per frame: a change draws every font again.
+static void UpdateText() {
+    static const uint32_t s_pixels[] = { 12, 9, 7 };
+    GlyphStyle::Style style = GlyphStyle::None;
+
+    if (s_cvText->m_intValue) {
+        if (PsxIsOn()) {
+            style = GlyphStyle::Pixels;
+        } else if (s_look && s_look < std::size(s_letters)) {
+            style = s_letters[s_look];
+        } else if (s_cvRetro->m_intValue) {
+            style = GlyphStyle::Pixels;
+        }
+    }
+
+    GxuFontSetStyle(style, style == GlyphStyle::Pixels ? s_pixels[std::clamp(s_cvTextSize->m_intValue, 1, 3) - 1] : 0);
 }
 
 void WorldLookBegin() {
@@ -62,6 +93,8 @@ void WorldLookBegin() {
     if (s_cvStrength->m_floatValue <= 0.0f) {
         s_look = 0;
     }
+
+    UpdateText();
 
     // The pixel look's texels are the textures' own too, so that they stay on what moves: 32 to 128 wide.
     if (s_look == LOOK_PIXEL) {
@@ -107,6 +140,10 @@ void WorldLookEnd(const C3Vector& camera) {
 
 void WorldLookCancel() {
     Close();
+}
+
+void WorldLookLeave() {
+    GxuFontSetStyle(GlyphStyle::None, 0);
 }
 
 bool WorldLookIsOpen() {

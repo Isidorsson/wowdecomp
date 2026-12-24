@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,9 @@
 #include "Engine/Source/Gxu/IGxuFontGlyph.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
+
+GlyphStyle::Style g_glyphStyle;
+uint32_t g_glyphPixels;
 
 // INLINED
 KERNINGHASHKEY& KERNINGHASHKEY::operator=(const KERNINGHASHKEY& key) {
@@ -114,21 +118,39 @@ bool CGxFont::GetGlyphData(GLYPHBITMAPDATA* data, uint32_t code) {
         padding = 2;
     }
 
-    return IGxuFontGlyphRenderGlyph(face, this->m_pixelSize, code, this->m_baseline, data, this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_MONOCHROME, padding);
+    if (!IGxuFontGlyphRenderGlyph(face, this->m_pixelSize, code, this->m_baseline, data, this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_MONOCHROME, padding)) {
+        return false;
+    }
+
+    // Not in the original.
+    bool monochrome = (this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_MONOCHROME) != 0;
+
+    if (g_glyphStyle == GlyphStyle::Pixels) {
+        // Larger text gets larger pixels, and small text stays readable.
+        uint32_t block = std::clamp(this->m_pixelSize / std::max(g_glyphPixels, 1u), 1u, 4u);
+        IGxuFontGlyphPixelate(face, this->m_pixelSize, block, code, this->m_baseline, data, monochrome, padding);
+        FT_Set_Pixel_Sizes(face, this->m_pixelSize, 0);
+    } else if (g_glyphStyle != GlyphStyle::None && !monochrome) {
+        IGxuFontGlyphStyled(face, this->m_pixelSize, g_glyphStyle, code, this->m_baseline, data, (this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_OUTLINE) != 0, padding);
+        FT_Set_Pixel_Sizes(face, this->m_pixelSize, 0);
+    }
+
+    return true;
 }
 
 // VERIFY: 3597e899 auto
 // OFFSET: 0x006C24F0
-float CGxFont::GetGlyphBearing(const CHARCODEDESC* desc, bool scaled, float height) {
+float CGxFont::GetGlyphBearing(const CHARCODEDESC* desc, bool scaled, float height, bool plain) {
+    float bearing = plain ? desc->m_bitmapData.m_plainBearing : desc->m_bitmapData.m_glyphBearing;
+
     if (!scaled) {
-        float bearing = desc->m_bitmapData.m_glyphBearing;
         return ceil(bearing);
     }
 
     float pixelHeight = ScreenToPixelHeight(1, height);
     float scale = pixelHeight / this->m_pixelSize;
 
-    return scale * desc->m_bitmapData.m_glyphBearing;
+    return scale * bearing;
 }
 
 // VERIFY: 29412482 manual
@@ -355,7 +377,7 @@ CHARCODEDESC* CGxFont::NewCodeDesc(uint32_t code) {
 
         if (!current->m_texture || !TextureGetGxTex(current->m_texture, 1, nullptr)) {
             cache = current;
-            cache->CreateTexture(this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_LINEAR_FILTER);
+            cache->CreateTexture(g_glyphStyle != GlyphStyle::Pixels && (this->m_fontFlags & CGxFont::FONT_FLAGS::FONT_LINEAR_FILTER));
             cache->Initialize(this, this->m_cellHeight);
             desc = cache->AllocateNewGlyph(&data);
             break;

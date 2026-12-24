@@ -62,6 +62,9 @@ void GLYPHBITMAPDATA::CopyFrom(GLYPHBITMAPDATA* source) {
 GLYPHBITMAPDATA::GLYPHBITMAPDATA() {
     this->m_data = nullptr;
     this->m_dataSize = 0;
+    this->m_shades = 0;
+    this->m_plainBearing = 0.0f;
+    this->m_plainCellWidth = 0;
     this->m_textureCoords.minY = 0.0f;
     this->m_textureCoords.minX = 0.0f;
     this->m_textureCoords.maxY = 0.0f;

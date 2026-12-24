@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <freetype/freetype.h>
+#include "Engine/Source/Gxu/GlyphStyle.h"
 #include "Engine/Source/Gxu/GxuFontMiscClasses.h"
 #include "Engine/Source/Gxu/GxuFontString.h"
 #include "Engine/Source/Gxu/Types.h"
@@ -27,6 +28,10 @@ struct KERNNODE : public TSHashObject<KERNNODE, KERNINGHASHKEY> {
     /* 001C */ float m_proportionalSpacing;
     /* 0020 */ float m_fixedWidthSpacing;
 };
+
+// Not in the original: how letters are drawn. See GxuFontSetStyle.
+extern GlyphStyle::Style g_glyphStyle;
+extern uint32_t g_glyphPixels;
 
 struct CGxFont : public TSLinkedNode<CGxFont> {
     enum FONT_FLAGS : uint32_t {
@@ -59,7 +64,8 @@ struct CGxFont : public TSLinkedNode<CGxFont> {
     float ComputeStepFixedWidth(uint32_t code, uint32_t nextCode);
     float FindNearestFixedSize(FT_Face face, float height);
     float GetGlyphAdvance(uint32_t code);
-    float GetGlyphBearing(const CHARCODEDESC* desc, bool scaled, float height);
+    // plain: of the glyph without its style, for measuring.
+    float GetGlyphBearing(const CHARCODEDESC* desc, bool scaled, float height, bool plain = false);
     bool GetGlyphData(GLYPHBITMAPDATA* data, uint32_t code);
     const char* GetName();
     uint32_t GetPixelSize();

@@ -1,11 +1,12 @@
 -- Three pages of the Video options, listed after Effects. Shaders: the client's looks of the world (WorldFrame_Look.h) and
--- its PlayStation 1 style (WorldFrame_Psx.h). Textures: retro textures (WorldFrame_Look.h). Lighting: soft shading (WorldFrame_Shade.h).
+-- its PlayStation 1 style (WorldFrame_Psx.h). Textures: retro textures and text that
+-- follows the look (WorldFrame_Look.h). Lighting: soft shading (WorldFrame_Shade.h).
 -- All of it is off until the player turns it on.
 -- Built from the stock option templates and panel functions. Unlike the Effects page a change is written to its CVar at
 -- once, to be seen while the window is open; Okay and Apply keep it, and Cancel or closing the window takes it back.
 
 -- A client without the CVars (another build) gets no page: GetCVar raises an error for a name it does not know.
-for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp", "retroTextures", "retroTextureSize", "retroColors", "retroDither" }) do
+for _, cvar in ipairs({ "worldLook", "worldLookStrength", "worldLookDetail", "worldLookColor", "worldLookGhost", "worldShade", "worldShadeStrength", "worldShadeReach", "psxShader", "psxResolution", "psxColorBits", "psxDither", "psxWobble", "psxWarp", "retroTextures", "retroTextureSize", "retroColors", "retroDither", "shaderText", "shaderTextSize" }) do
 	if not pcall(GetCVar, cvar) then return end
 end
 
@@ -47,6 +48,10 @@ local OPTIONS = {
 		tooltip = "How many colors each texture gets. They are chosen for that texture alone." },
 	retroDither = { text = "Dithering", minValue = 0, maxValue = 1, valueStep = 0.1, format = "%.1f",
 		tooltip = "How much neighboring pixels mix two colors in a pattern to hide the steps between them." },
+	shaderText = { text = "Text Follows the Shader",
+		tooltip = "Draws all letters in the style of the look you use: pixels, brush strokes, stitches, frost and more." },
+	shaderTextSize = { text = "Letter Pixels", minValue = 1, maxValue = 3, valueStep = 1, format = "%d",
+		tooltip = "How big the pixels of pixel letters are. Small text always stays readable." },
 }
 
 -- The looks by their number in the CVar, in the order of the menu; 0 is none. The numbers are the runtime's.
@@ -282,6 +287,10 @@ local retroDither = addSlider("RetroDither", "retroDither", retroBox, 16, -104)
 local retroSize = addSlider("RetroSize", "retroTextureSize", retroBox, 16, -58)
 local retroColors = addSlider("RetroColors", "retroColors", retroBox, 204, -58)
 retro.dependentControls = { retroDither, retroSize, retroColors }
+
+local textBox = addBox("Text", "Text", 92, retroBox)
+local text = addCheckbox("TextEnabled", "shaderText", textBox, 12, -9)
+text.dependentControls = { addSlider("TextSize", "shaderTextSize", textBox, 16, -58) }
 
 local lighting = addPage("Lighting", "Lighting")
 

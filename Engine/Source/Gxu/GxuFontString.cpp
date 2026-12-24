@@ -382,7 +382,7 @@ void CGxString::InitializeTextLine(const char* text, uint32_t numBytes, CImVecto
                         CHARCODEDESC* desc = this->m_currentFace->NewCodeDesc(lastCode);
 
                         if (desc) {
-                            step = this->m_currentFace->GetGlyphBearing(desc, (this->m_flags >> 7) & 1, this->m_currentFontHeight) + desc->m_bitmapData.m_glyphCellWidth;
+                            step = this->m_currentFace->GetGlyphBearing(desc, (this->m_flags >> 7) & 1, this->m_currentFontHeight, true) + desc->m_bitmapData.m_plainCellWidth;
                         }
 
                         x = step * scale;
