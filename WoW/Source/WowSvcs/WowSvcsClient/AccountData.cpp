@@ -2,6 +2,7 @@
 #include <cstring>
 #include <malloc.h>
 #include "Engine/Source/Base/CDataStore.h"
+#include "Engine/Source/BlizzardCore/Source/System/File/File.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -85,6 +86,47 @@ static HOSFILE OpenAccountFile(bool global, const char* fileName, bool write) {
     }
 
     return OsCreateFile(path, OS_GENERIC_READ, 0, OS_OPEN_EXISTING, OS_FILE_ATTRIBUTE_NORMAL, OS_FILE_TYPE_ANY);
+}
+
+// Not in the original: account files were emptied before the new content was there, so a failed write or a crash lost
+// them. The new file is written beside the old one, and ReplaceAccountFile puts it in its place once it is whole.
+static HOSFILE OpenNewAccountFile(bool global, const char* fileName) {
+    if (!fileName) {
+        return OS_INVALID_FILE;
+    }
+
+    char newName[64];
+    SStrPrintf(newName, sizeof(newName), "%s.new", fileName);
+    HOSFILE file = OpenAccountFile(global, newName, true);
+    Blizzard::File::SetLastError(0);
+
+    return file;
+}
+
+static bool ReplaceAccountFile(bool global, const char* fileName, HOSFILE file) {
+    // The savers do not look at the result of their writes: a failed one leaves error 6 (System_File::write_overlapped).
+    System_File::FileError& error = System_File::s_error;
+    bool written = error.m_lastError != 6;
+    OsCloseFile(file);
+
+    char path[260];
+    const char* accountName = ClientServices::GetAccountName();
+
+    if (global) {
+        SStrPrintf(path, sizeof(path), "WTF\\Account\\%s\\%s", accountName, fileName);
+    } else {
+        SStrPrintf(path, sizeof(path), "WTF\\Account\\%s\\%s\\%s\\%s", accountName, ClientServices::GetSelectedRealmName(), ClientServices::GetCharacterName(), fileName);
+    }
+
+    char newPath[260];
+    SStrPrintf(newPath, sizeof(newPath), "%s.new", path);
+
+    if (written && OsReplaceFile(newPath, path)) {
+        return true;
+    }
+
+    OsDeleteFile(newPath);
+    return false;
 }
 
 // VERIFY: e5cad552 auto
@@ -330,8 +372,9 @@ static int32_t SaveTimerHandler(const void* data, void* param) {
     MD5AccountFile(info.m_cacheFile, digest, info.m_global);
 
     if (!memcmp(digest, info.m_md5, sizeof(digest))) {
+        // The original also set m_time to m_serverTime here. After a failed download that marked the old file as up to
+        // date, and the server's newer copy was never asked for again.
         info.m_changed = false;
-        info.m_time = info.m_serverTime;
         SaveCachedChecksums(info.m_global);
     } else {
         UploadAccountData(type);
@@ -458,42 +501,38 @@ static int32_t Packet_SMSG_UPDATE_ACCOUNT_DATA(void* param, NETMESSAGE msgId, ui
     msg->Get(serverTime);
 
     if (info.m_changed || info.m_time < static_cast<int32_t>(serverTime)) {
-        HOSFILE file = OpenAccountFile(info.m_global, info.m_cacheFile, true);
+        uint32_t size = 0;
+        msg->Get(size);
+
+        uint8_t* buffer = nullptr;
+        uint32_t uncompressedSize = size;
+        bool unpacked = true;
+
+        if (size) {
+            uint32_t compressedSize = msg->m_size - msg->m_read;
+            void* compressed;
+            msg->GetDataInSitu(compressed, compressedSize);
+            buffer = static_cast<uint8_t*>(SMemAlloc(size, __FILE__, __LINE__, 0));
+            unpacked = !zlib_uncompress(buffer, &uncompressedSize, static_cast<const uint8_t*>(compressed), compressedSize);
+        }
+
+        // Not in the original: data that does not unpack leaves the file as it is. It is asked for again at the
+        // next login, unless the player's settings change before that: then those are uploaded.
+        HOSFILE file = unpacked ? OpenNewAccountFile(info.m_global, info.m_cacheFile) : OS_INVALID_FILE;
 
         if (file != OS_INVALID_FILE) {
-            uint32_t size;
-            msg->Get(size);
-
             if (size) {
-                uint32_t compressedSize = msg->m_size - msg->m_read;
-                void* compressed;
-                msg->GetDataInSitu(compressed, compressedSize);
-
-                uint8_t* buffer;
-                bool stackBuffer;
-
-                if (size >= 0x2000) {
-                    buffer = static_cast<uint8_t*>(SMemAlloc(size, __FILE__, __LINE__, 0));
-                    stackBuffer = false;
-                } else {
-                    buffer = static_cast<uint8_t*>(alloca(size));
-                    stackBuffer = true;
-                }
-
-                uint32_t uncompressedSize = size;
-
-                if (!zlib_uncompress(buffer, &uncompressedSize, static_cast<const uint8_t*>(compressed), compressedSize)) {
-                    uint32_t bytesWritten;
-                    OsWriteFile(file, buffer, uncompressedSize, &bytesWritten);
-                }
-
-                if (!stackBuffer) {
-                    SMemFree(buffer, __FILE__, __LINE__, 0);
-                }
+                uint32_t bytesWritten;
+                OsWriteFile(file, buffer, uncompressedSize, &bytesWritten);
             }
 
-            OsCloseFile(file);
-            UpdateCachedChecksum(type, serverTime);
+            if (ReplaceAccountFile(info.m_global, info.m_cacheFile, file)) {
+                UpdateCachedChecksum(type, serverTime);
+            }
+        }
+
+        if (buffer) {
+            SMemFree(buffer, __FILE__, __LINE__, 0);
         }
     } else {
         msg->m_read = msg->m_size;
@@ -611,16 +650,16 @@ void SaveAccountData(int32_t type, ACCOUNTDATALOADFUNC func, void* param) {
         return;
     }
 
-    HOSFILE localFile = OpenAccountFile(info.m_global, info.m_localFile, true);
-    HOSFILE cacheFile = OpenAccountFile(info.m_global, info.m_cacheFile, true);
+    HOSFILE localFile = OpenNewAccountFile(info.m_global, info.m_localFile);
+    HOSFILE cacheFile = OpenNewAccountFile(info.m_global, info.m_cacheFile);
     func(localFile, cacheFile, param);
 
     if (localFile != OS_INVALID_FILE) {
-        OsCloseFile(localFile);
+        ReplaceAccountFile(info.m_global, info.m_localFile, localFile);
     }
 
     if (cacheFile != OS_INVALID_FILE) {
-        OsCloseFile(cacheFile);
+        ReplaceAccountFile(info.m_global, info.m_cacheFile, cacheFile);
     }
 
     ScheduleAccountDataSave(type);

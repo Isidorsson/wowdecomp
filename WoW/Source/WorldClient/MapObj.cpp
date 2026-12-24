@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <malloc.h>
 #include <new>
+#include <vector>
 #include "Engine/Source/Gx/CGxVertexPC.h"
 #include "WoW/Source/WorldClient/PolyClipper.h"
 #include <cstring>
@@ -4128,21 +4129,22 @@ static int32_t CompareMapObjDistance(const void* a, const void* b) {
 // VERIFY: 43651b8e manual
 // OFFSET: 0x007D9810
 void CMapObj::ProcessAsyncLoadQueue() {
-    void** pending = static_cast<void**>(alloca(0x1000));
-    uint32_t count = 0;
+    // Not in the original: its list on the stack had room for 512 pointers on x64, and nothing checked that.
+    static std::vector<void*> s_pending;
+    s_pending.clear();
 
     for (CMapObjGroup* group = CMapObj::s_loadedGroups.Head(); group; group = CMapObj::s_loadedGroups.Next(group)) {
         if (group->m_asyncObjPtr) {
-            pending[count++] = group;
+            s_pending.push_back(group);
         }
     }
 
-    if (count) {
-        qsort(pending, count, sizeof(void*), CompareGroupDistance);
+    if (!s_pending.empty()) {
+        qsort(s_pending.data(), s_pending.size(), sizeof(void*), CompareGroupDistance);
         AsyncFile::EnterQueueLock();
 
-        for (uint32_t i = 0; i < count; i++) {
-            CMapObjGroup* group = static_cast<CMapObjGroup*>(pending[i]);
+        for (void* pending : s_pending) {
+            CMapObjGroup* group = static_cast<CMapObjGroup*>(pending);
 
             if (group->m_distToCamera < 40000.0f) {
                 CAsyncObject* object = group->m_asyncObjPtr;
@@ -4160,20 +4162,20 @@ void CMapObj::ProcessAsyncLoadQueue() {
         AsyncFile::LeaveQueueLock();
     }
 
-    count = 0;
+    s_pending.clear();
 
     for (CMapObj* mapObj = CMapObj::s_asyncLoadQueue.Head(); mapObj; mapObj = CMapObj::s_asyncLoadQueue.Next(mapObj)) {
         if (mapObj->m_asyncObject) {
-            pending[count++] = mapObj;
+            s_pending.push_back(mapObj);
         }
     }
 
-    if (count) {
-        qsort(pending, count, sizeof(void*), CompareMapObjDistance);
+    if (!s_pending.empty()) {
+        qsort(s_pending.data(), s_pending.size(), sizeof(void*), CompareMapObjDistance);
         AsyncFile::EnterQueueLock();
 
-        for (uint32_t i = 0; i < count; i++) {
-            CMapObj* mapObj = static_cast<CMapObj*>(pending[i]);
+        for (void* pending : s_pending) {
+            CMapObj* mapObj = static_cast<CMapObj*>(pending);
 
             if (mapObj->m_distToCamera < 40000.0f) {
                 CAsyncObject* object = mapObj->m_asyncObject;

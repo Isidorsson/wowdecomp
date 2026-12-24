@@ -5,6 +5,7 @@
 #include "Engine/Source/BlizzardCore/Source/System/File/File.h"
 #include "Engine/Source/BlizzardCore/Source/System/String/Path.h"
 #include "Engine/Source/BlizzardCore/Source/System/String/String.h"
+#include "Engine/Source/BlizzardCore/Source/System/Unicode/Unicode.h"
 #include "Engine/Source/Os/OsFile.h"
 
 // OFFSET: 0x00461B00
@@ -79,6 +80,18 @@ int32_t OsSetFileAttributes(const char* fileName, uint32_t attributes) {
 int32_t OsMoveFile(const char* existingFileName, const char* newFileName) {
     if (existingFileName && newFileName) {
         return Blizzard::File::Move(existingFileName, newFileName);
+    }
+
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return 0;
+}
+
+// Not in the original: OsMoveFile over a file that may be there. It is never missing or half written in between.
+int32_t OsReplaceFile(const char* existingFileName, const char* newFileName) {
+    if (existingFileName && newFileName) {
+        Blizzard::StringConversion_CodepageToUTF8::ToNative oldName(existingFileName);
+        Blizzard::StringConversion_CodepageToUTF8::ToNative newName(newFileName);
+        return MoveFileExA(oldName.m_data, newName.m_data, MOVEFILE_REPLACE_EXISTING);
     }
 
     SetLastError(ERROR_INVALID_PARAMETER);

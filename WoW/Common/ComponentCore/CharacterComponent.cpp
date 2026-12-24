@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <emmintrin.h>
+#include <intrin.h>
 #include <new>
 #include <typeinfo>
 #if defined(_MSC_VER)
@@ -5308,10 +5309,12 @@ uint32_t STORMAPI CCharacterComponent::ThreadProc(void* param) {
             }
 
             if (!(request->m_flags & CComponentRequest::REQUEST_FLAGS::IN_USE)) {
+                // Not in the original: marked inside the lock. Once it is left, the main thread may already have given
+                // the request to another component.
                 s_finishedListCritSect.Enter();
+                _InterlockedOr(reinterpret_cast<volatile long*>(&request->m_flags), CComponentRequest::REQUEST_FLAGS::FINISHED);
                 s_finishedList.LinkToTail(request);
                 s_finishedListCritSect.Leave();
-                request->m_flags |= CComponentRequest::REQUEST_FLAGS::FINISHED;
                 continue;
             }
 
@@ -5321,6 +5324,12 @@ uint32_t STORMAPI CCharacterComponent::ThreadProc(void* param) {
                 s_requestListCritSect.Enter();
                 s_requestList.LinkToHead(request);
                 s_requestListCritSect.Leave();
+
+                // Not in the original: when the game closes nobody frees a buffer any more. ThreadDestroy takes the rest.
+                if (!CCharacterComponent::s_bComponentThread) {
+                    break;
+                }
+
                 OsSleep(10);
                 continue;
             }
@@ -5328,13 +5337,13 @@ uint32_t STORMAPI CCharacterComponent::ThreadProc(void* param) {
             request->m_mipBits = mipBits;
             CCharacterComponent::ProcessComponentRequest(request);
             s_finishedListCritSect.Enter();
+            // Interlocked, as the main thread clears IN_USE at any time without the lock.
+            _InterlockedOr(reinterpret_cast<volatile long*>(&request->m_flags), CComponentRequest::REQUEST_FLAGS::FINISHED);
             s_finishedList.LinkToTail(request);
             s_finishedListCritSect.Leave();
-            request->m_flags |= CComponentRequest::REQUEST_FLAGS::FINISHED;
-            OsSleep(1);
         }
 
-        OsSleep(1);
+        // Not in the original: it also slept 1 ms after each texture and here, up to 15 ms each on Windows.
         s_threadBeginEvent.Wait(0xFFFFFFFF);
     }
 

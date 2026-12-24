@@ -7,6 +7,9 @@
 #include "Engine/Source/Os/OsURLDownload.h"
 #include "Engine/Source/Storm/H/storm.h"
 
+// Not in the original: set when the game closes. The downloads under way are left to the end of the process.
+static volatile bool s_shutdown;
+
 // VERIFY: 91f7c49f manual
 // OFFSET: 0x0086F960
 static uint32_t STORMAPI OsUrlDownloadCallback(void* param) {
@@ -50,7 +53,7 @@ static uint32_t STORMAPI OsUrlDownloadCallback(void* param) {
                     WaitForSingleObject(download->m_dataEvent, INFINITE);
                 }
 
-                if (download->m_callback && !download->m_callback(download->m_param, data, buffers.dwBufferLength, false, HTTPError::NoError)) {
+                if (s_shutdown || (download->m_callback && !download->m_callback(download->m_param, data, buffers.dwBufferLength, false, HTTPError::NoError))) {
                     download->m_done = true;
                 }
             } while (!download->m_done);
@@ -67,6 +70,10 @@ static uint32_t STORMAPI OsUrlDownloadCallback(void* param) {
 // VERIFY: fddefb88 manual
 // OFFSET: 0x0086FC80
 static void CALLBACK fnInternetCallback(HINTERNET internet, DWORD_PTR context, DWORD internetStatus, LPVOID statusInformation, DWORD statusInformationLength) {
+    if (s_shutdown) {
+        return;
+    }
+
     OsUrlDownload* download = reinterpret_cast<OsUrlDownload*>(context);
 
     if (!download->m_state) {
@@ -221,6 +228,10 @@ bool OsUrlDownload::DownloadString(const char* url, OsURLDownloadCallback callba
 // OFFSET: 0x00870040
 bool OsURLDownload(const char* url, OsURLDownloadCallback callback, void* param) {
     return OsUrlDownload::DownloadString(url, callback, param, 5000);
+}
+
+void OsURLDownloadShutdown() {
+    s_shutdown = true;
 }
 
 #endif
