@@ -6,8 +6,11 @@
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Light.h"
+#include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/Time.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
@@ -20,6 +23,7 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapArea.h"
 #include "WoW/Source/WorldClient/MapChunk.h"
+#include "WoW/Source/WorldClient/MapDoodadDef.h"
 #include "WoW/Source/WorldClient/MapObj.h"
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/MapObjGroup.h"
@@ -300,8 +304,9 @@ static const float LAMP_KEEP_SECONDS = 20.0f;
 static const uint32_t MAX_KNOWN_LAMPS = 256;
 // How many new lamps a frame are tested for a roof.
 static const uint32_t MAX_ROOF_TESTS = 4;
-// The number of a model's light; a building's have their place in its list.
+// The number of a model's light and that of a lamp model without one; a building's lights have their place in its list.
 static const uint32_t MODEL_LIGHT = 0xFFFFFFFF;
+static const uint32_t LAMP_MODEL = 0xFFFFFFFE;
 
 struct Lamp {
     const void* owner; // only to know it again: a model may be gone
@@ -345,8 +350,11 @@ static void SeeLamp(const void* owner, uint32_t index, const C3Vector& at, C3Vec
 
         if (known.owner == owner && known.index == index) {
             lamp = &known;
-        } else if (index != MODEL_LIGHT && known.index == MODEL_LIGHT && DistanceSquared(known.at, at) < 6.0f) {
+        } else if (index < LAMP_MODEL && known.index >= LAMP_MODEL && DistanceSquared(known.at, at) < 6.0f) {
             // A building often has a light of its own where one of its lamp models stands.
+            return;
+        } else if (index == LAMP_MODEL && (known.index == MODEL_LIGHT || (known.index == LAMP_MODEL && known.owner < owner)) && DistanceSquared(known.at, at) < 1.0f) {
+            // A flame in a brazier, or candles side by side.
             return;
         }
     }
@@ -394,6 +402,317 @@ static void SeeModelLights(const C3Vector& camera) {
     }
 }
 
+// Most lamp models have no light, only a picture of one: a glow card, or particles.
+struct Bulb {
+    uint32_t name; // the hash of the model's file name
+    bool known;
+    bool lit;
+    C3Vector at; // in the model's space
+    C3Vector color;
+    float reach;
+};
+
+struct PlacedLamp {
+    const void* owner; // only to know it again
+    C3Vector at;
+    C3Vector color;
+    float reach;
+    uint32_t pass;
+};
+
+static const uint32_t MAX_BULBS = 1024;
+static const uint32_t MAX_PLACED_LAMPS = 256;
+// In how many frames all placed models are looked through once.
+static const uint32_t PASS_FRAMES = 32;
+static Bulb s_bulbs[MAX_BULBS];
+static PlacedLamp s_placed[MAX_PLACED_LAMPS];
+static uint32_t s_placedCount;
+static uint32_t s_placedSlot;
+static uint32_t s_placedPass;
+
+// Whether the last part of a path holds one of the words, which are in small letters.
+template <uint32_t N>
+static bool NameHas(const char* path, const char* const (&words)[N]) {
+    char name[128];
+    uint32_t length = 0;
+
+    for (const char* c = path; *c; c++) {
+        if (*c == '\\' || *c == '/') {
+            length = 0;
+        } else if (length < sizeof(name) - 1) {
+            name[length++] = *c >= 'A' && *c <= 'Z' ? *c + ('a' - 'A') : *c;
+        }
+    }
+
+    name[length] = '\0';
+
+    for (const char* word : words) {
+        if (strstr(name, word)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool IsLampName(const char* path) {
+    static const char* const lamps[] = { "lamp", "lantern", "torch", "brazier", "sconce", "candle", "chandelier", "bonfire", "campfire", "lightpost", "streetlight", "hanginglight", "standinglight", "lightpole" };
+    static const char* const unlit[] = { "off", "_out", "unlit", "nolight", "extinguish", "cold", "broken", "busted", "ruined", "wreck", "destroyed", "fallen", "smoke", "clamp" };
+    return NameHas(path, lamps) && !NameHas(path, unlit);
+}
+
+static bool IsGlowName(const char* path) {
+    static const char* const glows[] = { "glow", "flare", "halo", "flame", "fire", "candle", "lens" };
+    return NameHas(path, glows);
+}
+
+static const char* TextureName(const M2Data& data, uint32_t index) {
+    return index < data.m_textures.m_count && data.m_textures[index].m_filename.m_count > 1 ? data.m_textures[index].m_filename.Data() : "";
+}
+
+// A lamp's colour from its glow's, made as bright as a torch in a hand. A glow without a colour of its own has it in
+// its picture, of which only the name is known here.
+static C3Vector BulbColor(C3Vector color, const char* texture) {
+    static const char* const blue[] = { "blue", "blugr" };
+    static const char* const green[] = { "green" };
+    static const char* const purple[] = { "purple", "violet" };
+    color = C3Vector(std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f));
+    const float most = std::max({ color.x, color.y, color.z });
+
+    if (most < 0.05f || std::min({ color.x, color.y, color.z }) > 0.8f * most) {
+        if (NameHas(texture, blue)) {
+            return C3Vector(0.45f, 0.7f, 1.0f);
+        }
+
+        if (NameHas(texture, green)) {
+            return C3Vector(0.5f, 1.0f, 0.45f);
+        }
+
+        if (NameHas(texture, purple)) {
+            return C3Vector(0.75f, 0.45f, 1.0f);
+        }
+
+        return C3Vector(1.0f, 0.68f, 0.34f);
+    }
+
+    // The light is paler than the card, whose colour is laid over a coloured picture.
+    return color * (0.8f / most) + C3Vector(0.2f, 0.2f, 0.2f);
+}
+
+// Where a model's glow is, and its colour. False without one, and for a model with a light of its own.
+static bool FindBulb(const CM2Shared& shared, Bulb& bulb) {
+    const M2Data& data = *shared.m_data;
+    const M2SkinProfile& skin = *shared.m_skinData;
+
+    for (uint32_t i = 0; i < data.m_lights.m_count; i++) {
+        if (data.m_lights[i].m_type == M2LIGHT_POINT) {
+            return false;
+        }
+    }
+
+    const CAaBox& box = data.m_bounds.m_extent;
+    const auto inside = [&box](const C3Vector& at) {
+        return at.x > box.b.x - 1.0f && at.y > box.b.y - 1.0f && at.z > box.b.z - 1.0f && at.x < box.t.x + 1.0f && at.y < box.t.y + 1.0f && at.z < box.t.z + 1.0f;
+    };
+
+    C3Vector sum(0.0f, 0.0f, 0.0f);
+    C3Vector color(0.0f, 0.0f, 0.0f);
+    const char* texture = "";
+    uint32_t found = 0;
+    uint32_t best = 0;
+
+    // Cards that are named a glow and turn to the camera are the surest; of several alike, as on a chandelier, the middle.
+    for (uint32_t i = 0; i < skin.m_batches.m_count; i++) {
+        const M2Batch& batch = skin.m_batches[i];
+
+        if (batch.m_materialIndex >= data.m_materials.m_count || batch.m_skinSectionIndex >= skin.m_skinSections.m_count) {
+            continue;
+        }
+
+        const M2BLEND blend = data.m_materials[batch.m_materialIndex].m_blendMode;
+        const bool adds = blend == M2BLEND_NO_ALPHA_ADD || blend == M2BLEND_ADD;
+
+        if (!adds && blend != M2BLEND_ALPHA) {
+            continue;
+        }
+
+        const M2SkinSection& section = skin.m_skinSections[batch.m_skinSectionIndex];
+        const char* name = batch.m_textureComboIndex < data.m_textureCombos.m_count ? TextureName(data, data.m_textureCombos[batch.m_textureComboIndex]) : "";
+        C3Vector at = section.m_centerPosition;
+        bool turns = section.m_boneCount > 0;
+
+        for (uint32_t j = 0; j < section.m_boneCount && turns; j++) {
+            const uint32_t combo = section.m_boneComboIndex + j;
+            const uint32_t bone = combo < data.m_boneCombos.m_count ? data.m_boneCombos[combo] : 0xFFFFFFFF;
+            turns = bone < data.m_bones.m_count && (data.m_bones[bone].m_flags & M2CompBone::FLAGS::BILLBOARD_MASK);
+
+            // The bulb, unless the card was drawn away from it.
+            if (turns && j == 0 && DistanceSquared(data.m_bones[bone].m_pivot, section.m_centerPosition) < 1.0f) {
+                at = data.m_bones[bone].m_pivot;
+            }
+        }
+
+        const uint32_t rank = (turns ? 1 : 0) + (IsGlowName(name) ? 1 : 0);
+
+        if (rank < (adds ? 1u : 2u) || rank < best || !inside(at)) {
+            continue;
+        }
+
+        if (rank > best) {
+            best = rank;
+            found = 0;
+            sum = C3Vector(0.0f, 0.0f, 0.0f);
+        }
+
+        sum = sum + at;
+
+        if (found++) {
+            continue;
+        }
+
+        texture = name;
+        color = C3Vector(0.0f, 0.0f, 0.0f);
+
+        if (batch.m_colorIndex < data.m_colors.m_count) {
+            // The keys of a sequence in a file of its own may not be there.
+            const M2Track<C3Vector>& track = data.m_colors[batch.m_colorIndex].m_color;
+            const bool loaded = track.m_loopIndex != 0xFFFF || (data.m_sequences.m_count && (data.m_sequences[0].m_flags & M2Sequence::FLAGS::LOADED));
+
+            if (loaded && track.m_sequenceKeys.m_count && track.m_sequenceKeys[0].m_count) {
+                color = track.m_sequenceKeys[0][0];
+            }
+        }
+    }
+
+    for (uint32_t i = 0; !best && i < data.m_particles.m_count; i++) {
+        const M2Particle& particle = data.m_particles[i];
+        const char* name = TextureName(data, particle.m_textureIndex);
+        const bool adds = particle.m_blendMode == M2PARTICLEBLEND_NO_ALPHA_ADD || particle.m_blendMode == M2PARTICLEBLEND_ADD;
+
+        if ((!adds && (particle.m_blendMode != M2PARTICLEBLEND_ALPHA || !IsGlowName(name))) || !inside(particle.m_position)) {
+            continue;
+        }
+
+        sum = sum + particle.m_position;
+
+        if (!found++) {
+            const M2Array<C3Vector>& colors = particle.m_colorTrack.m_values;
+            texture = name;
+            color = colors.m_count ? colors[colors.m_count / 2] * (1.0f / 255.0f) : C3Vector(0.0f, 0.0f, 0.0f);
+        }
+    }
+
+    // A small lantern may shine by its picture alone.
+    static const char* const lantern[] = { "lantern" };
+
+    if (!found && box.t.z - box.b.z < 2.2f && NameHas(shared.m_fileName, lantern)) {
+        sum = (box.b + box.t) * 0.5f;
+        found = 1;
+    }
+
+    if (!found) {
+        return false;
+    }
+
+    static const char* const candle[] = { "candle" };
+    const float bright = NameHas(shared.m_fileName, candle) ? 0.5f : 1.0f;
+    bulb.at = sum * (1.0f / found);
+    bulb.color = BulbColor(color, texture) * bright;
+    bulb.reach = 4.0f + 6.0f * bright;
+    return true;
+}
+
+// What is known of a model's file; nullptr as long as it is not loaded.
+static const Bulb* BulbOf(const CM2Shared& shared) {
+    Bulb& bulb = s_bulbs[shared.m_fileNameHash % MAX_BULBS];
+
+    if (bulb.known && bulb.name == shared.m_fileNameHash) {
+        return &bulb;
+    }
+
+    const bool lamp = IsLampName(shared.m_fileName);
+    const uint32_t loaded = CM2Shared::SHARED_FLAGS::FLAG_MODEL_LOADED | CM2Shared::SHARED_FLAGS::FLAG_SKIN_LOADED;
+
+    if (lamp && ((shared.m_flags & loaded) != loaded || !shared.m_data || !shared.m_skinData)) {
+        return nullptr;
+    }
+
+    bulb.name = shared.m_fileNameHash;
+    bulb.lit = lamp && FindBulb(shared, bulb);
+    bulb.known = true;
+    return &bulb;
+}
+
+static void PlaceLamp(const CMapDoodadDef* doodad, const Bulb& bulb) {
+    PlacedLamp* lamp = nullptr;
+
+    for (uint32_t i = 0; i < s_placedCount && !lamp; i++) {
+        if (s_placed[i].owner == doodad) {
+            lamp = &s_placed[i];
+        }
+    }
+
+    if (!lamp) {
+        if (s_placedCount == MAX_PLACED_LAMPS) {
+            return;
+        }
+
+        lamp = &s_placed[s_placedCount++];
+    }
+
+    *lamp = { doodad, bulb.at * doodad->m_mat, bulb.color, bulb.reach, s_placedPass };
+}
+
+// The lamp models of the ground and of buildings' outsides. They do not move, so a part of them is looked at each frame
+// and what was found is kept, without the models themselves: these may be gone by the next frame.
+static void SeeLampModels(const C3Vector& camera) {
+    auto& slots = CMap::doodadDefHash.m_slotlistarray;
+    const float within = LAMP_YARDS + 20.0f;
+
+    for (uint32_t left = slots.m_count / PASS_FRAMES + 1; left && s_placedSlot < slots.m_count; left--) {
+        auto& slot = slots.m_data[s_placedSlot++];
+
+        for (CMapDoodadDef* doodad = slot.Head(); doodad; doodad = slot.Next(doodad)) {
+            if ((doodad->m_flags & (MAPOBJ_FLAG_INTERIOR | MAPOBJ_FLAG_DISABLED)) || !doodad->m_model || !doodad->m_model->m_shared || DistanceSquared(doodad->m_position, camera) > within * within) {
+                continue;
+            }
+
+            const Bulb* bulb = BulbOf(*doodad->m_model->m_shared);
+
+            if (bulb && bulb->lit) {
+                PlaceLamp(doodad, *bulb);
+            }
+        }
+    }
+
+    if (s_placedSlot >= slots.m_count) {
+        for (uint32_t i = 0; i < s_placedCount;) {
+            if (s_placed[i].pass != s_placedPass) {
+                s_placed[i] = s_placed[--s_placedCount];
+            } else {
+                i++;
+            }
+        }
+
+        s_placedSlot = 0;
+        s_placedPass++;
+    }
+
+    for (uint32_t i = 0; i < s_placedCount; i++) {
+        const PlacedLamp& lamp = s_placed[i];
+
+        if (DistanceSquared(lamp.at, camera) <= LAMP_YARDS * LAMP_YARDS) {
+            SeeLamp(lamp.owner, LAMP_MODEL, lamp.at, lamp.color, lamp.reach);
+        }
+    }
+}
+
+static void ForgetLamps() {
+    s_lampCount = 0;
+    s_placedCount = 0;
+    s_placedSlot = 0;
+}
+
 // The lights in buildings' files, which are in the building's own space.
 static void SeeBuildingLights(const C3Vector& camera) {
     for (CMapObjDef* def = CMap::mapObjDefHash.m_fulllist.Head(); def; def = CMap::mapObjDefHash.m_fulllist.Next(def)) {
@@ -437,12 +756,25 @@ static bool LampIndoors(const C3Vector& at) {
     return FloorUnder(at, 100.0f, building, room, height) && (room->m_flags & MAPOBJ_FLAG_INTERIOR);
 }
 
-static uint32_t GatherLamps(const C3Vector& camera, const C3Vector& look, float seconds, float strength, GxWorldFogLamp (&out)[GxWorldFog::MAX_LAMPS]) {
+// The glow is the fog's thickness times the light, and thin fog would hardly show it: there the lamps are stronger.
+// The most is LAMP_BOOST, so that a lamp still glows less the thinner the fog is.
+static const float LAMP_FOG = 0.008f;
+static const float LAMP_BOOST = 3.5f;
+
+static float LampBoost(const GxWorldFog& fog, const C3Vector& at) {
+    const float thick = fog.density + fog.ground * std::exp(-std::max(at.z - fog.foot, 0.0f) / std::max(fog.height, 0.1f));
+    return thick < LAMP_FOG ? std::min(std::pow(LAMP_FOG / std::max(thick, 1.0e-6f), 0.7f), LAMP_BOOST) : 1.0f;
+}
+
+static uint32_t GatherLamps(const GxWorldFog& fog, const C3Vector& camera, const C3Vector& look, float seconds, float dark, GxWorldFogLamp (&out)[GxWorldFog::MAX_LAMPS]) {
+    const float strength = Lerp(0.12f, 1.0f, dark) * s_outdoors;
+
     for (uint32_t i = 0; i < s_lampCount; i++) {
         s_lamps[i].seen = false;
     }
 
     SeeModelLights(camera);
+    SeeLampModels(camera);
     SeeBuildingLights(camera);
     uint32_t tests = 0;
     uint32_t order[MAX_KNOWN_LAMPS];
@@ -499,7 +831,7 @@ static uint32_t GatherLamps(const C3Vector& camera, const C3Vector& look, float 
         if (scale > 0.0f && shown < GxWorldFog::MAX_LAMPS) {
             out[shown].at = lamp.at;
             out[shown].reach = lamp.reach;
-            out[shown].color = lamp.color * scale;
+            out[shown].color = lamp.color * (scale * Lerp(1.0f, LampBoost(fog, lamp.at), dark));
             shown++;
         }
     }
@@ -545,7 +877,7 @@ static float UpdatePlace(CGPlayer_C* player, const C3Vector& camera) {
         s_clock = 0.0f;
         s_windAngle = DayNight::GetInfo()->m_day * 2.4f;
         s_footKnown = false;
-        s_lampCount = 0;
+        ForgetLamps();
     }
 
     s_lookTimer -= seconds;
@@ -639,9 +971,11 @@ void WorldFogDraw(const C3Vector& camera) {
     fog.wind[0] = 0.6f * std::cos(s_windAngle);
     fog.wind[1] = 0.6f * std::sin(s_windAngle);
 
-    // Clear from the camera to a little behind the player.
+    // Clear from the camera to a little behind the player, in the dark only to the player: a lamp shows its glow no nearer
+    // than this.
+    const float evening = std::max({ night, 0.5f * dawn, 0.5f * Smooth(18.0f, 20.0f, time) });
     const float toPlayer = std::sqrt(DistanceSquared(camera, player->GetPosition()));
-    fog.start = std::min(toPlayer, 40.0f) + 8.0f;
+    fog.start = std::min(toPlayer, 40.0f) + Lerp(8.0f, 1.0f, evening);
     fog.end = std::max(std::min(gameEnd, 700.0f), fog.start + 1.0f);
 
     // Darker than the game's fog where nothing shines, as the light comes on top.
@@ -669,11 +1003,10 @@ void WorldFogDraw(const C3Vector& camera) {
     GxWorldFogLamp lamps[GxWorldFog::MAX_LAMPS];
 
     if (s_cvLamps->m_intValue) {
-        const float dark = std::max({ night, 0.5f * dawn, 0.5f * Smooth(18.0f, 20.0f, time), 0.4f * storm });
-        fog.lampCount = GatherLamps(camera, info->m_cameraDir, seconds, Lerp(0.12f, 1.0f, dark) * s_outdoors, lamps);
+        fog.lampCount = GatherLamps(fog, camera, info->m_cameraDir, seconds, std::max(evening, 0.4f * storm), lamps);
         fog.lamps = lamps;
     } else {
-        s_lampCount = 0;
+        ForgetLamps();
     }
 
     if (fog.density <= 0.0f && fog.ground <= 0.0f) {
