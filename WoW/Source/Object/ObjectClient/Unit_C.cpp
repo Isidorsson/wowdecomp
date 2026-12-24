@@ -9672,6 +9672,9 @@ CGUnit_C::CGUnit_C(uint32_t time, const CClientObjCreate& create)
     this->m_clientFlags2 = UNIT_CLIENT_FLAGS2::UNIT_CLIENT_FLAG2_NONE;
     this->m_clientFlags = UNIT_CLIENT_FLAGS::UNIT_CLIENT_FLAG_COMPONENT_INITIALIZATION_PENDING;
 
+    // Not in the original: the memory still holds the mask of the unit that had it before.
+    memset(this->m_auraEffectMask, 0, sizeof(this->m_auraEffectMask));
+
     this->SetClientInitData(create, false);
 
     if (static_cast<float>(this->m_unit->m_unitFieldHealth) / static_cast<int32_t>(this->m_unit->m_unitFieldMaxhealth) < 0.2f && this->m_unit->m_unitFieldHealth > 0 && this->m_bloodlevels) {
