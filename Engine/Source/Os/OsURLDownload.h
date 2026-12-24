@@ -38,4 +38,7 @@ class OsUrlDownload {
 
 bool OsURLDownload(const char* url, OsURLDownloadCallback callback, void* param);
 
+// For the end of the game: no callback comes any more, so nobody has to wait for a server that does not answer.
+void OsURLDownloadShutdown();
+
 #endif

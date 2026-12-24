@@ -1704,13 +1704,10 @@ void CGlueMgr::Suspend() {
 // VERIFY: 39c0975e manual
 // OFFSET: 0x004DBBC0
 void CGlueMgr::Shutdown() {
-    while (CGlueMgr::m_pendingServerAlert || CGlueMgr::m_latestAgreements.m_data.Count()) {
-        if (CGlueMgr::m_latestAgreements.m_data.Count()) {
-            CGlueMgr::m_latestAgreements.m_data.Clear();
-        }
-
-        OsSleep(1);
-    }
+    // Not in the original: it waited here for the server alert, seconds when its server does not answer.
+    OsURLDownloadShutdown();
+    CGlueMgr::m_pendingServerAlert = 0;
+    CGlueMgr::m_latestAgreements.m_data.Clear();
 
     AccountDataShutdownBasicSystem();
     CKBPage::Shutdown();
