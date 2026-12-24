@@ -36,6 +36,7 @@
 #include "WoW/Source/WorldClient/CPortalView.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WorldClient/WorldParam.h"
+#include "WoW/Source/WorldClient/WorldSun.h"
 #include "Engine/Source/Gxu/Gxu.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "Engine/Source/ShaderEffect/Types.h"
@@ -1358,6 +1359,12 @@ void DayNight::DNClouds::SetupBumpMap(C3Vector* shadeColor, C3Vector* sunColor, 
         light = DayNight::g_planets.m_sun.m_position;
     }
 
+    // Not in the original: with worldSun, from where the world's light comes, and without it while there is none.
+    if (WorldSunIsOn()) {
+        light = info.m_cameraPos - info.m_light1.m_dir;
+        *intensity = WorldSunShare() * *intensity;
+    }
+
     C3Vector dir(light.x - info.m_cameraPos.x, light.y - info.m_cameraPos.y, light.z - info.m_cameraPos.z);
     C3Vector origin(0.0f, 0.0f, 0.0f);
     C3Vector hit(0.0f, 0.0f, 0.0f);
@@ -1957,7 +1964,7 @@ void DayNight::RenderSky(CPortalView* view) {
         s_skyScene->AdvanceTime(elapsed);
         s_skySceneTimeMs += elapsed;
 
-        int32_t minutes = g_clientGameTime.GetHourAndMinutes();
+        int32_t minutes = WorldSunMinutes(g_clientGameTime.GetHourAndMinutes());
 
         for (int32_t i = 0; i < 3; i++) {
             DayNight::SyncSkyAnimWithTime(info.m_blendSkybox[i], minutes);
@@ -2827,6 +2834,7 @@ void DayNight::SetColors() {
         info.m_bands.m_waterShallowAlpha = 0.5f;
     }
 
+    WorldSunFade(info.m_bands);
     DayNight::SetLightColors();
 
     if (liquidStatus && liquid && liquid->m_maxDarkenDepth > 0.0f) {
@@ -2969,9 +2977,12 @@ void DayNight::UpdateLighting() {
     }
 
     info.m_stormBlend = storm;
+    // Not in the original: the hour of worldSunTime, for all that is lit or drawn from here on, and worldSun.
+    WorldSunBegin();
     DayNight::SetColors();
     DayNight::SetDirection();
     DayNight::SetPlanets();
+    WorldSunPlace();
 }
 
 // VERIFY: dbc89d6c auto
@@ -3101,7 +3112,8 @@ void DayNight::DNGlare::Update(float deltaSec) {
 
     float target = (1.0f - skyboxWeight) * this->m_fadeTarget;
     this->m_fadeTarget = target;
-    this->m_fadeTarget = DayNight::InterpTable(reinterpret_cast<const C2Vector*>(this->m_alphaCurve), 4, DayNight::g_dnInfo.m_dayProgression) * target;
+    float curve = WorldSunIsOn() ? WorldSunGlare(this->m_planet) : DayNight::InterpTable(reinterpret_cast<const C2Vector*>(this->m_alphaCurve), 4, DayNight::g_dnInfo.m_dayProgression);
+    this->m_fadeTarget = curve * target;
 
     if (this->m_fadeTarget != 0.0f) {
         this->m_fadeTarget = this->GetOcclusionFade() * this->m_fadeTarget;

@@ -27,6 +27,7 @@
 #include "WoW/Source/Ui/WorldFrame_Look.h"
 #include "WoW/Source/Ui/WorldFrame_Psx.h"
 #include "WoW/Source/Ui/WorldFrame_Shade.h"
+#include "WoW/Source/WorldClient/WorldSun.h"
 
 // STATIC: 0x00AB6004
 static const char* s_filterNames[] = { "general", "world", "ui", "animation", "models", "objects", "sound", "movement", "network" };
@@ -671,6 +672,7 @@ void ClientRegisterConsoleCommands() {
     PsxRegisterCVars();
     WorldLookRegisterCVars();
     WorldShadeRegisterCVars();
+    WorldSunRegisterCVars();
 #ifdef WOWDECOMP_DEBUG_FEATURES
     ClientDebugRegisterConsoleCommands();
 #endif
