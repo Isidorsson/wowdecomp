@@ -703,7 +703,7 @@ namespace WxlOcclusion {
     void BeginFrame();
     uint32_t Frame(); // the frame begun last
     // Whether an object that passed the client's own tests is hidden behind something and left out.
-    bool Hide(int kind, const C3Vector& center, float radius, const CM2Model* model, const CAaBox* own = nullptr);
+    bool Hide(int kind, const C3Vector& center, float radius, const CM2Model* model, const CAaBox* own = nullptr, float scale = 1.0f);
     bool HiddenGround(const CAaBox& box, const CAaSphere& sphere);
 }
 #endif

@@ -30,6 +30,7 @@
 #include "Engine/Source/Model2/M2DepthFade.h"
 #include "Engine/Source/Model2/M2GroundConform.h"
 #include "Engine/Source/Model2/M2Light.h"
+#include "Engine/Source/Model2/Attachment.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Physics.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -2440,7 +2441,7 @@ void CWorldScene::CullEntitys(CSortEntry* entry) {
         }
 
 #if defined(WOWDECOMP_ARCH_64)
-        if (WxlOcclusion::Hide(1, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox)) {
+        if (WxlOcclusion::Hide(1, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox, entity->m_scale)) {
             entity->m_x64HiddenFrame = WxlOcclusion::Frame(); // QueryObjectVisible still says yes
             CWorldScene::sortTable.m_culledEntityList.LinkToTail(entity);
             entity = next;
@@ -2510,7 +2511,7 @@ void CWorldScene::CullEntitysInterior(TSList<CMapBaseObjLink, TSGetExplicitLink<
             }
 
 #if defined(WOWDECOMP_ARCH_64)
-            if (WxlOcclusion::Hide(3, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox)) {
+            if (WxlOcclusion::Hide(3, entity->m_sphere.c, entity->m_sphere.r, entity->m_model, &entity->m_bbox, entity->m_scale)) {
                 entity->m_x64HiddenFrame = WxlOcclusion::Frame(); // QueryObjectVisible still says yes
                 break; // as if out of every view
             }
@@ -4343,6 +4344,13 @@ namespace WxlOcclusion {
         if (!Mode()) {
             return;
         }
+        // The grid is of the whole window. A world drawn into a part of it (an addon made WorldFrame
+        // smaller) would be looked up in the wrong tiles: no grid then, and nothing is left out.
+        float vx0 = 0.0f, vx1 = 0.0f, vy0 = 0.0f, vy1 = 0.0f, vz0 = 0.0f, vz1 = 0.0f;
+        GxXformViewport(vx0, vx1, vy0, vy1, vz0, vz1);
+        if (vx0 > 0.001f || vy0 > 0.001f || vx1 < 0.999f || vy1 < 0.999f) {
+            return;
+        }
         MatrixNow(cameraPos, s_toClip);
         s_toClipSet = true;
     }
@@ -4512,17 +4520,80 @@ namespace WxlOcclusion {
         }
     }
 
-    bool Hide(int kind, const C3Vector& c, float r, const CM2Model* model, const CAaBox* own) {
+    // Things worn, held or ridden, which stay close to the body. Everything else that is attached (the
+    // quest mark over the head, spell effects, passengers) may stick out far.
+    static bool IsWornAt(uint32_t id) {
+        switch (id) {
+            case MODEL_ATTACHMENT_ID::ATTACH_SHIELD: // also a rider on the mount
+            case MODEL_ATTACHMENT_ID::ATTACH_HANDR:
+            case MODEL_ATTACHMENT_ID::ATTACH_HANDL:
+            case MODEL_ATTACHMENT_ID::ATTACH_ELBOWR: // 0 to 4 are also a weapon's enchant glows
+            case MODEL_ATTACHMENT_ID::ATTACH_ELBOWL:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHOULDERR:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHOULDERL:
+            case MODEL_ATTACHMENT_ID::ATTACH_HELM:
+            case MODEL_ATTACHMENT_ID::ATTACH_BACK:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHEATH_MAINHAND:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHEATH_OFFHAND:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHEATH_SHIELD:
+            case MODEL_ATTACHMENT_ID::ATTACH_LARGEWEAPONLEFT:
+            case MODEL_ATTACHMENT_ID::ATTACH_LARGEWEAPONRIGHT:
+            case MODEL_ATTACHMENT_ID::ATTACH_HIPWEAPONLEFT:
+            case MODEL_ATTACHMENT_ID::ATTACH_HIPWEAPONRIGHT:
+            case MODEL_ATTACHMENT_ID::ATTACH_SHIELDNOGLOVE:
+            case MODEL_ATTACHMENT_ID::ATTACH_BELT_BUCKLE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // May the model be left out at all? Not while it is loading, nor with a light (it shines on what is
+    // in view, and goes out when the model is not animated), nor with anything attached that is not worn.
+    // reach: the radius with what is worn now, in the model's own size.
+    static bool MayHide(const CM2Model* model, float& reach) {
+        if (!(model->m_runtimeFlags & M2_FLAGS::M2_INITIALIZED)) {
+            return false;
+        }
+        const M2Data* data = model->m_shared->m_data;
+        if (data->m_lights.m_count) {
+            return false;
+        }
+        float worn = 0.0f;
+        for (const CM2Model* child = model->m_attachList; child; child = child->m_attachNext) {
+            float childReach = 0.0f;
+            if (!IsWornAt(child->m_attachmentId) || !MayHide(child, childReach)) {
+                return false;
+            }
+            worn = std::max(worn, childReach);
+        }
+        reach = data->m_bounds.m_radius + worn;
+        return true;
+    }
+
+    bool Hide(int kind, const C3Vector& c, float r, const CM2Model* model, const CAaBox* own, float scale) {
         if (!s_ready) {
             return false;
         }
         if (model && model == s_playerModel) {
             return false;
         }
+        if (model) {
+            float reach = 0.0f;
+            if (!MayHide(model, reach)) {
+                return false;
+            }
+            // The entity's box and sphere are as old as its last move: something put on or loaded since
+            // may reach past them. Then the sphere as it would be now, and not the box.
+            if (own && reach * scale > r * 1.001f) {
+                r = reach * scale;
+                own = nullptr;
+            }
+        }
         const bool creature = kind == 1 || kind == 3;
         float x0 = c.x - r, y0 = c.y - r, z0 = c.z - r, x1 = c.x + r, y1 = c.y + r, z1 = c.z + r;
         if (s_fine && own && own->t.x > own->b.x && own->t.y > own->b.y && own->t.z > own->b.z) {
-            // Both boxes hold all of the creature (every animation, what it holds): so does where they overlap.
+            // Both boxes hold all of the creature (every animation, what it wears): so does where they overlap.
             const float ox0 = std::max(x0, own->b.x), oy0 = std::max(y0, own->b.y), oz0 = std::max(z0, own->b.z);
             const float ox1 = std::min(x1, own->t.x), oy1 = std::min(y1, own->t.y), oz1 = std::min(z1, own->t.z);
             if (ox0 < ox1 && oy0 < oy1 && oz0 < oz1) {
