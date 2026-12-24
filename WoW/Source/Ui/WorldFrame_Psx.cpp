@@ -28,10 +28,14 @@ void PsxRegisterCVars() {
     s_cvWarp = RegisterPsx("psxWarp", "PlayStation look: texture warp (0 - 1)", "0.5");
 }
 
+bool PsxIsOn() {
+    return s_cvShader && s_cvShader->m_intValue;
+}
+
 void PsxWorldBegin() {
     s_open = false;
 
-    if (!s_cvShader || !s_cvShader->m_intValue) {
+    if (!PsxIsOn()) {
         return;
     }
 

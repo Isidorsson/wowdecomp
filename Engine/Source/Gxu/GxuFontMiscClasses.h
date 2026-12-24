@@ -29,6 +29,11 @@ struct GLYPHBITMAPDATA {
     /* 0020 */ int32_t m_yOffset;
     /* 0024 */ uint32_t m_yStart;
     /* 0028 */ CRect m_textureCoords;
+    // Not in the original: where a glyph in a style (GlyphStyle.h) has its shades in m_data, 0 for none, and the bearing
+    // and width text is measured with, which are the plain glyph's: text takes the same room in every style.
+    uint32_t m_shades;
+    float m_plainBearing;
+    uint32_t m_plainCellWidth;
 
     GLYPHBITMAPDATA();
     ~GLYPHBITMAPDATA();

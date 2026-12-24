@@ -946,6 +946,20 @@ void GxuFontWindowSizeChanged() {
     }
 }
 
+void GxuFontSetStyle(GlyphStyle::Style style, uint32_t pixels) {
+    if (g_glyphStyle == style && g_glyphPixels == pixels) {
+        return;
+    }
+
+    g_glyphStyle = style;
+    g_glyphPixels = pixels;
+
+    // As after a change of the window's size: the glyphs are drawn again, the strings laid out again.
+    for (CGxFont* face = g_fonts.Head(); face; face = g_fonts.Next(face)) {
+        face->HandleScreenSizeChange();
+    }
+}
+
 // VERIFY: c5d92c78 auto
 // OFFSET: 0x006BE230
 void GxuFontInitialize() {

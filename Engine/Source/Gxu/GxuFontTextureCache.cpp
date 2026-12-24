@@ -318,6 +318,11 @@ void TEXTURECACHE::PasteGlyphNonOutlinedAA(const GLYPHBITMAPDATA& data, uint16_t
     for (uint32_t y = 0; y < data.m_glyphHeight; y++) {
         for (uint32_t x = 0; x < data.m_glyphWidth; x++) {
             dest[x] = (source[x] << 8) | 0xFFF;
+
+            // Not in the original: a glyph in a style is darker in places.
+            if (data.m_shades) {
+                dest[x] = ((source[x] >> 4) << 12) | ((source[x + data.m_shades] >> 4) * 0x111);
+            }
         }
 
         source += pitch;

@@ -2768,6 +2768,7 @@ CGWorldFrame::~CGWorldFrame() {
     EventUnregisterEx(EVENT_ID_IDLE, CGWorldFrame::Update, this, 0xFFFFFFFF);
     EventSetMouseMode(MOUSE_MODE_NORMAL, 0);
     CGWorldFrame::s_currentWorldFrame = nullptr;
+    WorldLookLeave();
 
     for (uint32_t i = 0; i < sizeof(s_spellShadowTexture) / sizeof(s_spellShadowTexture[0]); i++) {
         if (s_spellShadowTexture[i]) {

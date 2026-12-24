@@ -22,6 +22,12 @@ class C3Vector;
 //   retroColors        2 to 256 colours in each texture's palette
 //   retroDither        0 to 1   how much neighbouring texels mix two colours
 
+// Letters in the manner of the look, for all text: the interface's and the names of units (Engine/Source/Gxu/GlyphStyle.h).
+// Hard square pixels with the PlayStation look, retro textures and the looks onebit and pixel; the others have their own.
+//
+//   shaderText         0 or 1
+//   shaderTextSize     1 to 3   how large the pixels of pixel letters are
+
 // Registers the CVars (from ClientRegisterConsoleCommands). They are read each frame: a change shows at once.
 void WorldLookRegisterCVars();
 
@@ -33,6 +39,8 @@ void WorldLookBegin();
 void WorldLookMark();
 void WorldLookEnd(const C3Vector& camera);
 void WorldLookCancel();
+// The world frame goes: text is smooth outside the world.
+void WorldLookLeave();
 // Whether the world being drawn now gets a look: between WorldLookBegin and its end.
 bool WorldLookIsOpen();
 

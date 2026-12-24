@@ -20,6 +20,8 @@ void PsxRegisterCVars();
 void PsxWorldBegin();
 void PsxWorldEnd();
 void PsxWorldCancel();
+// Whether the player has the look on.
+bool PsxIsOn();
 // Whether the world is being drawn in the look now: between PsxWorldBegin and its end.
 bool PsxWorldIsOpen();
 
