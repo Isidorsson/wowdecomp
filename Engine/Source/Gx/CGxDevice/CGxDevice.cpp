@@ -15,6 +15,7 @@
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Os/OsFile.h"
 #include "Engine/Source/Os/Processor.h"
+#include "Engine/Source/Os/Time.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/ShaderEffect/Types.h"
 #include "WarcraftXL/Seams.h"
@@ -101,7 +102,7 @@ static float kWinAspect;
 C2iVector CGxDevice::s_clientAdjust;
 
 // STATIC: 0x00C60308
-static uint32_t s_nextFrameTime;
+static uint64_t s_nextFrameTime;
 
 void CGxDevice::DeviceEvictResources() {
 }
@@ -1899,15 +1900,18 @@ void CGxDevice::WaitForFPSCap() {
         return;
     }
 
-    uint32_t frameMs = 1000 / maxFps;
-    uint32_t now = OsGetAsyncTimeMs();
+    // Not in the original: it counted in whole milliseconds, 6 for 144 frames a second, which gives over 150. Here one
+    // frame follows the last by the exact time, and a frame that took longer starts the count again.
+    uint64_t frameClocks = OsGetAsyncClocksPerSecond() / maxFps;
+    uint64_t now = OsGetAsyncTimeClocks();
 
-    if (s_nextFrameTime - now < 1000) {
-        OsSleep(s_nextFrameTime - now);
-        now = OsGetAsyncTimeMs();
+    // A wait longer than one frame is left from a lower cap.
+    if (s_nextFrameTime > now && s_nextFrameTime - now <= frameClocks) {
+        OsSleepUntil(s_nextFrameTime);
+        now = OsGetAsyncTimeClocks();
     }
 
-    s_nextFrameTime = now + frameMs;
+    s_nextFrameTime = (now - s_nextFrameTime < frameClocks ? s_nextFrameTime : now) + frameClocks;
 }
 
 // VERIFY: c1bc4801 manual
