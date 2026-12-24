@@ -77,8 +77,9 @@ class CShadowCache {
     static CShadowBand s_extShadowBands[3];
     static uint8_t s_frameCounter;
     static ShadowFrustumCallback s_frustumCallback;
-    // Not in the original: told whether what is drawn next has light of its own (WorldShadow.h); null: nobody asks.
-    static void (*s_markCallback)(int32_t interior);
+    // Not in the original: told what is drawn next (WorldShadow.h): 0 lit by the sun, 1 with light of its own, 2 grass, 3 terrain.
+    // Null: nobody asks.
+    static void (*s_markCallback)(uint32_t kind);
     static CTexture* s_intDynShadow;
     static ShadowMatrixCallback s_matrixCallback;
     static int32_t s_needsRebuild;

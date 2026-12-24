@@ -330,6 +330,15 @@ static void Gather(const ShadowRing& ring) {
                 continue;
             }
 
+            // What stands on a chunk may reach far above it.
+            CAaBox column = chunk->m_bbox;
+            column.b.z -= 100.0f;
+            column.t.z += 300.0f;
+
+            if (!Reaches(ring, column)) {
+                continue;
+            }
+
             for (CMapBaseObjLink* link = chunk->m_doodadDefLinkList.Head(); link; link = chunk->m_doodadDefLinkList.Next(link)) {
                 GatherDoodad(ring, static_cast<CMapDoodadDef*>(link->m_owner), smallest);
             }
@@ -590,9 +599,10 @@ static const wxl_gx_vk_backend* Backend() {
     return vk;
 }
 
-static void Mark(int32_t interior) {
+static void Mark(uint32_t kind) {
     if (const wxl_gx_vk_backend* vk = Backend()) {
-        vk->world_mark(interior ? WXL_GX_VK_MARK_INDOORS : WXL_GX_VK_MARK_SUN);
+        static const uint32_t s_marks[4] = { WXL_GX_VK_MARK_SUN, WXL_GX_VK_MARK_INDOORS, WXL_GX_VK_MARK_GRASS, WXL_GX_VK_MARK_GROUND };
+        vk->world_mark(s_marks[kind]);
     }
 }
 
